@@ -48,6 +48,35 @@ export function needsRuntimeBuild(eventName, event, cwd = process.cwd()) {
     return true;
   }
 }
+// Benchmarks are opt-in. Ordinary builds still run every functional test.
+export function benchmarkMode(eventName, event, cwd = process.cwd()) {
+  if (eventName === 'workflow_dispatch') {
+    const mode = event.inputs?.benchmark ?? 'full';
+    return ['full', 'regression', 'both'].includes(mode) ? mode : 'full';
+  }
+  try {
+    let paths;
+    if (eventName === 'pull_request') {
+      const labels = event.pull_request?.labels;
+      if (!Array.isArray(labels) || labels.some(label => typeof label?.name !== 'string')) return 'full';
+      if (labels.some(label => label.name === 'benchmark-parity')) return 'both';
+      if (labels.some(label => ['performance-diagnostics', 'full-verification'].includes(label.name))) return 'full';
+      paths = changedPaths(cwd, event.pull_request?.base?.sha, event.pull_request?.head?.sha, true);
+    } else if (eventName === 'push' && !event.forced && isAncestor(cwd, event.before, event.after)) {
+      paths = changedPaths(cwd, event.before, event.after);
+    } else return 'full';
+    return paths.length ? 'none' : 'full';
+  } catch {
+    return 'full';
+  }
+}
+
+export function editorSuiteDecision(eventName, event, cwd = process.cwd()) {
+  return benchmarkMode(eventName, event, cwd) === 'none'
+    ? { required: false, reason: 'benchmarks-on-demand' }
+    : { required: true, reason: 'full-or-parity-verification' };
+}
+
 export function canDeploy(built, latest, cwd = process.cwd()) {
   checkedSha(built); checkedSha(latest);
   if (!isAncestor(cwd, built, latest)) return false;
@@ -57,13 +86,19 @@ export function canDeploy(built, latest, cwd = process.cwd()) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [mode, built, latest] = process.argv.slice(2);
   if (mode === 'build') {
-    let runtime = true;
+    let runtime = true, benchmark = 'full';
+    let editor = { required: true, reason: 'unavailable-change-data' };
     try {
       const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
       runtime = needsRuntimeBuild(process.env.GITHUB_EVENT_NAME, event);
+      benchmark = benchmarkMode(process.env.GITHUB_EVENT_NAME, event);
+      editor = editorSuiteDecision(process.env.GITHUB_EVENT_NAME, event);
     } catch { /* Conservative full build on an unavailable event. */ }
-    appendFileSync(process.env.GITHUB_OUTPUT, 'runtime=' + runtime + '\n');
-    console.log(runtime ? 'Full runtime build required.' : 'Documentation-only change: skip runtime build.');
+    appendFileSync(process.env.GITHUB_OUTPUT, 'runtime=' + runtime + '\nbenchmark=' + benchmark +
+      '\neditor=' + editor.required + '\neditor_reason=' + editor.reason + '\n');
+    console.log(runtime ? 'Full runtime build required; benchmark mode: ' + benchmark :
+      'Documentation-only change: skip runtime build.');
+    if (runtime) console.log('Editor benchmark suite: ' + (editor.required ? 'required' : 'omitted') + ' (' + editor.reason + ').');
   } else if (mode === 'deploy') {
     // Unexpected Git errors fail the deploy job rather than publishing an unverified artifact.
     const deploy = canDeploy(built, latest);

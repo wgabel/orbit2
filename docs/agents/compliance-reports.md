@@ -4,53 +4,21 @@
 
 ## Initialization (before substantive work)
 
-Use three compact lines, with actual repository-relative paths, not merely document titles. The declaration is not permission to skip a missing prerequisite.
-
-- **Routes / revision:** selected route IDs; target branch and exact revision read.
-- **Documentation consulted:** paths actually read; append section names only when useful.
-- **Constraints / acceptance:** the important applicable rules and intended outcome; identify missing required docs and any explicitly owner-authorized exception.
-
-For repository-changing tasks, include the [concurrent work and slice ownership](work-slices.md#concurrent-work-and-slice-ownership) check in the declaration and handoff: target revision, selected slice/work identifier, matching PRs and relevant branches or none found, claim branch and overlap resolution. Record the same evidence in the existing PR compliance report constraints/checks/limitations as appropriate; no new machine-readable fields are required.
-
-If scope changes, report only new routes, newly consulted paths and changed constraints before affected work. Do not repeat unchanged context.
+For PRs and delegated work, record the actual consulted paths, routes, revision, constraints and any overlap or blockers. Reuse unchanged evidence when appropriate. Keep this in the PR or coordinator handoff; do not recite it in ordinary chat. Report missing information that affects the result.
 
 ## Completion (every task)
 
-Reuse the initialization declaration; add only new paths and routes unless handing off to a fresh context. Include result/status, PR or commit if any, actual verification and limitations, documentation discoverability (or "No issues found"), and next slice/blocker when applicable. A delegated agent reports to its coordinator; the coordinator consolidates actual evidence and never infers a read from another agent's silence. Each delegate must still initialize independently. No machine-readable PR report is required for read-only tasks without a PR; the user-facing report is still mandatory for **every Orbit 2 response**, including short conversational follow-ups.
+Tell the owner what was achieved, why it matters, the PR link if applicable, what was verified, and any material limitation or next action. Use plain language and avoid routine compliance footers, repeated path lists or lengthy progress reports. Cite the authoritative source when it supports a claim. Never imply success without evidence.
 
 ### Compact response evidence (including no-PR answers)
 
-Append a concise evidence footer to each project response. Include the selected route IDs, checked branch/revision (short SHA is sufficient for conversational display), actual repository-relative documentation paths consulted, and discovery status or limitations. Cite the authoritative file/section or reference asset in the answer itself for existing features, experiments or design decisions. A citation to an index alone is insufficient when the underlying owner was required. Do not claim source verification without reading the source.
+Only include source details and limitations useful to the owner. Full consultation and verification evidence remains required in PRs; read-only answers do not need a machine-readable report.
 
-For a same-task follow-up at a confirmed unchanged revision, explicitly label any previously consulted documents reused from the current context, and list new reads separately; a compact shared path prefix may reduce repetition but must identify the actual files. Do not reuse prior evidence across a new task, session or changed revision without reinitializing. If access fails, report the failure and alternative retrieval attempts before answering the affected question; clearly label any general/unverified explanation, and identify missing documents. Do not make unsupported repository-state claims.
+<a id="mandatory-visual-progress-summary-for-multi-step-tasks"></a>
 
-Illustrative footer (not an attestation of actual reads):
+### Progress summaries
 
-> **Docs:** `sound-foundations`; main @ `<checked SHA>`; consulted: `AGENTS.md`, `docs/agents/{contributor-instructions.md,task-routing.json,compliance-reports.md,music-instructions.md,sound-design-instructions.md}`, `docs/README.md`, `docs/examples/foundations/{catalogue.md,breathing-harmonic-drone.md}`. Discovery: owner located; no issues found.
-
-List all actually applicable prerequisites in a real report, not just those in this illustration. Keep the existing full PR evidence format for repository changes; it does not replace the conversational report.
-
-### Mandatory visual progress summary for multi-step tasks
-
-Whenever work is divided into multiple steps, subfeatures, milestones, work slices or a checklist of deliverables, **include a visible graphical progress tracker in every user-facing task summary and handoff**, regardless of the task's size. This applies to implementation, planning, research, documentation, reviews, experiments, bug fixes, delegated work, resumed tasks and blocked or partial deliveries. A response reporting one current slice of a larger feature must still show the full known feature roadmap. Ordinary questions and genuinely single-step tasks need no tracker; do not invent unnecessary steps merely to show one.
-
-- Prefer a compact rendered card/box, segmented progress bar and rows with status icons, stable step/slice identifiers, names and explicit textual statuses. Use the available client-native rich response components when supported. Color must supplement, never replace, text or icons. When graphical components are unavailable (e.g. a terminal or plain Markdown client), use a visually distinct Markdown or text block with a Unicode/ASCII progress bar, status symbols and labels.
-- Show the completed count / total known steps and percentage, based on actual completed steps, not estimated effort. Include all known feature steps (completed, current and future); if the plan is still being elaborated, identify the denominator as currently known and do not invent missing slices. Update the tracker after each reported step, continuation or status change; retain IDs and reconcile roadmap, PR and verification evidence before reporting.
-- Use consistent status semantics: green/check = completed (for repository implementation, required verification passed and actually merged); blue/in-progress icon = underway; orange/clock = implemented but verification pending, verified awaiting merge, or other pending approval (label these separately); red/error = failed or blocked; gray/empty circle = planned. Partial, unverified, awaiting-merge, failed and blocked items do not count as complete. For non-code or documentation-only work apply its actual acceptance and verification policy; never pretend waived verification was executed. Label deferred steps separately and explain any exclusion from the denominator.
-- Link real PRs or relevant evidence where applicable and identify the next actionable step or blocker. Never imply progress from an open PR alone or claim success without evidence. Use the tracker for communication, not as a replacement for the canonical roadmap or machine-readable PR compliance report. The compact prose handoff length guideline does not exclude or limit the tracker.
-
-Illustrative plain-text fallback (not actual task evidence):
-
-~~~text
-Feature progress: 1/4 (25%)  [█░░░]
-✓ S1  Contract audit       Completed / merged
-◷ S2  Catalog exporter     Verified; awaiting merge
-▶ S3  Patch builder        In progress
-○ S4  Compatibility        Planned
-Next: merge S2, then finish S3.
-~~~
-
-This is a mandatory agent response-format requirement. It applies even if a client cannot render color; it is not automatically enforced by the existing PR compliance checker.
+Use a brief status or progress display when it is useful or requested. Do not automatically reproduce the full roadmap for every response. Distinguish implemented, verified, merged, blocked and planned work accurately.
 
 ## Pull request evidence
 
@@ -78,7 +46,7 @@ Local commands: `node --test tests/tooling/AgentCompliance.test.mjs` and `node s
 
 Repository owners can require the status check named **Agent documentation compliance** in the main branch's GitHub ruleset or branch protection. Until configured as required, a failed check does not necessarily prevent a merge. Keep existing build/test checks required as appropriate. Protect review of changes to the workflow, checker and route policy themselves; a PR can modify its own checker, and this is not an adversarial attestation system.
 
-This check verifies structural consistency, not actual reading, understanding, semantic completeness, claimed test execution or owner authorization. It cannot infer every task category from paths; reviewers and agents must still apply the semantic routes. Read-only work without a PR remains governed by initialization and handoff policy. The workflow cannot block or inspect a standalone conversational response; its evidence footer is an agent obligation, not independently enforced proof.
+This check verifies structural consistency, not actual reading, understanding, semantic completeness, claimed test execution or owner authorization. It cannot infer every task category from paths; reviewers and agents must still apply the semantic routes. Read-only work without a PR still requires relevant evidence. The workflow cannot block or inspect a standalone conversational response.
 
 ## Repository-wide documentation coverage
 

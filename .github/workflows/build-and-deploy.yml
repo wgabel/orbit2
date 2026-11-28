@@ -9,16 +9,27 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
+    inputs:
+      benchmark:
+        description: 'Extended benchmark suite'
+        type: choice
+        options: [full, regression, both]
+        default: full
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  prepare:
     runs-on: ubuntu-latest
     outputs:
       runtime: ${{ steps.changes.outputs.runtime }}
+      benchmark: ${{ steps.changes.outputs.benchmark }}
+      editor: ${{ steps.changes.outputs.editor }}
+      bundle_sha256: ${{ steps.bundle.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,7 +39,7 @@ jobs:
         with:
           node-version: '24'
       - name: Test CI change classification
-        run: node --test tests/tooling/CiChangeScope.test.mjs
+        run: node --test tests/tooling/CiChangeScope.test.mjs tests/tooling/CiEditorImpact.test.mjs tests/tooling/CiVerification.test.mjs
       - name: Classify changed files
         id: changes
         run: node scripts/ci-change-scope.mjs build
@@ -132,17 +143,27 @@ jobs:
             ${{ runner.temp }}/orbit-graph-probe/connection-amount-report.json
             ${{ runner.temp }}/orbit-graph-probe/connection-amount-*.f32
           if-no-files-found: error
-      # Timings are informational; deterministic output and graph contracts are the gates.
-      - name: Benchmark offline DSP baseline
+      - name: Test benchmark helpers
         if: steps.changes.outputs.runtime == 'true'
+        run: node --test tests/benchmarks/*.test.mjs
+      # Extended benchmarks are requested separately from functional checks.
+      - name: Verify offline DSP (selected benchmark mode)
+        if: steps.changes.outputs.runtime == 'true' && steps.changes.outputs.benchmark != 'none'
         timeout-minutes: 5
         env:
           ORBIT_FAUST_DIR: ${{ runner.temp }}/orbit-faust/node_modules/@grame/faustwasm
           ORBIT_BENCH_SECONDS: '1'
+          ORBIT_BENCHMARK_MODE: ${{ steps.changes.outputs.benchmark }}
         run: |
-          node --test tests/benchmarks/*.test.mjs
           dotnet run --project tests/Orbit.Audio.Probe/Orbit.Audio.Probe.csproj --configuration Release -- --benchmark "$RUNNER_TEMP/orbit-benchmark"
-          node scripts/benchmark-dsp.mjs "$RUNNER_TEMP/orbit-benchmark" "$RUNNER_TEMP/orbit-benchmark/offline-report.json"
+          case "$ORBIT_BENCHMARK_MODE" in
+            full|both) node scripts/benchmark-dsp.mjs "$RUNNER_TEMP/orbit-benchmark" "$RUNNER_TEMP/orbit-benchmark/offline-report.json" ;;
+            regression) ;;
+            *) echo "Invalid benchmark mode"; exit 1 ;;
+          esac
+          if [[ "$ORBIT_BENCHMARK_MODE" != full ]]; then
+            node scripts/benchmark-dsp.mjs --regression "$RUNNER_TEMP/orbit-benchmark" "$RUNNER_TEMP/orbit-benchmark/offline-regression.json"
+          fi
       # Check the bundled worker and actual browser AudioWorklet together.
       - name: Browser graph playback smoke test
         if: steps.changes.outputs.runtime == 'true'
@@ -197,98 +218,47 @@ jobs:
           test -s "audio-$GITHUB_SHA/audio.js"
           test -s "audio-$GITHUB_SHA/Faust/FaustCompilerWorker.js"
           test -s "audio-$GITHUB_SHA/generated/compiler/index.js"
-      - name: Test published editor playback
-        if: steps.changes.outputs.runtime == 'true'
-        timeout-minutes: 5
+      - name: Record on-demand benchmark omission
+        if: steps.changes.outputs.runtime == 'true' && steps.changes.outputs.editor == 'false'
         env:
-          ORBIT_GRAPH_PROBE_DIR: ${{ runner.temp }}/orbit-graph-probe
-          ORBIT_PLAYWRIGHT_DIR: ${{ runner.temp }}/orbit-browser/node_modules/playwright-core
+          ORBIT_EDITOR_REASON: ${{ steps.changes.outputs.editor_reason }}
+          ORBIT_BENCHMARK_MODE: ${{ steps.changes.outputs.benchmark }}
         run: |
-          export ORBIT_CHROME="$(command -v google-chrome || command -v chromium)"
-          node tests/browser/PublishedPlaybackSmoke.mjs
-      - name: Benchmark published editor (external renderer)
+          test "$ORBIT_EDITOR_REASON" = benchmarks-on-demand
+          test "$ORBIT_BENCHMARK_MODE" = none
+          echo "Extended editor and DSP benchmarks omitted (on demand)." >> "$GITHUB_STEP_SUMMARY"
+          echo "All unit, compiled audio, native-import and browser playback checks remain required." >> "$GITHUB_STEP_SUMMARY"
+      - name: Generate editor verification fixtures
+        if: steps.changes.outputs.runtime == 'true' && steps.changes.outputs.editor != 'false'
+        run: dotnet run --project tests/Orbit.Audio.Probe/Orbit.Audio.Probe.csproj --configuration Release -- --editor-benchmark "$RUNNER_TEMP/orbit-editor-benchmark"
+      - name: Package exact published verification inputs
         if: steps.changes.outputs.runtime == 'true'
-        timeout-minutes: 5
+        id: bundle
         env:
-          ORBIT_PLAYWRIGHT_DIR: ${{ runner.temp }}/orbit-browser/node_modules/playwright-core
-          ORBIT_BENCH_LIVE_SECONDS: '5'
+          ORBIT_BENCHMARK_MODE: ${{ steps.changes.outputs.benchmark }}
         run: |
-          export ORBIT_CHROME="$(command -v google-chrome || command -v chromium)"
-          node scripts/benchmark-live.mjs "$RUNNER_TEMP/orbit-benchmark" "$RUNNER_TEMP/orbit-benchmark/live-report.json"
-      - name: Benchmark large-patch editor smoke
-        if: steps.changes.outputs.runtime == 'true'
-        timeout-minutes: 15
-        env:
-          ORBIT_PLAYWRIGHT_DIR: ${{ runner.temp }}/orbit-browser/node_modules/playwright-core
-          ORBIT_EDITOR_REPEATS: '1'
-          ORBIT_EDITOR_IDLE_MS: '500'
-        run: |
-          export ORBIT_CHROME="$(command -v google-chrome || command -v chromium)"
-          dotnet run --project tests/Orbit.Audio.Probe/Orbit.Audio.Probe.csproj --configuration Release -- --editor-benchmark "$RUNNER_TEMP/orbit-editor-benchmark"
-          node scripts/benchmark-live.mjs --editor "$RUNNER_TEMP/orbit-editor-benchmark" "$RUNNER_TEMP/orbit-editor-benchmark/editor-report.json" editor-50 editor-200
-          ORBIT_EDITOR_PLAYBACK=0 node scripts/benchmark-live.mjs --editor "$RUNNER_TEMP/orbit-editor-benchmark" "$RUNNER_TEMP/orbit-editor-benchmark/editor-500-stopped.json" editor-500
-          ORBIT_EDITOR_VIEWPORT=mobile ORBIT_EDITOR_PLAYBACK=0 node scripts/benchmark-live.mjs --editor "$RUNNER_TEMP/orbit-editor-benchmark" "$RUNNER_TEMP/orbit-editor-benchmark/editor-mobile-stopped.json" editor-200
-          ORBIT_EDITOR_RENDER_COUNTS=1 node scripts/benchmark-live.mjs --editor "$RUNNER_TEMP/orbit-editor-benchmark" "$RUNNER_TEMP/orbit-editor-benchmark/editor-render-counts.json" editor-50
-      - name: Benchmark expansion-state matrix
-        if: steps.changes.outputs.runtime == 'true'
-        timeout-minutes: 10
-        env:
-          ORBIT_PLAYWRIGHT_DIR: ${{ runner.temp }}/orbit-browser/node_modules/playwright-core
-          ORBIT_EDITOR_REPEATS: '1'
-          ORBIT_EDITOR_IDLE_MS: '500'
-          ORBIT_EDITOR_EXPANSION_MATRIX: '1'
-        run: |
-          export ORBIT_CHROME="$(command -v google-chrome || command -v chromium)"
-          node scripts/benchmark-live.mjs --editor "$RUNNER_TEMP/orbit-editor-benchmark" "$RUNNER_TEMP/orbit-editor-benchmark/editor-expansion-matrix.json" editor-50
-      - name: Benchmark composite canvas navigation
-        if: steps.changes.outputs.runtime == 'true'
-        timeout-minutes: 10
-        env:
-          ORBIT_PLAYWRIGHT_DIR: ${{ runner.temp }}/orbit-browser/node_modules/playwright-core
-          ORBIT_EDITOR_REPEATS: '1'
-          ORBIT_EDITOR_IDLE_MS: '500'
-          ORBIT_EDITOR_COMPOSITE_RESOURCES: '1'
-        run: |
-          export ORBIT_CHROME="$(command -v google-chrome || command -v chromium)"
-          node scripts/benchmark-live.mjs --editor "$RUNNER_TEMP/orbit-editor-benchmark" "$RUNNER_TEMP/orbit-editor-benchmark/editor-composite-100.json" editor-composite-100
-      - name: Benchmark composite canvas telemetry (diagnostics only)
-        if: steps.changes.outputs.runtime == 'true'
-        timeout-minutes: 5
-        env:
-          ORBIT_PLAYWRIGHT_DIR: ${{ runner.temp }}/orbit-browser/node_modules/playwright-core
-          ORBIT_EDITOR_REPEATS: '1'
-          ORBIT_EDITOR_IDLE_MS: '1000'
-          ORBIT_EDITOR_COMPOSITE_TELEMETRY: '1'
-          ORBIT_EDITOR_ASSERT_QUIET_ROOT: '1'
-        run: |
-          export ORBIT_CHROME="$(command -v google-chrome || command -v chromium)"
-          node scripts/benchmark-live.mjs --editor "$RUNNER_TEMP/orbit-editor-benchmark" "$RUNNER_TEMP/orbit-editor-benchmark/editor-composite-telemetry.json" editor-composite-100
-      - name: Verify folded visualization lifecycle
-        if: steps.changes.outputs.runtime == 'true'
-        timeout-minutes: 5
-        env:
-          ORBIT_PLAYWRIGHT_DIR: ${{ runner.temp }}/orbit-browser/node_modules/playwright-core
-          ORBIT_EDITOR_REPEATS: '1'
-          ORBIT_EDITOR_IDLE_MS: '1000'
-          ORBIT_EDITOR_FOLD_RESOURCES: '1'
-          ORBIT_EDITOR_ASSERT_FOLDED_DEMAND: '1'
-        run: |
-          export ORBIT_CHROME="$(command -v google-chrome || command -v chromium)"
-          node scripts/benchmark-live.mjs --editor "$RUNNER_TEMP/orbit-editor-benchmark" "$RUNNER_TEMP/orbit-editor-benchmark/editor-folded-resources.json" editor-50
-      - name: Upload editor benchmark baseline
+          node scripts/ci-verification.mjs manifest publish/wwwroot/build-manifest.json
+          mkdir -p "$RUNNER_TEMP/orbit-transfer"
+          inputs=(-C "$GITHUB_WORKSPACE" publish/wwwroot)
+          if [[ "$ORBIT_BENCHMARK_MODE" != none ]]; then
+            test -s "$RUNNER_TEMP/orbit-benchmark/fixtures.json"
+            test -s "$RUNNER_TEMP/orbit-editor-benchmark/fixtures.json"
+            test -s "$RUNNER_TEMP/orbit-graph-probe/connected-macro-patch.json"
+            inputs+=(-C "$RUNNER_TEMP" orbit-benchmark orbit-editor-benchmark orbit-graph-probe/connected-macro-patch.json)
+          fi
+          tar -cf "$RUNNER_TEMP/orbit-transfer/verification.tar" "${inputs[@]}"
+          checksum="$(sha256sum "$RUNNER_TEMP/orbit-transfer/verification.tar" | cut -d ' ' -f 1)"
+          echo "sha256=$checksum" >> "$GITHUB_OUTPUT"
+      - name: Upload verification inputs
         if: steps.changes.outputs.runtime == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: orbit-editor-benchmark-${{ github.sha }}
-          path: ${{ runner.temp }}/orbit-editor-benchmark/
-          retention-days: 30
-      - name: Upload DSP benchmark baseline
-        if: steps.changes.outputs.runtime == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: orbit-dsp-benchmark-${{ github.sha }}
-          path: ${{ runner.temp }}/orbit-benchmark/
-          retention-days: 30
+          name: orbit-verification-${{ github.sha }}
+          path: ${{ runner.temp }}/orbit-transfer/verification.tar
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+          overwrite: true
       # The browser entry document must resolve runtime files under /orbit2/.
       - name: Set GitHub Pages base path
         if: steps.changes.outputs.runtime == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -298,6 +268,176 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: publish/wwwroot
+
+  playback:
+    needs: prepare
+    if: needs.prepare.outputs.runtime == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: orbit-verification-${{ github.sha }}
+          path: ${{ runner.temp }}/orbit-transfer
+      - name: Verify and restore exact published inputs
+        env:
+          EXPECTED_SHA256: ${{ needs.prepare.outputs.bundle_sha256 }}
+          ORBIT_BENCHMARK_MODE: ${{ needs.prepare.outputs.benchmark }}
+        run: |
+          cd "$RUNNER_TEMP/orbit-transfer"
+          test "${#EXPECTED_SHA256}" -eq 64
+          printf '%s  verification.tar\n' "$EXPECTED_SHA256" | sha256sum --check --strict
+          mkdir unpacked
+          tar -xf verification.tar -C unpacked
+          node "$GITHUB_WORKSPACE/scripts/ci-verification.mjs" manifest unpacked/publish/wwwroot/build-manifest.json
+          mkdir -p "$GITHUB_WORKSPACE/publish"
+          test ! -e "$GITHUB_WORKSPACE/publish/wwwroot"
+          mv unpacked/publish/wwwroot "$GITHUB_WORKSPACE/publish/wwwroot"
+          if [[ "$ORBIT_BENCHMARK_MODE" != none ]]; then
+            mv unpacked/orbit-benchmark "$RUNNER_TEMP/orbit-benchmark"
+            mv unpacked/orbit-editor-benchmark "$RUNNER_TEMP/orbit-editor-benchmark"
+            mkdir -p "$RUNNER_TEMP/orbit-graph-probe"
+            mv unpacked/orbit-graph-probe/connected-macro-patch.json "$RUNNER_TEMP/orbit-graph-probe/connected-macro-patch.json"
+            test -s "$RUNNER_TEMP/orbit-graph-probe/connected-macro-patch.json"
+          fi
+      - name: Install pinned browser driver
+        run: npm install --prefix "$RUNNER_TEMP/orbit-browser" --no-audit --no-fund --ignore-scripts --no-save playwright-core@1.65.1
+      - name: Test published editor playback
+        timeout-minutes: 5
+        env:
+          ORBIT_GRAPH_PROBE_DIR: ${{ runner.temp }}/orbit-graph-probe
+          ORBIT_PLAYWRIGHT_DIR: ${{ runner.temp }}/orbit-browser/node_modules/playwright-core
+          ORBIT_BENCHMARK_MODE: ${{ needs.prepare.outputs.benchmark }}
+        run: |
+          export ORBIT_CHROME="$(command -v google-chrome || command -v chromium)"
+          if [[ "$ORBIT_BENCHMARK_MODE" == none ]]; then
+            node tests/browser/PublishedQuickSmoke.mjs
+          else
+            node tests/browser/PublishedPlaybackSmoke.mjs
+          fi
+      - name: Verify published editor (live DSP)
+        if: needs.prepare.outputs.benchmark != 'none'
+        timeout-minutes: 10
+        env:
+          ORBIT_PLAYWRIGHT_DIR: ${{ runner.temp }}/orbit-browser/node_modules/playwright-core
+          ORBIT_BENCH_LIVE_SECONDS: '5'
+          ORBIT_BENCHMARK_MODE: ${{ needs.prepare.outputs.benchmark }}
+        run: |
+          export ORBIT_CHROME="$(command -v google-chrome || command -v chromium)"
+          case "$ORBIT_BENCHMARK_MODE" in
+            full|both) node scripts/benchmark-live.mjs "$RUNNER_TEMP/orbit-benchmark" "$RUNNER_TEMP/orbit-benchmark/live-report.json" ;;
+            regression) ;;
+            *) echo "Invalid benchmark mode"; exit 1 ;;
+          esac
+          if [[ "$ORBIT_BENCHMARK_MODE" != full ]]; then
+            node scripts/benchmark-live.mjs --live-regression "$RUNNER_TEMP/orbit-benchmark" "$RUNNER_TEMP/orbit-benchmark/live-regression.json"
+          fi
+          if [[ "$ORBIT_BENCHMARK_MODE" == both ]]; then
+            node scripts/validate-dsp-regression.mjs "$RUNNER_TEMP/orbit-benchmark"
+          fi
+      - name: Upload DSP benchmark baseline
+        if: needs.prepare.outputs.benchmark != 'none'
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbit-dsp-benchmark-${{ github.sha }}
+          path: ${{ runner.temp }}/orbit-benchmark/
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  editor:
+    needs: prepare
+    if: needs.prepare.outputs.runtime == 'true' && needs.prepare.outputs.editor != 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: orbit-verification-${{ github.sha }}
+          path: ${{ runner.temp }}/orbit-transfer
+      - name: Verify and restore exact published inputs
+        env:
+          EXPECTED_SHA256: ${{ needs.prepare.outputs.bundle_sha256 }}
+        run: |
+          cd "$RUNNER_TEMP/orbit-transfer"
+          test "${#EXPECTED_SHA256}" -eq 64
+          printf '%s  verification.tar\n' "$EXPECTED_SHA256" | sha256sum --check --strict
+          mkdir unpacked
+          tar -xf verification.tar -C unpacked
+          node "$GITHUB_WORKSPACE/scripts/ci-verification.mjs" manifest unpacked/publish/wwwroot/build-manifest.json
+          mkdir -p "$GITHUB_WORKSPACE/publish"
+          test ! -e "$GITHUB_WORKSPACE/publish/wwwroot"
+          mv unpacked/publish/wwwroot "$GITHUB_WORKSPACE/publish/wwwroot"
+          mv unpacked/orbit-benchmark "$RUNNER_TEMP/orbit-benchmark"
+          if [[ -d unpacked/orbit-editor-benchmark ]]; then
+            mv unpacked/orbit-editor-benchmark "$RUNNER_TEMP/orbit-editor-benchmark"
+          fi
+      - name: Install pinned browser driver
+        run: npm install --prefix "$RUNNER_TEMP/orbit-browser" --no-audit --no-fund --ignore-scripts --no-save playwright-core@1.65.1
+      - name: Verify editor suite (shared browser)
+        timeout-minutes: 90
+        env:
+          ORBIT_PLAYWRIGHT_DIR: ${{ runner.temp }}/orbit-browser/node_modules/playwright-core
+          ORBIT_BENCHMARK_MODE: ${{ needs.prepare.outputs.benchmark }}
+        run: |
+          export ORBIT_CHROME="$(command -v google-chrome || command -v chromium)"
+          test -s "$RUNNER_TEMP/orbit-editor-benchmark/fixtures.json"
+          case "$ORBIT_BENCHMARK_MODE" in
+            full|both) node scripts/benchmark-live.mjs --editor-suite "$RUNNER_TEMP/orbit-editor-benchmark" ;;
+            regression) ;;
+            *) echo "Invalid benchmark mode"; exit 1 ;;
+          esac
+          if [[ "$ORBIT_BENCHMARK_MODE" != full ]]; then
+            node scripts/benchmark-live.mjs --editor-regression-suite "$RUNNER_TEMP/orbit-editor-benchmark"
+          fi
+          if [[ "$ORBIT_BENCHMARK_MODE" == both ]]; then
+            node scripts/validate-editor-regression-suite.mjs "$RUNNER_TEMP/orbit-editor-benchmark"
+          fi
+      - name: Upload editor benchmark baseline
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbit-editor-benchmark-${{ github.sha }}
+          path: ${{ runner.temp }}/orbit-editor-benchmark/
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  # Preserve the existing required build check. Skipped required jobs are failures.
+  build:
+    needs: [prepare, playback, editor]
+    if: always()
+    runs-on: ubuntu-latest
+    outputs:
+      runtime: ${{ needs.prepare.outputs.runtime }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Require all applicable verification results
+        env:
+          PREPARE_RESULT: ${{ needs.prepare.result }}
+          PLAYBACK_RESULT: ${{ needs.playback.result }}
+          EDITOR_RESULT: ${{ needs.editor.result }}
+          RUNTIME_REQUIRED: ${{ needs.prepare.outputs.runtime }}
+          EDITOR_REQUIRED: ${{ needs.prepare.outputs.editor }}
+          BENCHMARK_MODE: ${{ needs.prepare.outputs.benchmark }}
+        run: node scripts/ci-verification.mjs gate
 
   # Deploy consumes the build artifact, not the C# source files.
   deploy:

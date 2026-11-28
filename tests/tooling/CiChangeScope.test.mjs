@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { isDocumentationPath, needsRuntimeBuild, canDeploy } from '../../scripts/ci-change-scope.mjs';
+import { isDocumentationPath, needsRuntimeBuild, canDeploy, benchmarkMode, editorSuiteDecision } from '../../scripts/ci-change-scope.mjs';
 
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'orbit-ci-scope-'));
@@ -102,4 +102,52 @@ test('deployment permits intervening docs but rejects new runtime inputs and div
   const divergent = commit();
   assert.equal(canDeploy(built, divergent, cwd), false);
   assert.throws(() => canDeploy(built, '0'.repeat(40), cwd));
+});
+
+const labeledPr = (base, head, labels = []) => ({ pull_request: { base: { sha: base }, head: { sha: head },
+  labels: labels.map(name => ({ name })) } });
+test('ordinary PRs and normal main pushes omit extended benchmarks, not functional builds', t => {
+  const { cwd, put, commit, base } = fixture(t);
+  put('src/Orbit.Audio/Engine.cs', 'changed');
+  put('.github/workflows/build-and-deploy.yml', 'workflow');
+  put('tests/benchmarks/EditorBenchmarkSuite.test.mjs', 'unit tests');
+  const head = commit();
+  for (const [eventName, event] of [['pull_request', labeledPr(base, head)], ['push', push(base, head)]]) {
+    assert.equal(needsRuntimeBuild(eventName, event, cwd), true);
+    assert.equal(benchmarkMode(eventName, event, cwd), 'none');
+    assert.deepEqual(editorSuiteDecision(eventName, event, cwd), { required: false, reason: 'benchmarks-on-demand' });
+  }
+});
+test('explicit benchmark requests run full, regression or parity as selected', t => {
+  const { cwd, put, commit, base } = fixture(t);
+  put('src/editor.cs', 'changed');
+  const head = commit();
+  for (const [label, mode] of [['full-verification', 'full'], ['performance-diagnostics', 'full'], ['benchmark-parity', 'both']]) {
+    const event = labeledPr(base, head, [label]);
+    assert.equal(benchmarkMode('pull_request', event, cwd), mode);
+    assert.equal(editorSuiteDecision('pull_request', event, cwd).required, true);
+  }
+  for (const mode of ['full', 'regression', 'both']) {
+    const event = { inputs: { benchmark: mode } };
+    assert.equal(benchmarkMode('workflow_dispatch', event, cwd), mode);
+    assert.equal(editorSuiteDecision('workflow_dispatch', event, cwd).required, true);
+  }
+  assert.equal(benchmarkMode('workflow_dispatch', {}, cwd), 'full');
+  assert.equal(benchmarkMode('workflow_dispatch', { inputs: { benchmark: 'none' } }, cwd), 'full');
+});
+test('missing history, empty diff, malformed labels and unusual pushes retain full verification', t => {
+  const { cwd, put, commit, base } = fixture(t);
+  put('src/editor.cs', 'changed');
+  const head = commit();
+  for (const [eventName, event] of [
+    ['pull_request', pr(base, head)],
+    ['pull_request', labeledPr('1'.repeat(40), head)],
+    ['pull_request', labeledPr(base, base)],
+    ['push', push(base, head, true)],
+    ['push', push('0'.repeat(40), head)],
+    ['unknown', {}]
+  ]) {
+    assert.equal(benchmarkMode(eventName, event, cwd), 'full');
+    assert.equal(editorSuiteDecision(eventName, event, cwd).required, true);
+  }
 });

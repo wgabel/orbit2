@@ -1,43 +1,15 @@
 // Exercise the published Blazor app, not just its JavaScript components.
 // Reject unversioned interop paths to model a browser holding stale assets.
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { extname, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
 import { verifyTouchWire } from "./TouchWireSmoke.mjs";
 import { verifyWireEdgePan } from "./WireEdgePanSmoke.mjs";
 import { fitCanvas, resetCanvas, zoomStep, tripleTapFit, verifyCanvasNavigation } from "./CanvasNavigationSmoke.mjs";
-import { verifyConnectedMacro } from "./ConnectedMacroSmoke.mjs";
 import { verifyCanvasContext } from "./CanvasContextSmoke.mjs";
+import { verifyConnectedMacro } from "./ConnectedMacroSmoke.mjs";
+import { createPublishedScenarioTimer } from "./PublishedScenarioTiming.mjs";
 
-const { chromium } = await import(pathToFileURL(resolve(process.env.ORBIT_PLAYWRIGHT_DIR, "index.mjs")));
-const root = resolve("publish/wwwroot");
-const version = process.env.GITHUB_SHA;
-assert.ok(version && process.env.ORBIT_CHROME);
-const requests = new Set();
-const types = { ".js": "text/javascript", ".mjs": "text/javascript", ".html": "text/html", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
-const server = createServer(async (request, response) => {
-    const url = new URL(request.url, "http://localhost");
-    const path = url.pathname;
-    requests.add(path);
-    try {
-        if (["audio", "persistence"].some(directory => path.startsWith(`/_content/Orbit.Infrastructure/${directory}/`)))
-            throw new Error("Unversioned browser assets are stale");
-        if (path.startsWith("/css/") || path.startsWith("/js/"))
-            throw new Error("Unversioned editor assets are stale");
-        const file = resolve(root, "." + (path === "/" ? "/index.html" : path));
-        if (!file.startsWith(root + sep)) throw new Error("Outside static assets");
-        let bytes = await readFile(file);
-        // Model a cached entry from the previous release, while the manifest is fresh.
-        if (path === "/" && url.searchParams.has("test-stale") && !url.searchParams.has("orbit-build"))
-            bytes = Buffer.from(bytes.toString("utf8").replace(`name="orbit-build" content="${version}"`,
-                'name="orbit-build" content="' + "0".repeat(40) + '"'));
-        response.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream" });
-        response.end(bytes);
-    } catch (error) { response.writeHead(404); response.end(String(error)); }
-});
-await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+import { chromium, server, version, requests } from "./PublishedSmokeHost.mjs";
 const libraryRow = (page, key) => page.locator(`.node-library-panel [data-node-key="${key}"]`);
 const activePanel = page => page.locator(".graph-workspace").getAttribute("data-mobile-active-panel");
 async function openWorkspacePanel(page, panel) {
@@ -233,8 +205,10 @@ async function verifyMacroSliders(browser, exported, mobile) {
         await page.close();
     }
 }
+const scenarioTimer = createPublishedScenarioTimer();
 let browser;
 try {
+    scenarioTimer.enter("connected-macro");
     browser = await chromium.launch({ executablePath: process.env.ORBIT_CHROME, headless: true,
         args: ["--no-sandbox", "--mute-audio"] });
     for (const sampleRate of [44100, 48000]) {
@@ -242,6 +216,7 @@ try {
             clickWorkspaceTool, openWorkspacePanel, closeWorkspacePanel
         });
     }
+    scenarioTimer.enter("startup-and-desktop-controls");
     // Exercise device-pixel bitmap resizing independently of CSS plot width.
     const page = await browser.newPage({ deviceScaleFactor: 2 });
     page.on("pageerror", error => console.error(error.message));
@@ -785,6 +760,7 @@ try {
     await exerciseNote(initialRevision, "Root harmony");
     await exerciseAlias(articles.nth(1), initialRevision);
     await exerciseGroup(articles.nth(1), initialRevision);
+    scenarioTimer.enter("live-metadata-transport-and-telemetry");
     // Patch-wide metadata is a committed presentation edit, even during playback.
     await clickWorkspaceTool(page, "more", "Patches", false);
     const liveManager = page.getByRole("region", { name: "Patch manager" });
@@ -835,6 +811,7 @@ try {
         assert.equal(await articles.nth(1).evaluate(element => element.offsetHeight), nodeHeight, "Live telemetry must not resize a node");
     }
     assert.ok(moved, "Live frequency marker did not move");
+    scenarioTimer.enter("live-scope-wiring-and-nested-graph");
     // The shared scope renders actual browser capture without changing graph revision.
     const assertCompactPlotFits = async panel => {
         const result = await panel.evaluate(section => {
@@ -1325,6 +1302,7 @@ try {
         "Components/TransportSignalProcessor.js"])
         assert.ok(requests.has(prefix + file), `Missing versioned asset: ${file}`);
     assert.ok([...requests].every(path => !path.startsWith("/_content/Orbit.Infrastructure/audio/")));
+    scenarioTimer.enter("workspace-recovery-and-persistence");
     // Wait for the debounced save before closing the editor, then restore a nested workspace.
     await drone.getByRole("button", { name: "Open Drone" }).click();
     await childFrequency.waitFor();
@@ -1394,6 +1372,7 @@ try {
     await drone.getByRole("button", { name: "Input: Cutoff (Modulation)" }).waitFor();
     assert.equal(await division.inputValue(), "4");
     await tempoLfoFrequency.filter({ hasText: /^0\.375 Hz$/ }).waitFor();
+    scenarioTimer.enter("named-saves-and-macro-roundtrip");
     // Named saves are independent of recovery and imported/exported documents.
     await clickWorkspaceTool(page, "more", "Patches", false);
     const manager = page.locator(".patch-manager");
@@ -1519,6 +1498,7 @@ try {
     await nestedPlot.locator("[data-view-mode='waveform']").waitFor();
     await assertCompactPlotFits(nestedPlot);
 
+    scenarioTimer.enter("processor-response");
     // Independent fresh workspace: preview response without starting audio,
     // then verify the same plot consumes accepted modulation telemetry.
     const responsePage = await browser.newPage({ deviceScaleFactor: 2 });
@@ -1624,6 +1604,7 @@ try {
     await filterPlot.locator(".response-effective").waitFor({ state: "detached" });
     await filterCurve.waitFor();
 
+    scenarioTimer.enter("pitch-keyboard-and-sequencer");
     // Manual pitch control: shared semitones transpose a whole oscillator bank
     // without changing the base Hz fields or recompiling on live control edits.
     await clickWorkspaceTool(responsePage, "more", "Patches", false);
@@ -2035,6 +2016,7 @@ try {
     await otherNoteSource.locator(".node-header > span").click();
     await responsePage.waitForFunction(id => document.querySelector(".performance-keyboard")?.dataset.targetNode === id, await otherNoteSource.getAttribute("data-node-id"));
 
+    scenarioTimer.enter("envelope-and-rhythmic-routing");
     // The AD generator uses the normal canvas, preset, range and live-control paths.
     await clickWorkspaceTool(responsePage, "more", "Patches", false);
     await responseManager.getByRole("button", { name: "New patch" }).click();
@@ -2188,6 +2170,7 @@ try {
     await rhythmEditor.getByRole("button", { name: "Add port", exact: true }).click();
     await rhythmRack.getByRole("button", { name: "Output: Clock in (Clock)" }).waitFor();
     await responsePage.close();
+    scenarioTimer.enter("instrument-template");
     // Instrument templates use the same add-node and editable nested canvas path.
     const instrumentPage = await browser.newPage();
     await instrumentPage.goto("http://127.0.0.1:" + server.address().port);
@@ -2211,6 +2194,7 @@ try {
     await instrumentPage.getByRole("button", { name: "Output: Pitch (st) (Modulation)" }).waitFor();
     assert.equal(await instrumentPage.getByRole("combobox", { name: "Pitch tracking (free)" }).count(), 3);
     await instrumentPage.close();
+    scenarioTimer.enter("annotations-and-outline");
     // Exercise automatic detail and temporary reveal independently of the main playback viewport.
     const annotationPage = await browser.newPage();
     await annotationPage.goto("http://127.0.0.1:" + server.address().port);
@@ -2268,6 +2252,7 @@ try {
     await clickWorkspaceTool(annotationPage, "view", "Fit signals", false);
     assert.equal(await annotationMode.inputValue(), "Hide");
     await annotationPage.close();
+    scenarioTimer.enter("composite-grouping");
     // Group the default demo's eligible nodes, inspect the child, undo while
     // inside it, then redo and reopen the same composite.
     const groupPage = await browser.newPage();
@@ -2312,6 +2297,7 @@ try {
     assert.equal(await groupViewport.locator("article[data-node-id]").count(), 4);
     await groupPage.close();
 
+    scenarioTimer.enter("mobile-reflow-and-stale-build");
     // Exercise the same published workspace at phone dimensions, including
     // responsive reflow without recreating the graph or playback controller.
     const mobilePage = await browser.newPage({ viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true });
@@ -2478,15 +2464,21 @@ try {
     assert.equal(await mobileStatus.textContent(), playingRevision, "Responsive reflow must not restart playback");
     await mobilePage.getByRole("button", { name: "Stop", exact: true }).click();
     await mobilePage.close();
+    scenarioTimer.enter("touch-wiring");
     await verifyTouchWire(browser, "http://127.0.0.1:" + server.address().port);
+    scenarioTimer.enter("wire-edge-pan");
     await verifyWireEdgePan(browser, "http://127.0.0.1:" + server.address().port);
+    scenarioTimer.enter("canvas-navigation");
     await verifyCanvasNavigation(browser, "http://127.0.0.1:" + server.address().port);
+    scenarioTimer.enter("canvas-context-and-final-assets");
     await verifyCanvasContext(browser, "http://127.0.0.1:" + server.address().port);
     for (const file of ["canvasDom.js", "canvasContext.js", "workspacePanels.js", "nodeLibraryStorage.js", "performanceKeyboard.js",
         "scopeView.js", "scopeAnalysis.js", "signalPlot.js", "spectrumAnalysis.js", "spectrumPlot.js"])
         assert.ok(requests.has(`/js-${version}/${file}`), "Missing versioned editor module: " + file);
+    scenarioTimer.finish("passed");
     console.log("Published editor played, edited nested graphs and restored the saved workspace after reload.");
 } finally {
+    scenarioTimer.finish("failed");
     await browser?.close();
     server.close();
 }
