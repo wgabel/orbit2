@@ -32,7 +32,8 @@ public static class NodeHelpCatalog
                  "In Notes mode, connect Pitch + Trigger to a plucked instrument, or Pitch + Gate to a sustained instrument."]),
             ["generator.trigger-hold"] = new(
                 "Captures Value on a typed Trigger and holds it until the next trigger. Starts at zero.",
-                ["Capture note velocity for a one-shot decay even after the gate closes."]),
+                ["Connect Note Sequencer Velocity to Value with base zero, and Trigger to Trigger. Held value preserves the strike intensity after the gate closes.",
+                 "Connect a slow oscillator to Value, a Clock to Trigger, and Held value to Filter Cutoff to create stepped modulation."]),
             ["generator.envelope"] = new(
                 "Shapes a control value over time. A trigger starts a one-shot shape; a gate can sustain and release it.",
                 ["Use an AD envelope from a Trigger/Clock source to modulate a zero-base oscillator Amplitude.",
