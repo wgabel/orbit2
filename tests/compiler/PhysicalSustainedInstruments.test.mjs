@@ -34,6 +34,37 @@ async function render(rate,factory,inputs,controls={}){
     }finally{dsp.destroy();}
 }
 const cents=(actual,expected)=>1200*Math.log2(actual/expected);
+/* Default to exhaustive outside explicitly classified CI. Every pitch remains covered
+ * at nominal settings; all nine combinations are retained at range/register anchors.
+ * The low-expression boundary also exercises both character extremes at every pitch. */
+const matrixMode=process.env.ORBIT_INSTRUMENT_MATRIX ?? 'full';
+assert.ok(['full','representative'].includes(matrixMode), 'Invalid instrument matrix mode');
+const anchors=new Set([-21,-20,-12,-7,0,7,12,14,15]);
+function instrumentTrials(mode) {
+    const trials=[];
+    for(let st=-21;st<=15;st++)for(const exp of [.25,.65,1])for(const color of [0,.5,1]){
+        if(mode==='full'||anchors.has(st)||(exp===.65&&color===.5)||(exp===.25&&(color===0||color===1)))
+            trials.push([st,exp,color]);
+    }
+    return trials;
+}
+const trials=instrumentTrials(matrixMode);
+test('Sustained instrument matrix preserves pitch and range boundaries',()=>{
+    const full=instrumentTrials('full'), reduced=instrumentTrials('representative');
+    assert.equal(full.length,333);
+    assert.equal(reduced.length,165);
+    const keys=new Set(reduced.map(row=>JSON.stringify(row)));
+    assert.equal(keys.size,reduced.length);
+    for(let st=-21;st<=15;st++){
+        for(const [exp,color] of [[.65,.5],[.25,0],[.25,1]])
+            assert.ok(keys.has(JSON.stringify([st,exp,color])));
+        if(anchors.has(st))for(const exp of [.25,.65,1])for(const color of [0,.5,1])
+            assert.ok(keys.has(JSON.stringify([st,exp,color])));
+    }
+    const exhaustiveKeys=new Set(full.map(row=>JSON.stringify(row)));
+    for(const key of keys)assert.ok(exhaustiveKeys.has(key));
+});
+
 for(const kind of ['clarinet','flute']){
     const fixture=JSON.parse(await readFile(join(root,`generator.physical-${kind}.json`),'utf8'));
     const direct=await compiler.createMonoDSPFactory(`Direct_${kind.replace('-','_')}`,fixture.direct,'-single');
@@ -42,8 +73,7 @@ for(const kind of ['clarinet','flute']){
         test(`${kind}: chromatic tuning, expression, idle and release at ${rate}`,async()=>{
             let worst=0,minRms=1,maxPeak=0;
             const n=block(rate,1.5),on=block(rate,.08),off=block(rate,1.05);
-            // Every semitone, independent cross-product of dynamics and character.
-            for(let st=-21;st<=15;st++)for(const exp of [.25,.65,1])for(const color of [0,.5,1]){
+            for(const [st,exp,color] of trials){
                 const args=[st,0,exp,color,.055,.10,0,5,1].map(v=>fill(n,v)); args[1].fill(1,on,off);
                 const y=await render(rate,direct,args),f=hz(st),active=y.subarray(block(rate,.65),block(rate,1));
                 const actual=estimatePitch(y,rate,f,block(rate,.65),block(rate,1));
@@ -56,7 +86,7 @@ for(const kind of ['clarinet','flute']){
                 assert.ok(error<12,`${kind} ${rate} ${st} ${exp} ${color}: ${actual} Hz vs ${f} (${error} cents)`);
                 assert.ok(outputPeak<.66);
             }
-            console.log(`${kind} ${rate}: 333 trials; max pitch error ${worst.toFixed(2)} cents, minimum active RMS ${minRms.toFixed(4)}, max peak ${maxPeak.toFixed(4)}`);
+            console.log(`${kind} ${rate}: ${trials.length} ${matrixMode} trials; max pitch error ${worst.toFixed(2)} cents, minimum active RMS ${minRms.toFixed(4)}, max peak ${maxPeak.toFixed(4)}`);
         });
         test(`${kind}: moving expression, vibrato and short articulation at ${rate}`,async()=>{
             const n=block(rate,2.8), args=[0,0,.25,.5,.025,.10,0,5,1].map(v=>fill(n,v));
