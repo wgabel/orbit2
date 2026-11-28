@@ -111,8 +111,13 @@ try {
     assert.ok(requests.has("/build-manifest.json"));
     for (const file of ["tokens.css", "base.css", "components.css", "components/graph-workspace.css", "components/mobile-workspace.css"])
         assert.ok(requests.has(`/css-${version}/${file}`), "Missing versioned stylesheet: " + file);
-    for (const file of ["audio.js", "AudioEngine.js", "Faust/FaustCompilerWorker.js", "generated/compiler/index.js", "Components/TransportSignalProcessor.js"])
+    for (const file of ["audio.js", "AudioEngine.js", "Faust/FaustCompilerWorker.js", "generated/compiler/index.js"])
         assert.ok(requests.has(`/_content/Orbit.Infrastructure/audio-${version}/${file}`), "Missing versioned audio asset: " + file);
+    // Synchronized playback loads this worklet in the full suite, not in this patch.
+    // Check that it is served by the published build without claiming it was executed.
+    const transportAsset = await fetch(`${url}/_content/Orbit.Infrastructure/audio-${version}/Components/TransportSignalProcessor.js`);
+    assert.ok(transportAsset.ok, `Missing published transport worklet: HTTP ${transportAsset.status}`);
+    await transportAsset.arrayBuffer();
     assert.ok(requests.has(`/_content/Orbit.Infrastructure/persistence-${version}/patchStorage.js`));
     assert.ok(requests.has(`/js-${version}/canvasDom.js`));
     assert.ok([...requests].every(path => !/^\/(css|js)\//.test(path) && !/^\/_content\/Orbit\.Infrastructure\/(audio|persistence)\//.test(path)),
