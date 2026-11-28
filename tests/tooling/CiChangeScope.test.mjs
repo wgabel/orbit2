@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { isDocumentationPath, needsRuntimeBuild, canDeploy, benchmarkMode, editorSuiteDecision } from '../../scripts/ci-change-scope.mjs';
+import { isDocumentationPath, needsRuntimeBuild, canDeploy, benchmarkMode, editorSuiteDecision, instrumentMatrixMode } from '../../scripts/ci-change-scope.mjs';
 
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'orbit-ci-scope-'));
@@ -150,4 +150,30 @@ test('missing history, empty diff, malformed labels and unusual pushes retain fu
     assert.equal(benchmarkMode(eventName, event, cwd), 'full');
     assert.equal(editorSuiteDecision(eventName, event, cwd).required, true);
   }
+});
+
+test('representative instrument matrix is limited to isolated non-audio changes', t => {
+  const { cwd, git, put, commit, base } = fixture(t);
+  for (const [paths, expected] of [
+    [['src/Orbit.UI/Components/Canvas/Editor.razor', 'docs/guide.md'], 'representative'],
+    [['tools/agent-kit/tests/test_patch.py'], 'representative'],
+    [['tests/browser/PublishedPlaybackSmoke.mjs'], 'representative'],
+    [['src/Orbit.Audio/Compilation/FaustSustainedInstruments.cs'], 'full'],
+    [['src/Orbit.Domain/Graph.cs'], 'full'],
+    [['src/Orbit.Application/Graph.cs'], 'full'],
+    [['src/Orbit.UI/Components/Canvas/Editor.razor', 'tests/compiler/PhysicalSustainedInstruments.test.mjs'], 'full'],
+    [['tests/Orbit.Audio.Probe/Program.cs'], 'full'],
+    [['.github/workflows/build-and-deploy.yml'], 'full'],
+    [['unknown.file'], 'full']
+  ]) {
+    git('checkout', '-qB', 'matrix-case', base);
+    for (const path of paths) put(path, 'changed');
+    const head = commit();
+    assert.equal(instrumentMatrixMode('pull_request', labeledPr(base, head), cwd), expected);
+    assert.equal(instrumentMatrixMode('push', push(base, head), cwd), expected);
+    assert.equal(instrumentMatrixMode('pull_request', labeledPr(base, head, ['full-verification']), cwd), 'full');
+  }
+  assert.equal(instrumentMatrixMode('workflow_dispatch', {}, cwd), 'full');
+  assert.equal(instrumentMatrixMode('pull_request', {}, cwd), 'full');
+  assert.equal(instrumentMatrixMode('push', push(base, base), cwd), 'full');
 });
