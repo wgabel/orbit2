@@ -71,6 +71,21 @@ export function benchmarkMode(eventName, event, cwd = process.cwd()) {
   }
 }
 
+// Only isolated, audited non-audio changes may use the smaller wind instrument matrix.
+export function instrumentMatrixMode(eventName, event, cwd = process.cwd()) {
+  if (benchmarkMode(eventName, event, cwd) !== 'none') return 'full';
+  try {
+    const paths = eventName === 'pull_request'
+      ? changedPaths(cwd, event.pull_request?.base?.sha, event.pull_request?.head?.sha, true)
+      : changedPaths(cwd, event.before, event.after);
+    return paths.length && paths.every(path => isDocumentationPath(path) ||
+      ['src/Orbit.UI/', 'tests/ui/', 'tests/browser/', 'tools/agent-kit/'].some(prefix => path.startsWith(prefix)))
+      ? 'representative' : 'full';
+  } catch {
+    return 'full';
+  }
+}
+
 export function editorSuiteDecision(eventName, event, cwd = process.cwd()) {
   return benchmarkMode(eventName, event, cwd) === 'none'
     ? { required: false, reason: 'benchmarks-on-demand' }
@@ -86,16 +101,17 @@ export function canDeploy(built, latest, cwd = process.cwd()) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [mode, built, latest] = process.argv.slice(2);
   if (mode === 'build') {
-    let runtime = true, benchmark = 'full';
+    let runtime = true, benchmark = 'full', instrumentMatrix = 'full';
     let editor = { required: true, reason: 'unavailable-change-data' };
     try {
       const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
       runtime = needsRuntimeBuild(process.env.GITHUB_EVENT_NAME, event);
       benchmark = benchmarkMode(process.env.GITHUB_EVENT_NAME, event);
       editor = editorSuiteDecision(process.env.GITHUB_EVENT_NAME, event);
+      instrumentMatrix = instrumentMatrixMode(process.env.GITHUB_EVENT_NAME, event);
     } catch { /* Conservative full build on an unavailable event. */ }
     appendFileSync(process.env.GITHUB_OUTPUT, 'runtime=' + runtime + '\nbenchmark=' + benchmark +
-      '\neditor=' + editor.required + '\neditor_reason=' + editor.reason + '\n');
+      '\ninstrument_matrix=' + instrumentMatrix + '\neditor=' + editor.required + '\neditor_reason=' + editor.reason + '\n');
     console.log(runtime ? 'Full runtime build required; benchmark mode: ' + benchmark :
       'Documentation-only change: skip runtime build.');
     if (runtime) console.log('Editor benchmark suite: ' + (editor.required ? 'required' : 'omitted') + ' (' + editor.reason + ').');

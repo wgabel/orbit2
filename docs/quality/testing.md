@@ -131,3 +131,13 @@ Prefer a small default CI workflow rather than adding a broad per-file selection
 ### Avoid repeated preparation (CI-TEST-S1b)
 
 Ordinary PR #215 Agent Kit export/import took approximately 34s; the exporter was invoked twelve times (eleven implicit builds plus one no-build negative check). Build its Release project once, then use `--no-build` for all twelve executions; keep Python tests, fixture generation, import assertions and the negative cross-scope check in the same order. The graph probe already builds before generating compiler fixtures; reuse that Release build for optional offline/editor fixtures later in the same prepare job. Cancel outdated runs of the same PR only; main pushes and manual runs have unique groups, leaving Pages serialization/freshness unchanged. Keep label events so requesting full verification at an unchanged SHA still works; do not skip required checks on unrelated labels. New CI evidence pending; no S1b time savings claimed yet.
+
+
+### Reuse instrument test computations (CI-TEST-S5)
+
+The registered pluck, marimba and organ tests now compile each fixed graph fixture once and reuse its factory at 44.1 and 48 kHz. Every render still creates and destroys a new offline processor. The sustained instrument matrix retains all 1,332 trials, sample rates and assertion thresholds; repeated peak and RMS scans of the same output are reused within each trial. The factory request count is logged. Actual Faust compilation savings (including any internal caching), paired audio equality and CI wall-clock improvement are not yet established. No production DSP changes.
+
+
+### Representative sustained instrument matrix (CI-TEST-S6)
+
+The full 333 combinations per instrument and sample rate remain the default locally and for explicit extended verification. CI may use 165 combinations only on isolated changes under `src/Orbit.UI/`, `tests/ui/`, `tests/browser/` or `tools/agent-kit/` (plus known documentation). Audio, graph, compiler/probe, workflow, shared, mixed and unknown inputs retain full coverage. The mode is reported in the sustained instrument output; invalid modes fail. Representative coverage includes every semitone at nominal expression/character, both character extremes at the lowest tested expression, and the complete nine combinations at C3, C#3, A3, D4, A4, E5, A5, B5 and C6. The existing articulation, legato, velocity and release scenarios remain unchanged. The full matrix preserves the original 1,332 trials; the smaller matrix runs 660. Selection and coverage tests are included, but actual representative CI, known-negative mutant evidence and timing savings remain unverified.
