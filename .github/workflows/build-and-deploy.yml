@@ -307,9 +307,14 @@ jobs:
         timeout-minutes: 5
         env:
           ORBIT_PLAYWRIGHT_DIR: ${{ runner.temp }}/orbit-browser/node_modules/playwright-core
+          ORBIT_BENCHMARK_MODE: ${{ needs.prepare.outputs.benchmark }}
         run: |
           export ORBIT_CHROME="$(command -v google-chrome || command -v chromium)"
-          node tests/browser/PublishedPlaybackSmoke.mjs
+          if [[ "$ORBIT_BENCHMARK_MODE" == none ]]; then
+            node tests/browser/PublishedQuickSmoke.mjs
+          else
+            node tests/browser/PublishedPlaybackSmoke.mjs
+          fi
       - name: Verify published editor (live DSP)
         if: needs.prepare.outputs.benchmark != 'none'
         timeout-minutes: 10
