@@ -13,6 +13,18 @@ const json = async name => JSON.parse(await readFile(join(root, name + '.json'),
 const cores = await json('physical-instrument-cores');
 const factories = {};
 for(const [key,source] of Object.entries(cores)) factories[key] = await compiler.createMonoDSPFactory(key,source,'-single');
+// The graph fixture source, factory name and options are identical at both sample rates.
+// Keep only the compiled factory; render() creates and destroys a fresh processor each time.
+const registeredFactories = new Map();
+const registeredNames = ['generator.physical-pluck','generator.physical-marimba','generator.drawbar-organ'];
+for(const name of registeredNames) {
+    const fixture = await json(name);
+    assert.equal(fixture.inputs,1);
+    const factory = await compiler.createMonoDSPFactory('Graph',fixture.source,'-single');
+    assert.ok(factory, name);
+    registeredFactories.set(name,{fixture,factory});
+}
+console.log(`Registered instrument graph factory builds requested: ${registeredFactories.size}`);
 const nframes = (rate, seconds) => Math.ceil(rate * seconds / 128) * 128;
 const fill = (n,v) => new Float32Array(n).fill(v);
 const peak = x => x.reduce((m,v) => { assert.ok(Number.isFinite(v)); return Math.max(m, Math.abs(v)); },0);
@@ -89,10 +101,9 @@ for(const rate of [44100,48000]) {
         const hard=await render(rate,factories.marimba,a);
         assert.ok(peak(hard)>peak(soft));
     });
-    for(const name of ['generator.physical-pluck','generator.physical-marimba','generator.drawbar-organ']) {
+    for(const name of registeredNames) {
         test(`Registered ${name} plays real Note Source events at ${rate} Hz`,async()=>{
-            const fixture=await json(name); assert.equal(fixture.inputs,1);
-            const factory=await compiler.createMonoDSPFactory('Graph',fixture.source,'-single');
+            const {fixture,factory}=registeredFactories.get(name);
             const n=nframes(rate,2.5), actions=fill(n,0), onset=nframes(rate,.1), second=nframes(rate,1.5);
             const queue=new RhythmicActionQueue([{isNote:true}]);
             for(const [frame,word] of [[onset,70+512*100],[nframes(rate,1),199],[second,77+512*80],[nframes(rate,2),206]]) {
