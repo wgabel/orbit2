@@ -32,6 +32,7 @@ if (args.Length != 1)
     throw new ArgumentException("Pass an output directory for the generated probe.");
 Directory.CreateDirectory(args[0]);
 MacroBaselineFixtures.Write(args[0]);
+KickDrumFixtures.Write(args[0]);
 var registry = BuiltInNodes.CreateRegistry();
 registry.Register(CompositeNode.NodeType, id => new CompositeNode(id, "Drone",
     [new ExposedPort(Guid.NewGuid(), "Pitch", SignalType.Modulation),
