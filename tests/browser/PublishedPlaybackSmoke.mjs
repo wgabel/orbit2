@@ -6,6 +6,7 @@ import { verifyTouchWire } from "./TouchWireSmoke.mjs";
 import { verifyWireEdgePan } from "./WireEdgePanSmoke.mjs";
 import { fitCanvas, resetCanvas, zoomStep, tripleTapFit, verifyCanvasNavigation } from "./CanvasNavigationSmoke.mjs";
 import { verifyCanvasContext } from "./CanvasContextSmoke.mjs";
+import { verifyConnectedMacro } from "./ConnectedMacroSmoke.mjs";
 import { createPublishedScenarioTimer } from "./PublishedScenarioTiming.mjs";
 
 import { chromium, server, version, requests } from "./PublishedSmokeHost.mjs";
@@ -207,9 +208,15 @@ async function verifyMacroSliders(browser, exported, mobile) {
 const scenarioTimer = createPublishedScenarioTimer();
 let browser;
 try {
-    scenarioTimer.enter("startup-and-desktop-controls");
+    scenarioTimer.enter("connected-macro");
     browser = await chromium.launch({ executablePath: process.env.ORBIT_CHROME, headless: true,
         args: ["--no-sandbox", "--mute-audio"] });
+    for (const sampleRate of [44100, 48000]) {
+        await verifyConnectedMacro(browser, "http://127.0.0.1:" + server.address().port, sampleRate, {
+            clickWorkspaceTool, openWorkspacePanel, closeWorkspacePanel
+        });
+    }
+    scenarioTimer.enter("startup-and-desktop-controls");
     // Exercise device-pixel bitmap resizing independently of CSS plot width.
     const page = await browser.newPage({ deviceScaleFactor: 2 });
     page.on("pageerror", error => console.error(error.message));

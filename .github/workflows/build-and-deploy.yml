@@ -137,6 +137,7 @@ jobs:
             ${{ runner.temp }}/orbit-graph-probe/static-macro-report.json
             ${{ runner.temp }}/orbit-graph-probe/dynamic-macro-baseline.json
             ${{ runner.temp }}/orbit-graph-probe/dynamic-macro-report.json
+            ${{ runner.temp }}/orbit-graph-probe/connected-macro-patch.json
           if-no-files-found: error
       - name: Upload connection amount audio reference
         if: steps.changes.outputs.runtime == 'true'
@@ -248,7 +249,8 @@ jobs:
           if [[ "$ORBIT_BENCHMARK_MODE" != none ]]; then
             test -s "$RUNNER_TEMP/orbit-benchmark/fixtures.json"
             test -s "$RUNNER_TEMP/orbit-editor-benchmark/fixtures.json"
-            inputs+=(-C "$RUNNER_TEMP" orbit-benchmark orbit-editor-benchmark)
+            test -s "$RUNNER_TEMP/orbit-graph-probe/connected-macro-patch.json"
+            inputs+=(-C "$RUNNER_TEMP" orbit-benchmark orbit-editor-benchmark orbit-graph-probe/connected-macro-patch.json)
           fi
           tar -cf "$RUNNER_TEMP/orbit-transfer/verification.tar" "${inputs[@]}"
           checksum="$(sha256sum "$RUNNER_TEMP/orbit-transfer/verification.tar" | cut -d ' ' -f 1)"
@@ -306,12 +308,16 @@ jobs:
           if [[ "$ORBIT_BENCHMARK_MODE" != none ]]; then
             mv unpacked/orbit-benchmark "$RUNNER_TEMP/orbit-benchmark"
             mv unpacked/orbit-editor-benchmark "$RUNNER_TEMP/orbit-editor-benchmark"
+            mkdir -p "$RUNNER_TEMP/orbit-graph-probe"
+            mv unpacked/orbit-graph-probe/connected-macro-patch.json "$RUNNER_TEMP/orbit-graph-probe/connected-macro-patch.json"
+            test -s "$RUNNER_TEMP/orbit-graph-probe/connected-macro-patch.json"
           fi
       - name: Install pinned browser driver
         run: npm install --prefix "$RUNNER_TEMP/orbit-browser" --no-audit --no-fund --ignore-scripts --no-save playwright-core@1.65.1
       - name: Test published editor playback
         timeout-minutes: 5
         env:
+          ORBIT_GRAPH_PROBE_DIR: ${{ runner.temp }}/orbit-graph-probe
           ORBIT_PLAYWRIGHT_DIR: ${{ runner.temp }}/orbit-browser/node_modules/playwright-core
           ORBIT_BENCHMARK_MODE: ${{ needs.prepare.outputs.benchmark }}
         run: |
