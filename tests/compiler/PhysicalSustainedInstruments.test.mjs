@@ -48,12 +48,13 @@ for(const kind of ['clarinet','flute']){
                 const y=await render(rate,direct,args),f=hz(st),active=y.subarray(block(rate,.65),block(rate,1));
                 const actual=estimatePitch(y,rate,f,block(rate,.65),block(rate,1));
                 const error=actual===null?Infinity:Math.abs(cents(actual,f));
-                worst=Math.max(worst,error);minRms=Math.min(minRms,rms(active));maxPeak=Math.max(maxPeak,peak(y));
+                const activeRms=rms(active), outputPeak=peak(y);
+                worst=Math.max(worst,error);minRms=Math.min(minRms,activeRms);maxPeak=Math.max(maxPeak,outputPeak);
                 assert.equal(peak(y.subarray(0,on)),0);
                 assert.ok(peak(y.subarray(off+block(rate,.12)))<1e-7);
-                assert.ok(rms(active)>.004,`${kind} ${rate} ${st} ${exp} ${color}: weak signal ${rms(active)}`);
+                assert.ok(activeRms>.004,`${kind} ${rate} ${st} ${exp} ${color}: weak signal ${activeRms}`);
                 assert.ok(error<12,`${kind} ${rate} ${st} ${exp} ${color}: ${actual} Hz vs ${f} (${error} cents)`);
-                assert.ok(peak(y)<.66);
+                assert.ok(outputPeak<.66);
             }
             console.log(`${kind} ${rate}: 333 trials; max pitch error ${worst.toFixed(2)} cents, minimum active RMS ${minRms.toFixed(4)}, max peak ${maxPeak.toFixed(4)}`);
         });
