@@ -22,6 +22,11 @@ on:
 permissions:
   contents: read
 
+# Only supersede older runs of the same PR; never cancel main or manual runs.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('build-pr-{0}', github.event.pull_request.number) || format('build-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -66,20 +71,21 @@ jobs:
           export ORBIT_AGENT_KIT_DATA="$RUNNER_TEMP/orbit-agent-kit"
           export PYTHONPATH="$GITHUB_WORKSPACE/tools/agent-kit"
           exporter=tools/agent-kit/exporter/Orbit.AgentKit.Exporter.csproj
-          dotnet run --project "$exporter" -c Release -- --patch-contract "$ORBIT_AGENT_KIT_DATA"
-          dotnet run --project "$exporter" -c Release -- "$ORBIT_AGENT_KIT_DATA/catalog.json"
-          dotnet run --project "$exporter" -c Release -- --connection-rules "$ORBIT_AGENT_KIT_DATA/connection-rules.json"
-          dotnet run --project "$exporter" -c Release -- --composite-templates "$ORBIT_AGENT_KIT_DATA/composite-templates.json"
+          dotnet build "$exporter" -c Release
+          dotnet run --project "$exporter" -c Release --no-build -- --patch-contract "$ORBIT_AGENT_KIT_DATA"
+          dotnet run --project "$exporter" -c Release --no-build -- "$ORBIT_AGENT_KIT_DATA/catalog.json"
+          dotnet run --project "$exporter" -c Release --no-build -- --connection-rules "$ORBIT_AGENT_KIT_DATA/connection-rules.json"
+          dotnet run --project "$exporter" -c Release --no-build -- --composite-templates "$ORBIT_AGENT_KIT_DATA/composite-templates.json"
           python -m unittest discover -s tools/agent-kit/tests -p 'test_*.py' -v
           python tools/agent-kit/tests/generate_native_fixture.py "$ORBIT_AGENT_KIT_DATA" "$ORBIT_AGENT_KIT_DATA/python-patch.json" "$ORBIT_AGENT_KIT_DATA/python-edited.json" "$ORBIT_AGENT_KIT_DATA/python-structural.json" "$ORBIT_AGENT_KIT_DATA/python-sequence.json" "$ORBIT_AGENT_KIT_DATA/python-envelope.json" "$ORBIT_AGENT_KIT_DATA/python-modulation.json"
-          dotnet run --project "$exporter" -c Release -- --validate-patch "$ORBIT_AGENT_KIT_DATA/python-patch.json"
-          dotnet run --project "$exporter" -c Release -- --validate-patch "$ORBIT_AGENT_KIT_DATA/python-edited.json"
-          dotnet run --project "$exporter" -c Release -- --validate-patch "$ORBIT_AGENT_KIT_DATA/python-structural.json"
-          dotnet run --project "$exporter" -c Release -- --validate-patch "$ORBIT_AGENT_KIT_DATA/python-sequence.json"
-          dotnet run --project "$exporter" -c Release -- --validate-patch "$ORBIT_AGENT_KIT_DATA/python-envelope.json"
-          dotnet run --project "$exporter" -c Release -- --validate-patch "$ORBIT_AGENT_KIT_DATA/python-modulation.json"
+          dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/python-patch.json"
+          dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/python-edited.json"
+          dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/python-structural.json"
+          dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/python-sequence.json"
+          dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/python-envelope.json"
+          dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/python-modulation.json"
           python tools/agent-kit/tests/test_composite_validation.py --fixtures "$ORBIT_AGENT_KIT_DATA"
-          dotnet run --project "$exporter" -c Release -- --validate-patch "$ORBIT_AGENT_KIT_DATA/composite-preview-valid.json"
+          dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/composite-preview-valid.json"
           if dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/composite-preview-invalid.json"; then
             echo "Native import unexpectedly accepted cross-scope endpoint"; exit 1
           fi
@@ -154,7 +160,7 @@ jobs:
           ORBIT_BENCH_SECONDS: '1'
           ORBIT_BENCHMARK_MODE: ${{ steps.changes.outputs.benchmark }}
         run: |
-          dotnet run --project tests/Orbit.Audio.Probe/Orbit.Audio.Probe.csproj --configuration Release -- --benchmark "$RUNNER_TEMP/orbit-benchmark"
+          dotnet run --project tests/Orbit.Audio.Probe/Orbit.Audio.Probe.csproj --configuration Release --no-build -- --benchmark "$RUNNER_TEMP/orbit-benchmark"
           case "$ORBIT_BENCHMARK_MODE" in
             full|both) node scripts/benchmark-dsp.mjs "$RUNNER_TEMP/orbit-benchmark" "$RUNNER_TEMP/orbit-benchmark/offline-report.json" ;;
             regression) ;;
@@ -229,7 +235,7 @@ jobs:
           echo "All unit, compiled audio, native-import and browser playback checks remain required." >> "$GITHUB_STEP_SUMMARY"
       - name: Generate editor verification fixtures
         if: steps.changes.outputs.runtime == 'true' && steps.changes.outputs.editor != 'false'
-        run: dotnet run --project tests/Orbit.Audio.Probe/Orbit.Audio.Probe.csproj --configuration Release -- --editor-benchmark "$RUNNER_TEMP/orbit-editor-benchmark"
+        run: dotnet run --project tests/Orbit.Audio.Probe/Orbit.Audio.Probe.csproj --configuration Release --no-build -- --editor-benchmark "$RUNNER_TEMP/orbit-editor-benchmark"
       - name: Package exact published verification inputs
         if: steps.changes.outputs.runtime == 'true'
         id: bundle
