@@ -30,6 +30,9 @@ public static class NodeHelpCatalog
                 "Creates a timed sequence of semitone offsets. Pitch-only mode retunes an existing sound; Notes mode also emits note articulation.",
                 ["For a continuous drone, connect Pitch to an oscillator Pitch input with semitone tracking enabled and amount 1.",
                  "In Notes mode, connect Pitch + Trigger to a plucked instrument, or Pitch + Gate to a sustained instrument."]),
+            ["generator.trigger-hold"] = new(
+                "Captures Value on a typed Trigger and holds it until the next trigger. Starts at zero.",
+                ["Capture note velocity for a one-shot decay even after the gate closes."]),
             ["generator.envelope"] = new(
                 "Shapes a control value over time. A trigger starts a one-shot shape; a gate can sustain and release it.",
                 ["Use an AD envelope from a Trigger/Clock source to modulate a zero-base oscillator Amplitude.",

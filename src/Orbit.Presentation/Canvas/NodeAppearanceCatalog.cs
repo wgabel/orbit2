@@ -23,6 +23,7 @@ public static class NodeAppearanceCatalog
         ["generator.physical-electric-guitar"] = new(NodeCategory.Audio, "M4 18L17 5 M6 7L20 19 M10 9L22 21", "Triggered electric-guitar string model with pickup-style output", "electric guitar string pluck"),
         ["generator.drawbar-organ"] = new(NodeCategory.Audio, "M3 21V8H7V21 M10 21V3H14V21 M17 21V11H21V21", "Nine-drawbar tonewheel-style organ", "hammond organ instrument"),
         ["generator.pitch-control"] = new(NodeCategory.Modulation, "M5 19V5 M5 5 2 8 M5 5 8 8 M11 16H22 M11 8H22 M11 12H18", "Pitch and transposition control", "frequency semitone"),
+        ["generator.trigger-hold"] = new(NodeCategory.Modulation, "M2 18H7V7H14V13H22 M7 3V5 M14 3V5", "Hold a control value at each trigger", "sample hold velocity latch"),
         ["generator.envelope"] = new(NodeCategory.Modulation, "M2 20 7 3 11 10 17 10 22 20", "Shape attack, decay, sustain and release", "ADSR amplitude"),
         ["generator.signal-to-trigger"] = new(NodeCategory.Sequencing, "M2 14H9V4H11V14H22 M16 8 20 12 16 16", "Convert a signal to trigger events", "edge threshold"),
         ["generator.signal-to-gate"] = new(NodeCategory.Sequencing, "M2 18H7V6H17V18H22 M10 12H14", "Convert a signal to gate events", "threshold"),
@@ -60,6 +61,7 @@ public static class NodeAppearanceCatalog
         ["gong"] = ("M2 3H22 M5 3V21 M19 3V21 M12 7A6 6 0 1 0 12 19A6 6 0 1 0 12 7 M12 12V14", "Sustained metallic gong"),
         ["wood"] = ("M3 14 5 6 21 10 19 18Z M7 11 17 14 M4 21 20 3", "Dry wooden percussion"),
         ["layered-fifth"] = ("M2 8Q7 1 12 8T22 8 M2 16Q7 9 12 16T22 16 M12 3V21", "Layered drone at a fifth"),
+        ["kick"] = ("M4 5H20V19H4Z M8 12A4 4 0 1 0 16 12A4 4 0 1 0 8 12", "Five-layer kick drum"),
         ["ad-percussion"] = ("M2 20 7 3 9 20 M12 20 16 9 18 20 M20 20 22 15", "Attack-decay percussion")
     };
 

@@ -18,7 +18,8 @@ public sealed class NodeRegistryTests
     {
         var registry = BuiltInNodes.CreateRegistry();
 
-        Assert.Equal(30, registry.RegisteredTypes.Count);
+        Assert.Equal(31, registry.RegisteredTypes.Count);
+        Assert.IsType<TriggerHoldGenerator>(registry.Create(TriggerHoldGenerator.NodeType));
         foreach (var kind in Enum.GetValues<PhysicalSustainedKind>())
             Assert.IsType<PhysicalSustainedGenerator>(registry.Create(PhysicalSustainedGenerator.TypeFor(kind)));
         Assert.IsType<PhysicalPluckGenerator>(registry.Create(PhysicalPluckGenerator.NodeType));
