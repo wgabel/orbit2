@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { requireVerification, verifyManifest } from '../../scripts/ci-verification.mjs';
 
-const full = { prepare: 'success', playback: 'success', editor: 'success', runtimeRequired: 'true', editorRequired: 'true' };
-const isolated = { ...full, editor: 'skipped', editorRequired: 'false' };
+const full = { prepare: 'success', playback: 'success', editor: 'success', runtimeRequired: 'true', editorRequired: 'true', benchmarkMode: 'full' };
+const isolated = { ...full, editor: 'skipped', editorRequired: 'false', benchmarkMode: 'none' };
 const docs = { ...full, playback: 'skipped', editor: 'skipped', runtimeRequired: 'false' };
 
 test('aggregate gate accepts full, audited omission and documentation-only success', () => {
-  for (const result of [full, isolated, docs]) assert.doesNotThrow(() => requireVerification(result));
+  for (const result of [full, { ...full, benchmarkMode: 'regression' }, { ...full, benchmarkMode: 'both' }, isolated, docs]) assert.doesNotThrow(() => requireVerification(result));
 });
 test('aggregate gate rejects failed, skipped or cancelled required jobs and invalid outputs', () => {
   for (const key of ['prepare', 'playback', 'editor']) {
@@ -15,10 +15,12 @@ test('aggregate gate rejects failed, skipped or cancelled required jobs and inva
       assert.throws(() => requireVerification({ ...full, [key]: status }));
     }
   }
-  for (const key of ['runtimeRequired', 'editorRequired']) {
+  for (const key of ['runtimeRequired', 'editorRequired', 'benchmarkMode']) {
     for (const value of ['', undefined, 'unknown']) assert.throws(() => requireVerification({ ...full, [key]: value }));
   }
   assert.throws(() => requireVerification({ ...isolated, editor: 'failure' }));
+  assert.throws(() => requireVerification({ ...isolated, benchmarkMode: 'both' }));
+  assert.throws(() => requireVerification({ ...full, benchmarkMode: 'none' }));
   assert.throws(() => requireVerification({ ...docs, prepare: 'failure' }));
 });
 test('manifest binds published revision and CI build number', () => {

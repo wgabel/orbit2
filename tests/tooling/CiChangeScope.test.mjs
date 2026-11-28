@@ -106,81 +106,48 @@ test('deployment permits intervening docs but rejects new runtime inputs and div
 
 const labeledPr = (base, head, labels = []) => ({ pull_request: { base: { sha: base }, head: { sha: head },
   labels: labels.map(name => ({ name })) } });
-test('ordinary PRs use verified regression suites, while main/manual and explicit diagnostics use full', t => {
+test('ordinary PRs and normal main pushes omit extended benchmarks, not functional builds', t => {
+  const { cwd, put, commit, base } = fixture(t);
+  put('src/Orbit.Audio/Engine.cs', 'changed');
+  put('.github/workflows/build-and-deploy.yml', 'workflow');
+  put('tests/benchmarks/EditorBenchmarkSuite.test.mjs', 'unit tests');
+  const head = commit();
+  for (const [eventName, event] of [['pull_request', labeledPr(base, head)], ['push', push(base, head)]]) {
+    assert.equal(needsRuntimeBuild(eventName, event, cwd), true);
+    assert.equal(benchmarkMode(eventName, event, cwd), 'none');
+    assert.deepEqual(editorSuiteDecision(eventName, event, cwd), { required: false, reason: 'benchmarks-on-demand' });
+  }
+});
+test('explicit benchmark requests run full, regression or parity as selected', t => {
   const { cwd, put, commit, base } = fixture(t);
   put('src/editor.cs', 'changed');
-  put('docs/guide.md', 'updated');
   const head = commit();
-  assert.equal(benchmarkMode('pull_request', labeledPr(base, head), cwd), 'regression');
-  assert.equal(benchmarkMode('pull_request', labeledPr(base, head, ['performance-diagnostics']), cwd), 'full');
-  assert.equal(benchmarkMode('push', push(base, head), cwd), 'full');
+  for (const [label, mode] of [['full-verification', 'full'], ['performance-diagnostics', 'full'], ['benchmark-parity', 'both']]) {
+    const event = labeledPr(base, head, [label]);
+    assert.equal(benchmarkMode('pull_request', event, cwd), mode);
+    assert.equal(editorSuiteDecision('pull_request', event, cwd).required, true);
+  }
+  for (const mode of ['full', 'regression', 'both']) {
+    const event = { inputs: { benchmark: mode } };
+    assert.equal(benchmarkMode('workflow_dispatch', event, cwd), mode);
+    assert.equal(editorSuiteDecision('workflow_dispatch', event, cwd).required, true);
+  }
   assert.equal(benchmarkMode('workflow_dispatch', {}, cwd), 'full');
+  assert.equal(benchmarkMode('workflow_dispatch', { inputs: { benchmark: 'none' } }, cwd), 'full');
 });
-test('benchmark harness changes require parity even for mixed runtime changes', t => {
+test('missing history, empty diff, malformed labels and unusual pushes retain full verification', t => {
   const { cwd, put, commit, base } = fixture(t);
-  put('scripts/benchmark-editor.mjs', 'harness');
-  put('src/Orbit.Audio/Engine.cs', 'changed');
+  put('src/editor.cs', 'changed');
   const head = commit();
-  assert.equal(benchmarkMode('pull_request', labeledPr(base, head), cwd), 'both');
-  assert.equal(benchmarkMode('pull_request', labeledPr(base, head, ['performance-diagnostics']), cwd), 'both');
-});
-test('performance-sensitive, unknown, missing and malformed inputs fail closed to full diagnostics', t => {
-  const { cwd, put, commit, base } = fixture(t);
-  put('src/Orbit.Presentation/Canvas/Graph.cs', 'changed');
-  const perf = commit();
-  assert.equal(benchmarkMode('pull_request', labeledPr(base, perf), cwd), 'full');
-  put('unknown.file', 'changed');
-  const unknown = commit();
-  assert.equal(benchmarkMode('pull_request', labeledPr(perf, unknown), cwd), 'full');
-  assert.equal(benchmarkMode('pull_request', labeledPr(base, base), cwd), 'full');
-  assert.equal(benchmarkMode('pull_request', labeledPr('1'.repeat(40), unknown), cwd), 'full');
-  assert.equal(benchmarkMode('pull_request', pr(base, perf), cwd), 'full');
-  assert.equal(benchmarkMode('unknown', {}, cwd), 'full');
-});
-
-test('isolated offline Python changes omit only the editor suite; checkpoint and diagnostics labels restore it', t => {
-  const { cwd, put, commit, base } = fixture(t);
-  put('tools/agent-kit/orbit2/patch.py', 'updated');
-  put('tools/agent-kit/tests/test_builder.py', 'test');
-  put('docs/guide.md', 'updated');
-  const head = commit();
-  const event = labeledPr(base, head);
-  assert.equal(needsRuntimeBuild('pull_request', event, cwd), true);
-  assert.equal(benchmarkMode('pull_request', event, cwd), 'regression');
-  assert.deepEqual(editorSuiteDecision('pull_request', event, cwd),
-    { required: false, reason: 'isolated-offline-agent-kit-python' });
-  for (const label of ['full-verification', 'performance-diagnostics']) {
-    const checkpoint = labeledPr(base, head, [label]);
-    assert.equal(benchmarkMode('pull_request', checkpoint, cwd), 'full');
-    assert.equal(editorSuiteDecision('pull_request', checkpoint, cwd).required, true);
+  for (const [eventName, event] of [
+    ['pull_request', pr(base, head)],
+    ['pull_request', labeledPr('1'.repeat(40), head)],
+    ['pull_request', labeledPr(base, base)],
+    ['push', push(base, head, true)],
+    ['push', push('0'.repeat(40), head)],
+    ['unknown', {}]
+  ]) {
+    assert.equal(benchmarkMode(eventName, event, cwd), 'full');
+    assert.equal(editorSuiteDecision(eventName, event, cwd).required, true);
   }
-  assert.equal(editorSuiteDecision('push', push(base, head), cwd).required, true);
-  assert.equal(editorSuiteDecision('workflow_dispatch', {}, cwd).required, true);
-});
-test('mixed, shared, unknown and harness changes never omit editor coverage', t => {
-  const { cwd, git, put, commit, base } = fixture(t);
-  put('tools/agent-kit/orbit2/patch.py', 'updated');
-  const offline = commit();
-  for (const path of ['src/Orbit.Domain/Graph.cs', 'src/Orbit.Audio/Compilation/FaustGraphCompiler.cs',
-    'src/Orbit.UI/Components/Canvas/Editor.razor', 'tools/agent-kit/exporter/Orbit.AgentKit.Exporter.csproj',
-    'tools/agent-kit/unknown.json', 'tools/agent-kit/orbit2/unknown.js', 'tests/browser/PublishedPlaybackSmoke.mjs',
-    'scripts/benchmark-editor.mjs', '.github/workflows/build-and-deploy.yml', 'unknown.file']) {
-    git('checkout', '-qB', 'mixed-scope', offline);
-    put(path, 'changed');
-    const head = commit();
-    assert.equal(editorSuiteDecision('pull_request', labeledPr(base, head), cwd).required, true, path);
-  }
-  assert.equal(editorSuiteDecision('pull_request', labeledPr(base, offline), cwd).required, false);
-});
-test('missing history, malformed labels, empty diffs and rename across exemption boundary require editor suite', t => {
-  const { cwd, put, commit, base } = fixture(t);
-  put('tools/agent-kit/orbit2/patch.py', 'updated');
-  const offline = commit();
-  assert.equal(editorSuiteDecision('pull_request', pr(base, offline), cwd).required, true);
-  assert.equal(editorSuiteDecision('pull_request', labeledPr('1'.repeat(40), offline), cwd).required, true);
-  assert.equal(editorSuiteDecision('pull_request', labeledPr(base, base), cwd).required, true);
-  assert.equal(editorSuiteDecision('unknown', {}, cwd).required, true);
-  renameSync(join(cwd, 'src/editor.cs'), join(cwd, 'tools/agent-kit/orbit2/editor.py'));
-  const renamed = commit();
-  assert.equal(editorSuiteDecision('pull_request', labeledPr(offline, renamed), cwd).required, true);
 });
