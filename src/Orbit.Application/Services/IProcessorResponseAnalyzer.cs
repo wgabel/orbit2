@@ -12,4 +12,5 @@ public interface IProcessorResponseAnalyzer
         IReadOnlyDictionary<ParameterAddress, double> effectiveValues);
 
     IReadOnlyList<ProcessorResponsePoint> Calculate(ProcessorResponseParameters parameters, int sampleRate);
+    IReadOnlyList<ProcessorResponsePoint> CalculateCascade(IReadOnlyList<ProcessorResponseParameters> bands, int sampleRate);
 }

@@ -593,6 +593,12 @@ public partial class GraphWorkspace : IAsyncDisposable
 
     private (Guid GraphId, Guid GestureId)? canvasParameterGesture;
 
+    private void EditEqBand(SetMultibandEqBandCommand command)
+    {
+        if (!switchingWorkspace && command.GraphId == Canvas.Snapshot.GraphId)
+            Execute(command);
+    }
+
     private void EditParameter(Guid graphId, ParameterEditRequest request)
     {
         if (graphId == Canvas.Snapshot.GraphId)

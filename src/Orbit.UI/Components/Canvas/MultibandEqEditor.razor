@@ -1,0 +1,77 @@
+@namespace Orbit.UI.Components.Canvas
+@using Orbit.UI.Components.Parameters
+@using Orbit.Domain.Parameters
+@using Microsoft.AspNetCore.Components.Web
+
+<div class="node-parameters multiband-eq" @onpointerdown:stopPropagation="true" @onclick:stopPropagation="true">
+    <div class="response-chart">
+        <div class="response-db-axis" aria-hidden="true">
+            @foreach (var db in DbTicks)
+            {
+                <span style="@FormattableString.Invariant($"top:{Y(db) / 160 * 100}%")">@(db > 0 ? $"+{db}" : db.ToString())</span>
+            }
+        </div>
+        <div class="response-plot-area">
+            <svg @ref="plot" class="response-plot multiband-eq-plot" viewBox="0 0 300 160" preserveAspectRatio="none"
+                 tabindex="0" aria-label="EQ response. Add or move bands with the pointer, or use the controls below."
+                 data-next-band="@NextBand" data-editable="@(!PointEditingBlocked ? "true" : "false")">
+                @foreach (var db in DbTicks)
+                {
+                    <line class="@(db == 0 ? "response-zero" : "response-grid")" x1="0" x2="300" y1="@Number(Y(db))" y2="@Number(Y(db))" />
+                }
+                @foreach (var frequency in FrequencyTicks)
+                {
+                    <line class="response-grid" x1="@Number(X(frequency))" x2="@Number(X(frequency))" y1="0" y2="160" />
+                }
+                <polyline class="response-configured" points="@Curve" />
+                @foreach (var band in ActiveBands)
+                {
+                    <circle @key="band.Number" data-eq-band="@band.Number"
+                            data-enabled="@Exact(band.Enabled)" data-frequency="@Exact(band.Frequency)" data-gain="@Exact(band.Gain)"
+                            class="@(selectedBand == band.Number ? "eq-point eq-point-selected" : "eq-point")"
+                            cx="@Number(X(band.Frequency))" cy="@Number(Y(band.Gain))" r="7" />
+                }
+                <circle data-eq-preview="" class="eq-point-preview" cx="0" cy="0" r="7" visibility="hidden" />
+            </svg>
+            <div class="response-frequency-axis" aria-hidden="true">
+                @foreach (var frequency in FrequencyTicks)
+                {
+                    <span style="@FormattableString.Invariant($"left:{X(frequency) / 3}%")">@FrequencyLabel(frequency)</span>
+                }
+            </div>
+        </div>
+    </div>
+    <small class="response-notice">Configured gain (dB) · @(SampleRate is null ? "48 kHz reference" : $"{Rate:N0} Hz") · curve clipped at ±18 dB</small>
+    @if (Node.IsMuted || Node.IsBypassed)
+    {
+        <small class="response-notice">@(Node.IsMuted ? "Muted · output silent" : "Bypassed · dry output")</small>
+    }
+    <div class="eq-band-toolbar">
+        <label>Band
+            <select aria-label="Select EQ band" value="@selectedBand" @onchange="SelectBand">
+                <option value="0">Select a point</option>
+                @foreach (var band in ActiveBands)
+                {
+                    <option value="@band.Number">Band @band.Number</option>
+                }
+            </select>
+        </label>
+        <button type="button" class="secondary" disabled="@(NextBand == 0 || PointEditingBlocked)" @onclick="AddBandAsync">Add</button>
+        <button type="button" class="secondary" disabled="@(Selected is null || PointEditingBlocked)" @onclick="RemoveBandAsync">Remove</button>
+    </div>
+    <small role="status">@Status</small>
+    @if (Selected is { } selected)
+    {
+        @foreach (var parameter in Node.Parameters.Where(p => p.Definition.Key == Key(selected.Number, "frequency") ||
+                       p.Definition.Key == Key(selected.Number, "gain") || p.Definition.Key == Key(selected.Number, "q")))
+        {
+            var address = new ParameterAddress(Node.Id, parameter.Id);
+            <ParameterSlider @key="parameter.Id" Definition="@parameter.Definition" Value="@parameter.BaseValue" Step="0.01"
+                             Ownership="@MacroOwnerships.FirstOrDefault(owner => owner.Address.ParameterId == parameter.Id)"
+                             IsModulated="@ModulationRanges.ContainsKey(address)" ModulationRange="@ModulationRanges.GetValueOrDefault(address)"
+                             EffectiveValue="@(EffectiveValues.TryGetValue(address, out var value) ? value : null)"
+                             ValueChanged="@(edit => OnParameterEdit.InvokeAsync(new ParameterEditRequest(address, edit.Value, edit.GestureId)))"
+                             GestureEnded="OnParameterGestureEnded" />
+        }
+    }
+</div>
