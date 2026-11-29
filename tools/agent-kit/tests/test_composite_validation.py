@@ -147,6 +147,12 @@ class CompositeValidationTests(unittest.TestCase):
         self.assertIn(nested_id, {n["id"] for n in nested.get_graph(child["id"])["nodes"]})
         self.assertEqual(before, connected.to_dict())
         self.assertTrue(nested.validate().is_valid)
+        expanded, leaf_id = nested.with_node("generator.oscillator", graph_id=child["id"],
+                                             frequency=220)
+        leaf = next(n for n in expanded.get_graph(child["id"])["nodes"] if n["id"] == leaf_id)
+        self.assertEqual(220, next(p["baseValue"] for p in leaf["parameters"] if p["key"] == "frequency"))
+        self.assertNotIn(leaf_id, {n["id"] for n in nested.get_graph(child["id"])["nodes"]})
+        self.assertTrue(expanded.validate().is_valid)
 
     def test_macro_reference_remapping_and_scoped_leaf_edit(self):
         from orbit2.composites import clone_template
