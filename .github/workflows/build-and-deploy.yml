@@ -92,6 +92,7 @@ jobs:
             echo "Native import unexpectedly accepted cross-scope endpoint"; exit 1
           fi
           dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/macro-preview-valid.json"
+          dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/macro-edited.json"
           if dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/macro-preview-invalid.json"; then
             echo "Native import unexpectedly accepted out-of-range macro"; exit 1
           fi
