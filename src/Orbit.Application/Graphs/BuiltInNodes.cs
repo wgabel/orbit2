@@ -39,6 +39,7 @@ public static class BuiltInNodes
         registry.Register(MixerProcessor.NodeType, id => new MixerProcessor(id), "Mixer");
         registry.Register(FilterProcessor.NodeType, id => new FilterProcessor(id), "Filter");
         registry.Register(ParametricEqProcessor.NodeType, id => new ParametricEqProcessor(id), "Parametric EQ");
+        registry.Register(MultibandEqProcessor.NodeType, id => new MultibandEqProcessor(id), "Multiband EQ");
         registry.Register(DelayProcessor.NodeType, id => new DelayProcessor(id), "Delay");
         registry.Register(ReverbProcessor.NodeType, id => new ReverbProcessor(id), "Reverb");
         registry.Register(ResonatorProcessor.NodeType, id => new ResonatorProcessor(id), "Resonator");

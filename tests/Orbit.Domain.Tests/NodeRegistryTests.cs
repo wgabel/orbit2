@@ -18,7 +18,7 @@ public sealed class NodeRegistryTests
     {
         var registry = BuiltInNodes.CreateRegistry();
 
-        Assert.Equal(32, registry.RegisteredTypes.Count);
+        Assert.Equal(33, registry.RegisteredTypes.Count);
         Assert.IsType<KickDrumGenerator>(registry.Create(KickDrumGenerator.NodeType));
         Assert.IsType<TriggerHoldGenerator>(registry.Create(TriggerHoldGenerator.NodeType));
         foreach (var kind in Enum.GetValues<PhysicalSustainedKind>())
@@ -41,6 +41,7 @@ public sealed class NodeRegistryTests
         Assert.IsType<ReverbProcessor>(registry.Create(ReverbProcessor.NodeType));
         Assert.IsType<DelayProcessor>(registry.Create(DelayProcessor.NodeType));
         Assert.IsType<ParametricEqProcessor>(registry.Create(ParametricEqProcessor.NodeType));
+        Assert.IsType<MultibandEqProcessor>(registry.Create(MultibandEqProcessor.NodeType));
         Assert.IsType<FilterProcessor>(registry.Create(FilterProcessor.NodeType));
         Assert.IsType<MixerProcessor>(registry.Create(MixerProcessor.NodeType));
         Assert.IsType<NoiseGenerator>(registry.Create(NoiseGenerator.NodeType));

@@ -1,0 +1,60 @@
+using Orbit.Application.Graphs;
+using Orbit.Application.Graphs.Commands;
+using Orbit.Application.Graphs.Events;
+using Orbit.Application.Graphs.Sessions;
+using Orbit.Audio.Compilation;
+using Orbit.Domain.Nodes.Generators;
+using Orbit.Domain.Nodes.Outputs;
+using Orbit.Domain.Nodes.Processors;
+using Orbit.Domain.Parameters;
+using Xunit;
+
+namespace Orbit.Domain.Tests;
+
+public sealed class MultibandEqTests
+{
+    [Fact]
+    public void EightSlotsHaveStableKeysIndependentIdentitiesAndNeutralDefaults()
+    {
+        var registry = BuiltInNodes.CreateRegistry();
+        var first = registry.Create(MultibandEqProcessor.NodeType);
+        var second = registry.Create(MultibandEqProcessor.NodeType);
+        Assert.Equal(32, first.Parameters.Count);
+        Assert.Equal(25, first.Inputs.Count);
+        Assert.Single(first.Outputs);
+        Assert.Equal(first.Parameters.Select(p => p.Definition.Key), second.Parameters.Select(p => p.Definition.Key));
+        Assert.Empty(first.Parameters.Select(p => p.Id).Intersect(second.Parameters.Select(p => p.Id)));
+        for (var band = 1; band <= MultibandEqProcessor.BandCount; band++)
+        {
+            var enabled = first.Parameters.Single(p => p.Definition.Key == MultibandEqProcessor.BandKey(band, "enabled"));
+            Assert.Equal(0, enabled.BaseValue);
+            Assert.False(enabled.Definition.CanModulate);
+            Assert.False(enabled.Definition.RequiresRecompile);
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(() => MultibandEqProcessor.BandKey(9, "gain"));
+    }
+
+    [Fact]
+    public void AllBandControlsRemainStableWhenEnablingAndEditingEighthBand()
+    {
+        using var session = new PatchSession(BuiltInNodes.CreateRegistry());
+        var graphId = session.GraphId;
+        var source = session.Execute(new AddNodeCommand(graphId, OscillatorGenerator.NodeType)).ChangeSet!.Events.OfType<NodeAdded>().Single().Node;
+        var eq = session.Execute(new AddNodeCommand(graphId, MultibandEqProcessor.NodeType)).ChangeSet!.Events.OfType<NodeAdded>().Single().Node;
+        var master = session.Execute(new AddNodeCommand(graphId, MasterOutput.NodeType)).ChangeSet!.Events.OfType<NodeAdded>().Single().Node;
+        session.Execute(new ConnectNodesCommand(graphId, new(source.Id, source.Outputs[0].Id), new(eq.Id, eq.Inputs[0].Id)));
+        session.Execute(new ConnectNodesCommand(graphId, new(eq.Id, eq.Outputs[0].Id), new(master.Id, master.Inputs[0].Id)));
+        var compiler = FaustGraphCompiler.CreateBuiltIn();
+        var before = compiler.Compile(session.Snapshot);
+        foreach (var (key, value) in new[] { ("enabled", 1.0), ("frequency", 80.0), ("gain", 6.0), ("q", 2.0) })
+        {
+            var parameter = eq.Parameters.Single(p => p.Definition.Key == MultibandEqProcessor.BandKey(8, key));
+            session.Execute(new SetParameterValueCommand(graphId, new ParameterAddress(eq.Id, parameter.Id), value));
+        }
+        var after = compiler.Compile(session.Snapshot);
+        Assert.Equal(before.Source, after.Source);
+        Assert.Equal(before.Controls.Select(c => c.Name), after.Controls.Select(c => c.Name));
+        Assert.Contains("eq_band_8", after.Source);
+        Assert.NotEqual(before.InitialControlValues().Values.ToArray(), after.InitialControlValues().Values.ToArray());
+    }
+}
