@@ -66,17 +66,19 @@ for (const rate of [44100, 48000]) {
                 input[fixture.phaseChannels + fixture.actionIndex][Math.round(time * rate)] = 1;
             const [audio] = dsp.render(input, length);
             const max = peak(audio);
+            let peakTime = 0;
+            for (let i = 0; i < audio.length; i++) if (Math.abs(audio[i]) === max) { peakTime = i / rate; break; }
             const first = rms(window(audio, .5, .6));
             const second = rms(window(audio, 1.5, 1.6));
             const tail = rms(window(audio, .62, .75));
             const silence = window(audio, 1.1, 1.4);
             const residualRms = rms(silence);
             const residualPeak = peak(silence);
-            report[settings.name] = { peak: max, firstRms: first, secondRms: second, tailRms: tail, residualRms, residualPeak };
+            report[settings.name] = { peak: max, peakTime, firstRms: first, secondRms: second, tailRms: tail, residualRms, residualPeak };
             console.log('Kick Drum case ' + rate + ' ' + settings.name + ': ' + JSON.stringify(report[settings.name]));
             results.set(settings.name, audio);
             assert.ok(peak(window(audio, 0, .5)) < 1e-6, 'Sound before trigger: ' + settings.name);
-            assert.ok(max < .98, 'Insufficient peak headroom: ' + settings.name + ' ' + max);
+            assert.ok(max < .98, 'Insufficient peak headroom: ' + settings.name + ' ' + max + ' at ' + peakTime + 's');
             assert.ok(residualRms < 1e-5 && residualPeak < 1e-5, 'Tail did not return to silence: ' + settings.name + ' RMS=' + residualRms + ' peak=' + residualPeak);
             if (settings.name === 'silent') {
                 assert.ok(max < 1e-6, 'Power zero must be silent');

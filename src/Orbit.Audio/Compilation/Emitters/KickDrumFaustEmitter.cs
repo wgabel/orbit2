@@ -1,5 +1,4 @@
 using Orbit.Domain.Nodes.Generators;
-using Orbit.Domain.Nodes.Processors;
 
 namespace Orbit.Audio.Compilation.Emitters;
 
@@ -15,11 +14,6 @@ public sealed class KickDrumFaustEmitter : IFaustNodeEmitter
         var size = context.Parameter("size");
         var damping = context.Parameter("damping");
         var noise = FaustNoiseSpectra.Emit(NoiseColor.White, context.Node.Id);
-        var nearHead = FaustStateVariableFilter.EmitPeak("nearRaw", "80.0 - 20.0 * drumSize", "2.0", "3.0");
-        var nearMid = FaustStateVariableFilter.EmitPeak("nearHead", "420.0", "-5.0", "0.9");
-        var nearMic = FaustStateVariableFilter.EmitPeak("nearMid", "3500.0", "5.0", "0.8");
-        var roomHigh = FaustStateVariableFilter.Emit(FilterMode.HighPass, "roomRaw", "75.0", "0.707");
-        var roomMic = FaustStateVariableFilter.EmitPeak("roomHigh", "roomHz", "2.0", "1.2");
         return $$"""
             (force * tailWindow * (0.48 * nearMic + 0.23 * roomDelayed)) with {
                 hit = ({{trigger}}) > 0.5;
@@ -44,13 +38,24 @@ public sealed class KickDrumFaustEmitter : IFaustNodeEmitter
                 roomExcite = force * shape(0.0015, 0.095 - 0.070 * damp, 1.4);
                 nearFrequency = nearHz + (100.0 + 100.0 * force) * exp(-age / 0.009) + 5000.0 * white * nearExcite;
                 roomFrequency = roomHz + 1200.0 * roomNoise * roomExcite;
-                nearRaw = sin(2.0 * ma.PI * phase(nearFrequency) + 1.65 * white * nearExcite) * shape(0.0007, nearDuration, 2.0);
-                roomRaw = sin(2.0 * ma.PI * phase(roomFrequency) + 1.1 * roomNoise * roomExcite) * shape(0.002, roomDuration, 1.8);
-                nearHead = ({{nearHead}});
-                nearMid = ({{nearMid}});
-                nearMic = ({{nearMic}});
-                roomHigh = ({{roomHigh}});
-                roomMic = ({{roomMic}});
+                // An unstruck or zero-power voice must not excite any filter state.
+                excited = float(force > 0.0);
+                nearRaw = excited * sin(2.0 * ma.PI * phase(nearFrequency) + 1.65 * white * nearExcite) * shape(0.0007, nearDuration, 2.0);
+                roomRaw = excited * sin(2.0 * ma.PI * phase(roomFrequency) + 1.1 * roomNoise * roomExcite) * shape(0.002, roomDuration, 1.8);
+                // A separately tuned resonant head and bounded, fixed-coefficient
+                // microphone shelves replace the multi-integrator EQ chain.
+                // Each low-pass is a convex average of its input and prior state;
+                // it cannot amplify a bounded input beyond its input bound.
+                low(hz, x) = x : si.smooth(exp(-2.0 * ma.PI * hz / ma.SR));
+                headHz = 80.0 - 20.0 * drumSize;
+                head = excited * sin(2.0 * ma.PI * phase(headHz)) * shape(0.002, nearDuration, 2.4);
+                nearLow = low(180.0, nearRaw);
+                nearHigh = nearRaw - low(2500.0, nearRaw);
+                nearMic = 0.60 * nearRaw + 0.30 * nearLow + 0.10 * head + 0.20 * nearHigh;
+                roomHigh = 0.60 * (roomRaw - low(75.0, roomRaw));
+                roomMic = 0.82 * roomHigh + 0.18 * low(700.0, roomHigh);
+                // Absolute bounds: nearMic <= 1.4, roomMic <= 1.2.
+                // The un-limited weighted mix is therefore <= .948 at full Power.
                 roomDelayed = roomMic : de.delay(2048, min(2048, int(ma.SR * 0.006)));
                 // Preserve the designed decay and allow 60 ms of filter ringing,
                 // then taper residual microphone state over 30 ms to exact silence.

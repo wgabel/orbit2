@@ -35,6 +35,8 @@ internal static class KickDrumFixtures
             ("hard", 1d, .5, .45),
             ("small", .7, 0d, 0d),
             ("large", .7, 1d, 0d),
+            ("hard-small", 1d, 0d, 0d),
+            ("hard-large", 1d, 1d, 0d),
             ("ringing", .7, .5, 0d),
             ("tight", .7, .5, 1d)
         })
