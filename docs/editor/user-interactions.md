@@ -26,7 +26,7 @@ The root and nested canvas share `GraphCanvas`, `NodeFrame`, `PortConnector` and
 - While two touch contacts are used in graph-world UI, **pinch/navigation wins** over pending node movement, cable dragging, or parameter interaction. The takeover cancels or rolls back incomplete edits; cancellation must not create graph changes. A new help interaction must respect this.
 - Native buttons/inputs, annotation editors, plots and performance keys retain their own gestures and are normally excluded from the one-finger context-menu target set. Explicit help controls must suppress pointer-down propagation to the node drag handler and avoid re-triggering downstream click/keyboard actions.
 
-## Numeric value entry (in review)
+## Numeric value entry (in review, [PR #227](https://github.com/wgabel/orbit2/pull/227))
 
 Editable native number inputs and text inputs explicitly marked with numeric/decimal input mode select their full value on initial focus (click, tap, Tab or programmatic focus). Typing replaces the old value without manual selection. Further clicks within an already-focused field keep normal caret/selection behavior. Range sliders, ordinary text, disabled/read-only fields, validation, graph commands, and canvas gesture ownership remain unchanged. The shared document-level handler in `src/Orbit.UI/wwwroot/index.html` does not cancel native events. Regression: `tests/browser/PublishedQuickSmoke.mjs` (mouse click and emulated touch tap followed by typing).
 

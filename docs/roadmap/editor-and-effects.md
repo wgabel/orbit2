@@ -166,4 +166,4 @@ Deliverable: a musician can comfortably navigate, assemble, connect, edit, audit
 
 ### Small editor usability fixes
 
-- **Numeric value selection (In review):** select the whole editable number on initial focus, mouse click or touch tap; subsequent clicks permit caret placement. Preserve validation, range sliders and graph-edit semantics. Verify actual typing after click and tap in the published quick smoke.
+- **Numeric value selection (In review, [PR #227](https://github.com/wgabel/orbit2/pull/227)):** select the whole editable number on initial focus, mouse click or touch tap; subsequent clicks permit caret placement. Preserve validation, range sliders and graph-edit semantics. Verify actual typing after click and tap in the published quick smoke.

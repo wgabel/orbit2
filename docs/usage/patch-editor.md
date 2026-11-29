@@ -85,7 +85,7 @@ On either platform, open **Nodes**. Search by name, keyword or purpose, or choos
 
 ## 1. Build and play a patch
 
-When entering a numeric value, click or tap its number box once and type the replacement. The existing number is selected automatically; click again within the focused field to edit individual digits. Tab also selects the value. Existing validation and Apply/Enter behavior are unchanged. (In review.)
+When entering a numeric value, click or tap its number box once and type the replacement. The existing number is selected automatically; click again within the focused field to edit individual digits. Tab also selects the value. Existing validation and Apply/Enter behavior are unchanged. (In review, [PR #227](https://github.com/wgabel/orbit2/pull/227).)
 
 1. Open **More → Patches** and create a new patch (stop playback first). It starts with a Master output. Alternatively, import a portable patch JSON or use the existing workspace.
 2. Open **Nodes**, then choose **Oscillator**. Choose Triangle or Sine, free frequency 110 Hz, amplitude 0.15. Add a **Gain** with gain 0.5. Connect the oscillator's signal output to Gain's audio input, and Gain's audio output to Master output. Use compatible sockets; drag from an output to an input or activate the sockets in order.
