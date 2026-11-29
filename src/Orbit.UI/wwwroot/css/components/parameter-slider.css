@@ -152,9 +152,24 @@
     column-gap: var(--semantic-space-compact);
 }
 .parameter-slider--compact > .parameter-heading { display: contents; }
-.parameter-slider--compact > .parameter-heading > label {
+.parameter-slider--compact > .parameter-heading > label,
+.parameter-slider--compact > .parameter-heading > .parameter-help-trigger {
     grid-column: 1;
     grid-row: 1 / 3;
+}
+.parameter-help-trigger {
+    min-height: var(--component-node-header-height);
+    padding: var(--semantic-space-tight);
+    color: var(--semantic-color-text);
+    background: transparent;
+    border: var(--semantic-border-width) solid transparent;
+    border-radius: var(--semantic-radius-input);
+    font-size: var(--semantic-typography-label);
+}
+.parameter-help-trigger:hover,
+.parameter-help-trigger[aria-expanded="true"] {
+    border-color: var(--semantic-color-border);
+    background: var(--semantic-color-input);
 }
 .parameter-slider--compact > .parameter-heading > input {
     grid-column: 3;

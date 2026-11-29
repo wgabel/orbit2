@@ -26,6 +26,12 @@ The root and nested canvas share `GraphCanvas`, `NodeFrame`, `PortConnector` and
 - While two touch contacts are used in graph-world UI, **pinch/navigation wins** over pending node movement, cable dragging, or parameter interaction. The takeover cancels or rolls back incomplete edits; cancellation must not create graph changes. A new help interaction must respect this.
 - Native buttons/inputs, annotation editors, plots and performance keys retain their own gestures and are normally excluded from the one-finger context-menu target set. Explicit help controls must suppress pointer-down propagation to the node drag handler and avoid re-triggering downstream click/keyboard actions.
 
+## Compact parameter label help (in review)
+
+Implementation: [PR #238](https://github.com/wgabel/orbit2/pull/238).
+
+The shared compact `ParameterSlider` renders its abbreviated name as a native help button. It reuses the existing unscaled, delegated connector hint surface; mouse hover and keyboard focus preview the full name and description, click/tap or Enter/Space toggles explicit help. Escape, outside pointer down, focus loss, wheel, pinch takeover, removal or a competing overlay dismiss it. The label is an explicit interactive target, not a numeric/range gesture, and does not mutate the graph. Existing connectors remain hover/focus only; their wiring gestures are unchanged. Regression: `tests/ui/PortHints.test.mjs`. Actual EQ integration and physical-device verification remain pending.
+
 ## Numeric value entry (in review, [PR #227](https://github.com/wgabel/orbit2/pull/227))
 
 Editable native number inputs and text inputs explicitly marked with numeric/decimal input mode select their full value on initial focus (click, tap, Tab or programmatic focus). Typing replaces the old value without manual selection. Further clicks within an already-focused field keep normal caret/selection behavior. Range sliders, ordinary text, disabled/read-only fields, validation, graph commands, and canvas gesture ownership remain unchanged. The shared document-level handler in `src/Orbit.UI/wwwroot/index.html` does not cancel native events. Regression: `tests/browser/PublishedQuickSmoke.mjs` (mouse click and emulated touch tap followed by typing).
