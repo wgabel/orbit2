@@ -4,17 +4,17 @@
 @using Microsoft.AspNetCore.Components.Web
 
 <div class="node-parameters multiband-eq" @onpointerdown:stopPropagation="true" @onclick:stopPropagation="true">
-    <div class="response-chart">
-        <div class="response-db-axis" aria-hidden="true">
+    <div class="response-chart eq-spectrum-chart">
+        <div class="response-db-axis" title="EQ gain (dB)" aria-hidden="true">
             @foreach (var db in DbTicks)
             {
                 <span style="@FormattableString.Invariant($"top:{Y(db) / 160 * 100}%")">@(db > 0 ? $"+{db}" : db.ToString())</span>
             }
         </div>
-        <div class="response-plot-area">
+        <div class="response-plot-area eq-spectrum-area">
             <svg @ref="plot" class="response-plot multiband-eq-plot" viewBox="0 0 300 160" preserveAspectRatio="none"
                  tabindex="0" aria-label="@PlotHelp"
-                 data-next-band="@NextBand" data-editable="@(!PointEditingBlocked ? "true" : "false")">
+                 data-spectrum-maximum="@Exact(Maximum)" data-next-band="@NextBand" data-editable="@(!PointEditingBlocked ? "true" : "false")">
                 @foreach (var db in DbTicks)
                 {
                     <line class="@(db == 0 ? "response-zero" : "response-grid")" x1="0" x2="300" y1="@Number(Y(db))" y2="@Number(Y(db))" />
@@ -23,6 +23,8 @@
                 {
                     <line class="response-grid" x1="@Number(X(frequency))" x2="@Number(X(frequency))" y1="0" y2="160" />
                 }
+                <path class="eq-spectrum-input" data-eq-spectrum-input="" aria-hidden="true" />
+                <path class="eq-spectrum-output" data-eq-spectrum-output="" aria-hidden="true" />
                 <polyline class="response-configured" points="@Curve" />
                 @foreach (var band in ActiveBands)
                 {
@@ -34,12 +36,26 @@
                 }
                 <circle data-eq-preview="" class="eq-point-preview" cx="0" cy="0" r="7" visibility="hidden" />
             </svg>
+            <div class="eq-spectrum-status" aria-live="polite">
+                <span data-eq-input-status="">@(spectrumError ? "Input · unavailable" : "Input · waiting")</span>
+                <span data-eq-output-status="" hidden>Output · waiting</span>
+            </div>
             <div class="response-frequency-axis" aria-hidden="true">
                 @foreach (var frequency in FrequencyTicks)
                 {
                     <span style="@FormattableString.Invariant($"left:{X(frequency) / 3}%")">@FrequencyLabel(frequency)</span>
                 }
             </div>
+        </div>
+        <div class="eq-spectrum-side">
+            <div class="response-db-axis eq-spectrum-db-axis" title="Spectrum level (dBFS)" aria-hidden="true">
+                @foreach (var db in SpectrumTicks)
+                {
+                    <span style="@FormattableString.Invariant($"top:{-db}%")">@(db == 0 ? "0 dBFS" : db.ToString())</span>
+                }
+            </div>
+            <button type="button" class="secondary eq-spectrum-toggle" data-eq-output-toggle=""
+                    aria-label="Show post-EQ spectrum" aria-pressed="false" title="Show post-EQ spectrum">Out</button>
         </div>
     </div>
     <IndexedItemToolbar ItemName="EQ band" Selection="@BandSelection"

@@ -139,3 +139,25 @@
 .multiband-eq-plot .eq-point { fill: var(--semantic-color-surface); stroke: var(--semantic-color-generator); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: grab; }
 .multiband-eq-plot .eq-point-selected, .multiband-eq-plot .eq-point-preview { fill: var(--semantic-color-generator); stroke: var(--semantic-color-text); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .multiband-eq-plot .eq-point-preview { pointer-events: none; opacity: .8; }
+
+/* Measured peak dBFS uses its own axis; the configured gain remains on the left. */
+.eq-spectrum-chart { grid-template-columns: var(--component-scope-response-axis-width) minmax(0, 1fr) max-content; }
+.eq-spectrum-side { min-width: 0; }
+.eq-spectrum-db-axis { min-width: calc(var(--component-scope-response-axis-width) * 2); }
+.eq-spectrum-db-axis span { inset-inline-start: 0; inset-inline-end: auto; white-space: nowrap; }
+.eq-spectrum-area { position: relative; }
+.eq-spectrum-input, .eq-spectrum-output { pointer-events: none; vector-effect: non-scaling-stroke; }
+.eq-spectrum-input { fill: var(--semantic-color-muted); fill-opacity: .22; stroke: var(--semantic-color-muted); stroke-width: var(--semantic-border-width); }
+.eq-spectrum-output { fill: none; stroke: var(--semantic-color-modulation); stroke-width: var(--semantic-border-width); stroke-dasharray: var(--component-scope-response-line-dash); }
+.eq-spectrum-status {
+    position: absolute; inset-block-start: var(--semantic-space-tight); inset-inline-start: var(--semantic-space-tight);
+    display: grid; pointer-events: none; color: var(--semantic-color-text);
+    font-size: var(--semantic-typography-caption);
+}
+.eq-spectrum-status [hidden] { display: none; }
+.eq-spectrum-status [data-eq-output-status] { color: var(--semantic-color-modulation); }
+button.secondary.eq-spectrum-toggle {
+    display: block; width: 100%; padding: 0; margin-block-start: var(--semantic-space-tight);
+    height: var(--semantic-typography-caption); line-height: 1; font-size: var(--semantic-typography-caption);
+}
+.eq-spectrum-toggle[aria-pressed="true"] { color: var(--semantic-color-modulation); }

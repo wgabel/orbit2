@@ -10,15 +10,19 @@ using Orbit.Domain.Parameters;
 using Orbit.Presentation.Canvas;
 using Orbit.Presentation.Controls;
 using Orbit.Presentation.Parameters;
+using Orbit.UI.Components.Analysis;
 
 namespace Orbit.UI.Components.Canvas;
 
-/// <summary>Configured EQ response and selected-band editing. No capture lease or DSP ownership.</summary>
+/// <summary>Configured EQ response, selected-band editing and browser-owned spectrum overlays.</summary>
 public partial class MultibandEqEditor : IAsyncDisposable
 {
     [Inject] private IProcessorResponseAnalyzer Analyzer { get; set; } = default!;
     [Inject] private IJSRuntime JavaScript { get; set; } = default!;
+    [Inject] private ISignalAnalysisService SignalAnalysis { get; set; } = default!;
+    [Inject] private ScopeBrowserAssets BrowserAssets { get; set; } = default!;
     [Parameter, EditorRequired] public GraphNodeSnapshot Node { get; set; } = default!;
+    [Parameter] public Guid PatchId { get; set; }
     [Parameter] public Guid GraphId { get; set; }
     [Parameter] public int? SampleRate { get; set; }
     [Parameter] public EventCallback<SetMultibandEqBandCommand> OnBandEdit { get; set; }
@@ -42,6 +46,7 @@ public partial class MultibandEqEditor : IAsyncDisposable
         ("q", "Q", "Quality factor (Q): controls the filter bandwidth or resonance.")
     ];
     private static readonly int[] DbTicks = [18, 9, 0, -9, -18];
+    private static readonly int[] SpectrumTicks = [0, -25, -50, -75, -100];
     private Band[] bands = [];
     private int selectedBand;
     private int previousRate;
@@ -49,6 +54,11 @@ public partial class MultibandEqEditor : IAsyncDisposable
     private ElementReference plot;
     private IJSObjectReference? module;
     private IJSObjectReference? controller;
+    private IJSObjectReference? spectrumModule;
+    private IJSObjectReference? spectrumView;
+    private readonly Guid inputLease = Guid.NewGuid();
+    private readonly Guid outputLease = Guid.NewGuid();
+    private bool spectrumError;
     private DotNetObjectReference<MultibandEqEditor>? receiver;
     private Task? initialization;
     private bool disposed;
@@ -102,6 +112,27 @@ public partial class MultibandEqEditor : IAsyncDisposable
         if (disposed) return;
         receiver = DotNetObjectReference.Create(this);
         controller = await module.InvokeAsync<IJSObjectReference>("mountEqPlot", plot, receiver);
+        if (disposed) return;
+        try
+        {
+            spectrumModule = await JavaScript.InvokeAsync<IJSObjectReference>("import", BrowserBuild.ModulePath("eqSpectrumView.js"));
+            if (disposed) return;
+            spectrumView = await spectrumModule.InvokeAsync<IJSObjectReference>("mountEqSpectrum", plot,
+                BrowserAssets.AudioModulePath, receiver, inputLease, outputLease);
+        }
+        catch (JSException)
+        {
+            spectrumError = true;
+            if (!disposed) StateHasChanged();
+        }
+    }
+
+    [JSInvokable]
+    public SignalObservationBinding ResolveSpectrumBinding(bool output)
+    {
+        if (disposed) return new(SignalObservationAvailability.Inactive);
+        var port = output ? Node.Outputs.Single() : Node.Inputs.Single();
+        return SignalAnalysis.Resolve(new SignalObservationAddress(PatchId, GraphId, Node.Id, port.Id, port.Direction));
     }
 
     [JSInvokable]
@@ -202,6 +233,11 @@ public partial class MultibandEqEditor : IAsyncDisposable
         try
         {
             if (initialization is not null) await initialization;
+            if (spectrumView is not null)
+            {
+                try { await spectrumView.InvokeVoidAsync("dispose"); }
+                finally { await spectrumView.DisposeAsync(); }
+            }
             if (controller is not null)
             {
                 try { await controller.InvokeVoidAsync("dispose"); }
@@ -211,6 +247,7 @@ public partial class MultibandEqEditor : IAsyncDisposable
         finally
         {
             receiver?.Dispose();
+            if (spectrumModule is not null) await spectrumModule.DisposeAsync();
             if (module is not null) await module.DisposeAsync();
         }
     }

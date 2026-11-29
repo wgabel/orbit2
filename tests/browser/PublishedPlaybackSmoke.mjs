@@ -1696,6 +1696,18 @@ try {
     await master.getByRole("button", { name: "Input: Audio (Audio)" }).press("Enter");
     await responsePage.getByRole("button", { name: "Play patch" }).click();
     await responseStatus.filter({ hasText: /^Playing revision \d+$/ }).waitFor({ timeout: 30000 });
+    await multiPlot.locator("[data-eq-spectrum-input][d]").waitFor({ timeout: 15000 });
+    await multiband.locator("[data-eq-input-status]").filter({ hasText: "Input · live" }).waitFor();
+    const beforeOverlayRevision = await responseStatus.innerText();
+    const outputSpectrum = multiband.getByRole("button", { name: "Show post-EQ spectrum" });
+    assert.equal(await outputSpectrum.getAttribute("aria-pressed"), "false");
+    assert.equal(await multiPlot.locator("[data-eq-spectrum-output][d]").count(), 0);
+    await outputSpectrum.click();
+    await multiPlot.locator("[data-eq-spectrum-output][d]").waitFor({ timeout: 15000 });
+    assert.equal(await outputSpectrum.getAttribute("aria-pressed"), "true");
+    await outputSpectrum.click();
+    await multiPlot.locator("[data-eq-spectrum-output][d]").waitFor({ state: "detached" });
+    assert.equal(await responseStatus.innerText(), beforeOverlayRevision, "Spectrum visibility must not change playback revision");
     const beforeDragRevision = await responseStatus.innerText();
     const beforeDragCurve = await multiPlot.locator(".response-configured").getAttribute("points");
     const beforeGain = await point.getAttribute("data-gain");
@@ -1721,6 +1733,8 @@ try {
     await responsePage.getByRole("button", { name: "Stop", exact: true }).click();
     await responseStatus.filter({ hasText: /Ready/ }).waitFor({ timeout: 10000 });
 
+    await multiPlot.locator("[data-eq-spectrum-input][d]").waitFor({ state: "detached", timeout: 10000 });
+    await multiband.locator("[data-eq-input-status]").filter({ hasText: "Input · stopped" }).waitFor();
     const typeSelector = multiband.getByRole("combobox", { name: "Band 1 filter type" });
     await typeSelector.selectOption("3"); // Low cut
     await point.locator("xpath=self::*[@data-eq-frequency-only='true']").waitFor();
@@ -2630,7 +2644,7 @@ try {
     scenarioTimer.enter("canvas-context-and-final-assets");
     await verifyCanvasContext(browser, "http://127.0.0.1:" + server.address().port);
     for (const file of ["canvasDom.js", "canvasContext.js", "workspacePanels.js", "nodeLibraryStorage.js", "performanceKeyboard.js",
-        "scopeView.js", "scopeAnalysis.js", "signalPlot.js", "spectrumAnalysis.js", "spectrumPlot.js"])
+        "scopeView.js", "scopeAnalysis.js", "signalPlot.js", "spectrumAnalysis.js", "spectrumPlot.js", "eqSpectrumView.js"])
         assert.ok(requests.has(`/js-${version}/${file}`), "Missing versioned editor module: " + file);
     scenarioTimer.finish("passed");
     console.log("Published editor played, edited nested graphs and restored the saved workspace after reload.");
