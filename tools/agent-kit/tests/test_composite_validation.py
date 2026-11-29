@@ -62,25 +62,14 @@ class CompositeValidationTests(unittest.TestCase):
         templates = load_templates(self.data)
         self.assertIn("preset.drone.layered-fifth", templates)
 
-        def has_macros(node):
-            composite = node.get("composite")
-            return composite is not None and (bool(composite.get("macros")) or
-                    any(has_macros(child) for child in composite["graph"]["nodes"]))
-
-        accepted = 0
         for key, entry in templates.items():
             with self.subTest(key=key):
                 document = wrap(entry["node"])
                 original = deepcopy(document)
                 result = validate_patch(document, self.catalog, allow_composites=True)
-                if has_macros(entry["node"]):
-                    self.assertIn("unsupported-composite-macro", {d.code for d in result.errors})
-                else:
-                    self.assertTrue(result.is_valid, result.errors)
-                    accepted += 1
+                self.assertTrue(result.is_valid, result.errors)
                 self.assertEqual(original, document)
                 self.assertFalse(validate_patch(document, self.catalog).is_valid)
-        self.assertGreater(accepted, 0)
         document = nested_example(self.data)
         self.assertTrue(validate_patch(document, self.catalog, allow_composites=True).is_valid)
 
@@ -104,11 +93,53 @@ class CompositeValidationTests(unittest.TestCase):
                 self.assertIn(code, {d.code for d in errors}, errors)
                 self.assertEqual(before, document)
 
-    def test_macro_fixtures_still_fail_closed(self):
+    def test_native_macro_fixtures_and_invalid_mappings(self):
         for name in ("deferred-static-macro.json", "deferred-macro-input.json"):
             document = json.loads((self.data / name).read_text(encoding="utf-8"))
+            before = deepcopy(document)
             result = validate_patch(document, self.catalog, allow_composites=True)
-            self.assertIn("unsupported-composite-macro", {d.code for d in result.errors})
+            self.assertTrue(result.is_valid, result.errors)
+            self.assertEqual(before, document)
+            self.assertFalse(validate_patch(document, self.catalog).is_valid)
+
+        original = json.loads((self.data / "deferred-macro-input.json").read_text(encoding="utf-8"))
+        def composite(d):
+            return d["rootGraph"]["nodes"][0]["composite"]
+
+        def macro(d):
+            return composite(d)["macros"][0]
+
+        def binding(d):
+            return macro(d)["bindings"][0]
+
+        def add_duplicate(d):
+            duplicate = deepcopy(macro(d))
+            duplicate["id"] = str(uuid4())
+            duplicate["name"] = "Second"
+            composite(d)["macros"].append(duplicate)
+
+        cases = [
+            ("macro-value", lambda d: macro(d).update(baseValue=1.1)),
+            ("macro-value", lambda d: macro(d).update(defaultValue=True)),
+            ("macro", lambda d: macro(d).update(name=" ")),
+            ("macro-binding", lambda d: macro(d).update(bindings=[])),
+            ("macro-binding", lambda d: binding(d).update(exponent=0.1)),
+            ("macro-binding", lambda d: binding(d).update(atOne=1e20)),
+            ("macro-target", lambda d: binding(d)["target"].update(nodeId=str(uuid4()))),
+            ("macro-target", lambda d: binding(d)["target"].update(parameterId=str(uuid4()))),
+            ("macro-input", lambda d: macro(d).update(modulationInputId=composite(d)["outputs"][0]["id"])),
+            ("macro-target", add_duplicate),
+            ("macro-input", add_duplicate),
+            ("macro", lambda d: composite(d)["macros"].append(deepcopy(macro(d)))),
+        ]
+        for code, change in cases:
+            with self.subTest(code=code, change=change):
+                document = deepcopy(original)
+                change(document)
+                before = deepcopy(document)
+                errors = validate_patch(document, self.catalog, allow_composites=True).errors
+                self.assertIn(code, {d.code for d in errors}, errors)
+                self.assertEqual(before, document)
 
 
 if __name__ == "__main__":
@@ -120,7 +151,14 @@ if __name__ == "__main__":
         validate_patch(good, catalog, allow_composites=True).raise_for_errors()
         if validate_patch(bad, catalog, allow_composites=True).is_valid:
             raise ValueError("Offline validation accepted cross-scope endpoint")
-        for name, document in (("composite-preview-valid.json", good), ("composite-preview-invalid.json", bad)):
+        macro_good = json.loads((directory / "deferred-macro-input.json").read_text(encoding="utf-8"))
+        macro_bad = deepcopy(macro_good)
+        macro_bad["rootGraph"]["nodes"][0]["composite"]["macros"][0]["baseValue"] = 1.1
+        validate_patch(macro_good, catalog, allow_composites=True).raise_for_errors()
+        if validate_patch(macro_bad, catalog, allow_composites=True).is_valid:
+            raise ValueError("Offline validation accepted out-of-range macro")
+        for name, document in (("composite-preview-valid.json", good), ("composite-preview-invalid.json", bad),
+                               ("macro-preview-valid.json", macro_good), ("macro-preview-invalid.json", macro_bad)):
             (directory / name).write_text(json.dumps(document, allow_nan=False), encoding="utf-8")
     else:
         unittest.main()
