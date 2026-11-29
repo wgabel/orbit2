@@ -24,7 +24,7 @@ Macro base edits use the same pending gesture lifecycle (7.4.6-S3a): the history
 
 Pinch takeover is an explicit exception ([PR #71](https://github.com/wgabel/orbit2/pull/71)): `CancelParameterGesture` restores the initial value of the matching pending slider gesture through a normal parameter command with that identity, then completes the net-zero gesture. It publishes the restored parameter to live subscribers without consuming redo or undoing unrelated edits. Stale or already-finalized gestures are ignored.
 
-Multiband EQ point drags (6.12.1-S2b, in review) extend the same history mechanism to a graph/node/band target and a pair of frequency/gain values. An atomic move command guards both previous values and the enable level. Continuations require the matching pending gesture; an intervening committed edit or history operation prevents delayed moves from reopening it. Cancel restores both initial values via the normal live command path; a net-zero gesture leaves redo intact. New points still use a single release-time command.
+Multiband EQ point drags (6.12.1-S2b, in review; [PR #231](https://github.com/wgabel/orbit2/pull/231)) extend the same history mechanism to a graph/node/band target and a pair of frequency/gain values. An atomic move command guards both previous values and the enable level. Continuations require the matching pending gesture; an intervening committed edit or history operation prevents delayed moves from reopening it. Cancel restores both initial values via the normal live command path; a net-zero gesture leaves redo intact. New points still use a single release-time command.
 
 ~~~mermaid
 sequenceDiagram
