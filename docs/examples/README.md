@@ -8,7 +8,7 @@ A short entry point for composing, building instruments, analyzing patches and r
 
 ## Choose a path
 
-- **[Offline Agent Kit](../core/agent-kit.md)** (planned) — versioned node discovery, Python patch building/editing and validation without running Orbit 2; native listening remains separate.
+- **[Offline Agent Kit quick start](../core/agent-kit-quickstart.md)** (library and CLI implemented; publication planned) — versioned node discovery, Python patch building/editing and validation without running Orbit 2; native listening remains separate.
 
 - **[Find a guide for your task](task-index.md)** — instrument choice, effects, melody, harmony, mixing, genre and feedback.
 - **[Musical structure and time slices](musical-structure-and-time-slices.md)** — vertical and horizontal relationships, analytical scales, functional layers and musical development.
