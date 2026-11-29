@@ -196,3 +196,8 @@ See [signal observation](../audio/signal-observation.md) and [visualizations](..
 ## 5. Save, share and recover
 
 Changes autosave browser-locally. Named snapshots (Patches → Save as/overwrite) are separate from workspace recovery; opening a snapshot or importing JSON validates it before replacement and requires stopped playback. Export JSON to retain a portable copy; browser data clearing/private browsing can lose local storage. The file contains the graph, tempo, layouts, saved metadata and committed base parameters, not a recording, active keyboard latch or sampled DSP state. The graph and annotation histories are independent; reopening starts fresh history. See [persistence](../editor/persistence-and-history.md) for schema compatibility.
+
+
+### Compact cable amount control (6.19.5-S5)
+
+Drag the amount shown on a cable left or right to decrease or increase it. Release to apply; tap/click without dragging to type a precise amount. Escape or a two-finger pinch cancels an unfinished edit. The slider rail is no longer permanently displayed. Select the cable itself for the original inspector and other cable actions. The sound changes on release, not while dragging.
