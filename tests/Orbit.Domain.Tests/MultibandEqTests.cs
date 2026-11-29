@@ -19,7 +19,7 @@ public sealed class MultibandEqTests
         var registry = BuiltInNodes.CreateRegistry();
         var first = registry.Create(MultibandEqProcessor.NodeType);
         var second = registry.Create(MultibandEqProcessor.NodeType);
-        Assert.Equal(32, first.Parameters.Count);
+        Assert.Equal(40, first.Parameters.Count);
         Assert.Equal(25, first.Inputs.Count);
         Assert.Single(first.Outputs);
         Assert.Equal(first.Parameters.Select(p => p.Definition.Key), second.Parameters.Select(p => p.Definition.Key));
@@ -30,6 +30,11 @@ public sealed class MultibandEqTests
             Assert.Equal(0, enabled.BaseValue);
             Assert.False(enabled.Definition.CanModulate);
             Assert.False(enabled.Definition.RequiresRecompile);
+            var mode = first.Parameters.Single(p => p.Definition.Key == MultibandEqProcessor.BandKey(band, "mode"));
+            Assert.Equal(0, mode.BaseValue);
+            Assert.True(mode.Definition.RequiresRecompile);
+            Assert.False(mode.Definition.CanModulate);
+            Assert.Equal(6, mode.Definition.Choices!.Count);
         }
         Assert.Throws<ArgumentOutOfRangeException>(() => MultibandEqProcessor.BandKey(9, "gain"));
     }

@@ -5,6 +5,7 @@ using Orbit.Application.Graphs.Sessions;
 using Orbit.Application.Persistence;
 using Orbit.Application.Presets;
 using Orbit.Domain.Nodes.Generators;
+using Orbit.Domain.Nodes.Processors;
 using Orbit.Domain.Nodes.Composites;
 using Orbit.Domain.Parameters;
 using Orbit.Domain.Ports;
@@ -83,6 +84,41 @@ public sealed class PatchPersistenceTests
         restoredNavigation.NavigateTo(loaded.GraphId);
         Assert.Equal(new CanvasPoint(300, 55), restoredNavigation.ActiveCanvas.Snapshot.NodePositions[drone.Id]);
         Assert.Equal(0.8, restoredNavigation.ActiveCanvas.Snapshot.Viewport.Zoom);
+    }
+
+    [Fact]
+    public void LegacyMultibandEqPatchAndPresetPreserveValuesAndIdentities()
+    {
+        var registry = BuiltInNodes.CreateEditorRegistry();
+        using var session = new PatchSession(registry);
+        var node = session.Execute(new AddNodeCommand(session.GraphId, MultibandEqProcessor.NodeType))
+            .ChangeSet!.Events.OfType<NodeAdded>().Single().Node;
+        session.Execute(new SetMultibandEqBandCommand(session.GraphId, node.Id, 1, 0, 1000, 0, true, 80, 6));
+        var serializer = new PatchDocumentSerializer();
+        var document = serializer.Capture(session, 120, session.GraphId, []);
+        var saved = document.RootGraph.Nodes.Single();
+        var oldParameters = saved.Parameters.Where(parameter => !parameter.Key.EndsWith("-mode", StringComparison.Ordinal)).ToArray();
+        var legacy = document with { RootGraph = document.RootGraph with
+        { Nodes = [saved with { Parameters = oldParameters }] } };
+        using var restored = serializer.Restore(legacy, registry);
+        var actual = restored.Snapshot.GetNode(node.Id);
+        Assert.Equal(40, actual.Parameters.Count);
+        foreach (var parameter in oldParameters)
+        {
+            var restoredParameter = actual.Parameters.Single(p => p.Definition.Key == parameter.Key);
+            Assert.Equal(parameter.Id, restoredParameter.Id);
+            Assert.Equal(parameter.BaseValue, restoredParameter.BaseValue);
+        }
+        Assert.Equal(node.Inputs.Select(p => p.Id), actual.Inputs.Select(p => p.Id));
+        Assert.Equal(node.Outputs.Select(p => p.Id), actual.Outputs.Select(p => p.Id));
+        Assert.All(actual.Parameters.Where(p => p.Definition.Key.EndsWith("-mode", StringComparison.Ordinal)),
+            p => Assert.Equal(0, p.BaseValue));
+        var preset = new NodePreset(1, "legacy", node.TypeKey, "Legacy", "Test", null,
+            oldParameters.ToDictionary(p => p.Key, p => p.BaseValue));
+        new NodePresetValidator(registry).Validate(preset);
+        Assert.Equal(40, preset.Parameters.Count);
+        Assert.Equal(6, preset.Parameters["band-1-gain"]);
+        Assert.Equal(0, preset.Parameters["band-1-mode"]);
     }
 
     [Fact]

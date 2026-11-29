@@ -28,8 +28,9 @@
                 {
                     <circle @key="band.Number" data-eq-band="@band.Number"
                             data-enabled="@Exact(band.Enabled)" data-frequency="@Exact(band.Frequency)" data-gain="@Exact(band.Gain)"
+                            data-eq-frequency-only="@(!band.UsesGain ? "true" : "false")"
                             class="@(selectedBand == band.Number ? "eq-point eq-point-selected" : "eq-point")"
-                            cx="@Number(X(band.Frequency))" cy="@Number(Y(band.Gain))" r="7" />
+                            cx="@Number(X(band.Frequency))" cy="@Number(Y(band.PlotGain))" r="7" />
                 }
                 <circle data-eq-preview="" class="eq-point-preview" cx="0" cy="0" r="7" visibility="hidden" />
             </svg>
@@ -62,8 +63,11 @@
     <small role="status">@Status</small>
     @if (Selected is { } selected)
     {
+        var mode = Node.Parameters.Single(p => p.Definition.Key == Key(selected.Number, "mode"));
+        <ParameterChoiceEditor @key="mode.Id" Definition="@mode.Definition" Value="@mode.BaseValue"
+                               ValueChanged="@(value => OnParameterEdit.InvokeAsync(new ParameterEditRequest(new ParameterAddress(Node.Id, mode.Id), value)))" />
         @foreach (var parameter in Node.Parameters.Where(p => p.Definition.Key == Key(selected.Number, "frequency") ||
-                       p.Definition.Key == Key(selected.Number, "gain") || p.Definition.Key == Key(selected.Number, "q")))
+                       (selected.UsesGain && p.Definition.Key == Key(selected.Number, "gain")) || p.Definition.Key == Key(selected.Number, "q")))
         {
             var address = new ParameterAddress(Node.Id, parameter.Id);
             <ParameterSlider @key="parameter.Id" Definition="@parameter.Definition" Value="@parameter.BaseValue" Step="0.01"

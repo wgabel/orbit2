@@ -17,7 +17,7 @@ public sealed class ProcessorResponseTests
     [InlineData(48000)]
     public void FilterModesHaveExactCenterAndEndpointResponses(int rate)
     {
-        foreach (var kind in Enum.GetValues<ProcessorResponseKind>().Where(kind => kind != ProcessorResponseKind.Peaking))
+        foreach (var kind in new[] { ProcessorResponseKind.LowPass, ProcessorResponseKind.HighPass, ProcessorResponseKind.BandPass, ProcessorResponseKind.Notch })
         {
             var settings = new ProcessorResponseParameters(kind, 1000, 4);
             var center = StateVariableResponse.Magnitude(settings, rate, 1000);
@@ -43,6 +43,39 @@ public sealed class ProcessorResponseTests
             Assert.Equal(0, StateVariableResponse.Decibels(boost, rate, frequency) + StateVariableResponse.Decibels(cut, rate, frequency), 10);
             Assert.Equal(0, StateVariableResponse.Decibels(boost with { GainDb = 0 }, rate, frequency), 10);
         }
+    }
+
+    [Theory]
+    [InlineData(44100)]
+    [InlineData(48000)]
+    public void EqShelvesHaveExactEndpointsAndHalfGainAtCenter(int rate)
+    {
+        foreach (var mode in new[] { MultibandEqMode.LowShelf, MultibandEqMode.HighShelf })
+        foreach (var gain in new[] { -12.0, 12.0 })
+        {
+            var settings = ProcessorResponseParameters.EqBand(mode, 1000, .707, gain, 1);
+            Assert.Equal(gain / 2, StateVariableResponse.Decibels(settings, rate, 1000), 8);
+            Assert.Equal(mode == MultibandEqMode.LowShelf ? gain : 0, StateVariableResponse.Decibels(settings, rate, 0), 8);
+            Assert.Equal(mode == MultibandEqMode.HighShelf ? gain : 0, StateVariableResponse.Decibels(settings, rate, rate / 2.0), 8);
+        }
+    }
+
+    [Theory]
+    [InlineData(44100)]
+    [InlineData(48000)]
+    public void AllEqModesAreNeutralWhenDisabledAndCutsIgnoreGain(int rate)
+    {
+        foreach (var mode in Enum.GetValues<MultibandEqMode>())
+        foreach (var frequency in new[] { 0.0, 20, 1000, 5000, rate / 2.0 })
+        {
+            var disabled = ProcessorResponseParameters.EqBand(mode, 1000, 1, 12, 0);
+            Assert.Equal(1, StateVariableResponse.Magnitude(disabled, rate, frequency), 10);
+            if (!MultibandEqProcessor.UsesGain(mode))
+                Assert.Equal(ProcessorResponseParameters.EqBand(mode, 1000, 1, 12, 1),
+                    ProcessorResponseParameters.EqBand(mode, 1000, 1, -12, 1));
+        }
+        var partial = ProcessorResponseParameters.EqBand(MultibandEqMode.Notch, 1000, 1, 0, .5);
+        Assert.Equal(.5, StateVariableResponse.Magnitude(partial, rate, 1000), 10);
     }
 
     [Fact]

@@ -200,6 +200,10 @@ public sealed class PatchDocumentSerializer
                     foreach (var output in leaf.Outputs.Where(p => p.Key != "pitch-out"))
                         ports.TryAdd(output.Key, output.Id);
                 }
+                if (leaf is Orbit.Domain.Nodes.Processors.MultibandEqProcessor &&
+                    Orbit.Domain.Nodes.Processors.MultibandEqProcessor.IsLegacyBellConfiguration(parameters.Keys))
+                    foreach (var parameter in leaf.Parameters.Where(p => p.Definition.Key.EndsWith("-mode", StringComparison.Ordinal)))
+                        parameters.Add(parameter.Definition.Key, (parameter.Id, parameter.BaseValue));
                 leaf.RestoreIdentity(ports, parameters);
                 graph.AddNode(leaf);
             }

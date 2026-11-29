@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using Orbit.Domain.Nodes.Generators;
+using Orbit.Domain.Nodes.Processors;
 
 namespace Orbit.Application.Presets;
 
@@ -79,6 +80,9 @@ public sealed class NodePreset
                 foreach (var offset in offsets)
                     values.Add(offset.Key, offset.DefaultValue);
         }
+        if (nodeType == MultibandEqProcessor.NodeType && MultibandEqProcessor.IsLegacyBellConfiguration(values.Keys))
+            for (var band = 1; band <= MultibandEqProcessor.BandCount; band++)
+                values.Add(MultibandEqProcessor.BandKey(band, "mode"), (int)MultibandEqMode.Bell);
         Parameters = new ReadOnlyDictionary<string, double>(values);
     }
 
