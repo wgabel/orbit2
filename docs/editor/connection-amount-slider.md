@@ -2,7 +2,11 @@
 
 [Existing connection contract](annotations-and-connections.md) · [Roadmap](../roadmap/editor-and-effects.md#phase-619--patch-documentation-and-canvas-organization-partial-6195-core-and-6196-implemented) · [Interaction registry](user-interactions.md)
 
-## Commit-on-release design
+## Current design — compact draggable amount (S5)
+
+Owner approved option B: replace the permanent range rail with one compact numerical badge. Drag the badge horizontally (right increases, left decreases) in screen pixels; one step per four pixels, using the existing unit-aware range, relative to the exact starting value. A movement of less than four horizontal pixels is a click/tap and opens exact entry; returning to the origin restores the exact original amount. Arrow and Page keys adjust; Home/End reach the display range endpoints; Enter/Space opens exact entry. Escape, lost capture, pinch and stale identity cancel. Keep the existing guarded preview and commit-on-release, history, typed events, midpoint and visibility modes. No audio or saved patch changes. The old rail design below is historical where it conflicts with this revision; its safe commit and validation invariants remain applicable. PR #199's rail-specific regression work needs reconciliation before merge.
+
+## Commit-on-release design (historical rail)
 
 **Owner decision — commit on release (Option A).** This is the current approved delivery scope. The slider previews its numerical value locally while moving; audio changes only when the edit is committed. Preserve compile-time constant coefficients and existing playback behavior. The earlier live-control investigation below is retained as historical evidence for a separate, deferred feature; it is not an implementation dependency.
 
