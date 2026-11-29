@@ -273,4 +273,23 @@ Merged in [PR #244](https://github.com/wgabel/orbit2/pull/244). The opt-in compo
 
 ## S9b.3 lossless composite loading
 
-Candidate in [PR #245](https://github.com/wgabel/orbit2/pull/245). Use `Patch.load(path, catalog=catalog, allow_composites=True)` to load a supported current-format composite patch. A composite document is read-only (`patch.is_read_only`); inspect the full detached JSON using `patch.to_dict()`, or root edges with `patch.list_connections()`. Validation and atomic save preserve parsed fields, nested graphs, layouts, IDs and macro associations. The original source is not modified on load. Node handles, connection activity queries and mutation methods reject until scoped graph access and editing are implemented. Leaf patches stay editable even when opting in. Existing validator restrictions remain (including rich presentation collections); no audio or native execution claim. CI imports actual saved nested and macro fixtures; verification pending.
+Merged in [PR #245](https://github.com/wgabel/orbit2/pull/245). Use `Patch.load(path, catalog=catalog, allow_composites=True)` to load a supported current-format composite patch. A composite document is read-only (`patch.is_read_only`); inspect the full detached JSON using `patch.to_dict()`, or root edges with `patch.list_connections()`. Validation and atomic save preserve parsed fields, nested graphs, layouts, IDs and macro associations. The original source is not modified on load. Node handles, connection activity queries and mutation methods reject until scoped graph access and editing are implemented. Leaf patches stay editable even when opting in. Existing validator restrictions remain (including rich presentation collections); no audio or native execution claim. CI imports actual saved nested and macro fixtures; [build CI](https://github.com/wgabel/orbit2/actions/runs/46313160084) and [documentation CI](https://github.com/wgabel/orbit2/actions/runs/46313160116) passed.
+
+
+## S9c independent composite instances and scoped operations
+
+Candidate in [PR #246](https://github.com/wgabel/orbit2/pull/246). A matching `composite-templates.json` in the catalog directory enables `catalog.list_composite_templates()` and `catalog.instantiate_composite(key)`. The latter returns a detached native saved node with freshly remapped identities, boundary keys and macro references; it does not insert the node. Unknown template fields are rejected rather than silently retaining potentially stale references.
+
+```python
+patch = Patch.create("Two independent drones", catalog=catalog)
+patch, first_id = patch.with_composite("preset.drone.layered-fifth")
+patch, second_id = patch.with_composite("preset.drone.layered-fifth")
+root = patch.get_graph(patch.list_graph_ids()[0])
+first = next(node for node in root["nodes"] if node["id"] == first_id)
+child_id = first["composite"]["graph"]["id"]
+patch, oscillator_id = patch.with_node("generator.oscillator", graph_id=child_id, frequency=220)
+patch = patch.with_parameters(child_id, oscillator_id, {"frequency": 330})
+patch.save("two-drones.json")
+```
+
+The scoped `with_*` operations return new validated Patch objects, preserving the original and its leaf handles. `with_connection(graph_id, source_node_id, source_port_id, destination_node_id, destination_port_id, amount=1)` returns a new patch and edge ID; endpoints must belong to the same graph, including implicit rack ports. `get_graph` returns a detached saved graph; rack IDs and exposed ports remain in its owning composite payload. In-place leaf editing is unavailable on composite snapshots (`is_read_only`); use the explicit functional operations instead. Deletion, arbitrary structural rewrites and static macro configuration editing remain outside this slice. CI verifies native import of an actual generated multi-instance patch; verification pending. No audio rendering or playback is claimed.

@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 class Catalog:
-    def __init__(self, catalog, rules, contract):
+    def __init__(self, catalog, rules, contract, templates=None):
         for data, field in ((catalog, "catalogFormatVersion"),
                             (rules, "connectionRulesFormatVersion"),
                             (contract, "patchContractFormatVersion"),
@@ -24,6 +24,26 @@ class Catalog:
         self._nodes = deepcopy(catalog["nodes"])
         self._rules = deepcopy(rules)
         self._contract = deepcopy(contract)
+        self._templates = {}
+        if templates is not None:
+            if (not isinstance(templates, dict)
+                    or type(templates.get("compositeTemplatesFormatVersion")) is not int
+                    or templates["compositeTemplatesFormatVersion"] != 1
+                    or type(templates.get("patchSchemaVersion")) is not int
+                    or templates["patchSchemaVersion"] != contract["patchSchemaVersion"]
+                    or not isinstance(templates.get("templates"), dict)):
+                raise ValueError("Unsupported native composite template format")
+            for key, entry in templates["templates"].items():
+                definition = self._nodes.get(key)
+                if (not isinstance(entry, dict) or definition is None
+                        or definition["metadataStatus"] != "deferred-composite"
+                        or entry.get("creationKey") != key
+                        or entry.get("persistedTypeKey") != definition["persistedTypeKey"]
+                        or not isinstance(entry.get("node"), dict)
+                        or entry["node"].get("typeKey") != definition["persistedTypeKey"]
+                        or entry["node"].get("composite") is None):
+                    raise ValueError(f"Composite template does not match catalog: {key}")
+            self._templates = deepcopy(templates["templates"])
 
     @classmethod
     def load(cls, directory):
@@ -32,8 +52,10 @@ class Catalog:
         def read(name):
             return json.loads((directory / name).read_text(encoding="utf-8"))
 
+        templates = (read("composite-templates.json")
+                     if (directory / "composite-templates.json").exists() else None)
         return cls(read("catalog.json"), read("connection-rules.json"),
-                   read("patch-contract.json"))
+                   read("patch-contract.json"), templates)
 
     def list_nodes(self, category=None):
         return [key for key, entry in sorted(self._nodes.items())
@@ -43,3 +65,15 @@ class Catalog:
         if key not in self._nodes:
             raise ValueError(f"Unknown node creation key: {key}")
         return deepcopy(self._nodes[key])
+
+
+    def list_composite_templates(self):
+        """Creation keys with an available version-matched native template."""
+        return tuple(sorted(self._templates))
+
+    def instantiate_composite(self, creation_key):
+        """Return a fresh independent saved node, not an inserted patch node."""
+        if creation_key not in self._templates:
+            raise ValueError(f"Composite template unavailable: {creation_key}")
+        from .composites import clone_template
+        return clone_template(self._templates[creation_key]["node"])
