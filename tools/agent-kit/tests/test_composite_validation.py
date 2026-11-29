@@ -7,7 +7,7 @@ import sys
 import unittest
 from uuid import uuid4
 
-from orbit2 import Catalog, validate_patch
+from orbit2 import Catalog, Patch, validate_patch
 
 
 def load_templates(directory):
@@ -159,6 +159,12 @@ if __name__ == "__main__":
             raise ValueError("Offline validation accepted out-of-range macro")
         for name, document in (("composite-preview-valid.json", good), ("composite-preview-invalid.json", bad),
                                ("macro-preview-valid.json", macro_good), ("macro-preview-invalid.json", macro_bad)):
-            (directory / name).write_text(json.dumps(document, allow_nan=False), encoding="utf-8")
+            target = directory / name
+            target.write_text(json.dumps(document, allow_nan=False), encoding="utf-8")
+            if name in ("composite-preview-valid.json", "macro-preview-valid.json"):
+                loaded = Patch.load(target, catalog=catalog, allow_composites=True)
+                loaded.save(target)
+                if json.loads(target.read_text(encoding="utf-8")) != document:
+                    raise ValueError(f"Composite round trip lost data: {name}")
     else:
         unittest.main()
