@@ -115,6 +115,65 @@ class LoadTests(unittest.TestCase):
                     patch.add_node(key)
         self.assertEqual(before, patch.to_dict())
 
+    def test_opt_in_composite_round_trip_and_mutation_guards(self):
+        for name in ("deferred-static-macro.json", "deferred-macro-input.json"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                source = self.data / name
+                before = source.read_bytes()
+                original = json.loads(before)
+                patch = Patch.load(source, catalog=self.catalog, allow_composites=True)
+                self.assertTrue(patch.is_read_only)
+                self.assertTrue(patch.validate().is_valid)
+                self.assertEqual(original, patch.to_dict())
+                snapshot = patch.to_dict()
+                snapshot["rootGraph"]["nodes"][0]["composite"]["macros"].clear()
+                self.assertEqual(original, patch.to_dict())
+                edge = patch.list_connections()[0]
+                edge["amount"] = 99
+                self.assertEqual(original, patch.to_dict())
+                actions = (
+                    patch.list_nodes,
+                    lambda: patch.get_node_by_id(original["rootGraph"]["nodes"][0]["id"]),
+                    lambda: patch.get_node("missing"),
+                    lambda: patch.add_node("generator.oscillator"),
+                    lambda: patch.remove_node(None),
+                    lambda: patch.connect(None, "", None, ""),
+                    lambda: patch.modulate(None, "", None, ""),
+                    lambda: patch.disconnect(edge["id"]),
+                    lambda: patch.set_connection_amount(edge["id"], 0),
+                    lambda: patch.is_connection_active(edge["id"]),
+                )
+                for action in actions:
+                    with self.assertRaisesRegex(ValueError, "read-only"):
+                        action()
+                    self.assertEqual(original, patch.to_dict())
+                target = Path(directory) / "copy.json"
+                patch.save(target)
+                self.assertEqual(original, json.loads(target.read_text()))
+                self.assertEqual(original, Patch.load(target, catalog=self.catalog,
+                                                      allow_composites=True).to_dict())
+                self.assertEqual(before, source.read_bytes())
+
+    def test_opt_in_invalid_composite_does_not_change_source(self):
+        original = json.loads((self.data / "deferred-macro-input.json").read_text())
+        original["rootGraph"]["nodes"][0]["composite"]["macros"][0]["baseValue"] = 2
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "invalid.json"
+            source.write_text(json.dumps(original))
+            before = source.read_bytes()
+            with self.assertRaises(PatchValidationError):
+                Patch.load(source, catalog=self.catalog, allow_composites=True)
+            self.assertEqual(before, source.read_bytes())
+
+    def test_opt_in_leaf_load_remains_editable(self):
+        patch = Patch.load(self.data / "valid-leaf.json", catalog=self.catalog,
+                           allow_composites=True)
+        self.assertFalse(patch.is_read_only)
+        node = next(n for n in patch.list_nodes() if n.type_key == "generator.oscillator")
+        node.set("frequency", 330)
+        self.assertEqual(330, node.get("frequency"))
+        self.assertTrue(patch.validate().is_valid)
+
     def test_append_to_loaded_graph(self):
         patch = Patch.load(self.data / "valid-leaf.json", catalog=self.catalog)
         old = patch.to_dict()
