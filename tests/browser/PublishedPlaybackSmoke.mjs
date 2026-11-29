@@ -1621,6 +1621,15 @@ try {
     await filterCurve.waitFor();
 
     scenarioTimer.enter("multiband-eq-live-drag");
+    // Isolate this path from the previous processor-response graph: the Master
+    // input is single-fan-in, and stale upstream nodes must not affect the test.
+    await clickWorkspaceTool(responsePage, "more", "Patches", false);
+    await responseManager.getByRole("button", { name: "New patch" }).click();
+    await responseManager.getByText("New workspace created.", { exact: true }).waitFor();
+    await responseManager.getByRole("button", { name: "Close", exact: true }).click();
+    await closeWorkspacePanel(responsePage, "more");
+    await responsePage.locator(".canvas-count").filter({ hasText: "1 nodes · 0 connections" }).waitFor();
+    const multibandOscillator = await addResponseNode("generator.oscillator");
     const multiband = await addResponseNode("processor.multiband-eq");
     const multibandToggle = multiband.locator(".node-expand-toggle[aria-expanded=false]");
     if (await multibandToggle.count()) await multibandToggle.click();
@@ -1630,7 +1639,7 @@ try {
     await multiband.getByRole("button", { name: "Add", exact: true }).click();
     const point = multiPlot.locator("[data-eq-band='1']");
     await point.waitFor();
-    await responseOsc.getByRole("button", { name: "Output: Signal (Audio)" }).press("Enter");
+    await multibandOscillator.getByRole("button", { name: "Output: Signal (Audio)" }).press("Enter");
     await multiband.getByRole("button", { name: "Input: Audio (Audio)" }).press("Enter");
     await multiband.getByRole("button", { name: "Output: Audio (Audio)" }).press("Enter");
     await master.getByRole("button", { name: "Input: Audio (Audio)" }).press("Enter");
@@ -1660,6 +1669,16 @@ try {
     }, { gain: beforeGain, frequency: beforeFrequency });
     await responsePage.getByRole("button", { name: "Stop", exact: true }).click();
     await responseStatus.filter({ hasText: /Ready/ }).waitFor({ timeout: 10000 });
+
+    const typeSelector = multiband.getByRole("combobox", { name: "Band 1 filter type" });
+    await typeSelector.selectOption("3"); // Low cut
+    await point.locator("xpath=self::*[@data-eq-frequency-only='true']").waitFor();
+    assert.equal(await point.getAttribute("cy"), "80");
+    assert.equal(await multiband.getByRole("spinbutton", { name: "Band 1 Gain (dB)" }).count(), 0);
+    await typeSelector.selectOption("0"); // Bell: stored gain is restored.
+    await point.locator("xpath=self::*[@data-eq-frequency-only='false']").waitFor();
+    assert.equal(await point.getAttribute("data-gain"), beforeGain);
+    await multiband.getByRole("spinbutton", { name: "Band 1 Gain (dB)" }).waitFor();
 
     scenarioTimer.enter("pitch-keyboard-and-sequencer");
     // Manual pitch control: shared semitones transpose a whole oscillator bank
