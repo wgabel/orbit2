@@ -144,6 +144,7 @@
     },
     "slider": {
       "input-width": "6.5rem",
+      "compact-input-width": "4.5rem",
       "input-padding-block": "{primitive.space.input-block}",
       "input-padding-inline": "{semantic.space.compact}",
       "track-height": "1.5rem",

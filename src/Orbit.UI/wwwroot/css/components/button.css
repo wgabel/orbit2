@@ -19,3 +19,30 @@ button.secondary {
     color: var(--semantic-color-secondary-text);
     padding: var(--component-button-secondary-padding-block) var(--component-button-secondary-padding-inline);
 }
+
+/* Controlled ordered-item navigation; no node-specific styling. */
+.indexed-item-toolbar {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: stretch;
+    gap: var(--semantic-space-tight);
+}
+.indexed-item-toolbar > button,
+.indexed-item-number {
+    min-width: 0;
+    min-height: var(--component-node-header-height);
+    padding: var(--semantic-space-tight);
+    border: var(--semantic-border-width) solid var(--semantic-color-border);
+    border-radius: var(--semantic-radius-control);
+    text-align: center;
+}
+.indexed-item-number {
+    display: grid;
+    place-items: center;
+    background: var(--semantic-color-input);
+    font-variant-numeric: tabular-nums;
+}
+.indexed-item-toolbar > .indexed-item-remove {
+    color: var(--semantic-color-error);
+    border-color: var(--semantic-color-error);
+}

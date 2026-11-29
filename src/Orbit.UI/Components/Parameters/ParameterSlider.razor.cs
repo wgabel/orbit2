@@ -15,6 +15,9 @@ public partial class ParameterSlider
     [Parameter] public EventCallback<ParameterValueEdit> ValueChanged { get; set; }
     [Parameter] public EventCallback<Guid> GestureEnded { get; set; }
     [Parameter] public double Step { get; set; } = 1;
+    [Parameter] public bool Compact { get; set; }
+    [Parameter] public string? ShortLabel { get; set; }
+    [Parameter] public string? HelpDescription { get; set; }
     [Parameter] public MacroOwnership? Ownership { get; set; }
     [Parameter] public bool IsModulated { get; set; }
     [Parameter] public ParameterRange? ModulationRange { get; set; }
@@ -33,6 +36,10 @@ public partial class ParameterSlider
     private string? Error { get; set; }
 
     private string UnitLabel => ParameterUnitLabel.Format(Definition.Unit);
+    private string FullName => $"{Definition.Name} ({UnitLabel})";
+    private string HelpText => string.IsNullOrWhiteSpace(HelpDescription)
+        ? $"Range: {Format(Definition.Minimum)}–{Format(Definition.Maximum)} {UnitLabel}."
+        : HelpDescription;
     private string PredictedRangeText => ModulationRange is { } bounds
         ? $"{FormatLive(bounds.Minimum)}–{FormatLive(bounds.Maximum)} {UnitLabel}" : "unknown";
     private string EffectiveValueText => EffectiveValue is double current && double.IsFinite(current)

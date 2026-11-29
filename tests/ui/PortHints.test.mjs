@@ -100,3 +100,81 @@ test("mobile popup Back cleanup is idempotent and never pops the page twice", as
         }
     }
 });
+
+test("compact parameter help reuses the connector popup and supports touch, focus, Escape and cancellation", () => {
+    const oldWindow = globalThis.window;
+    const oldStyle = globalThis.getComputedStyle;
+    globalThis.window = { addEventListener() {}, removeEventListener() {} };
+    globalThis.getComputedStyle = () => ({ paddingTop: "8px" });
+    const listeners = new Map();
+    const make = () => {
+        const attributes = new Map();
+        return {
+            dataset: {}, isConnected: true, hidden: false, style: {}, children: [],
+            offsetWidth: 250, offsetHeight: 90, textContent: "",
+            setAttribute(key, value) { attributes.set(key, value); },
+            getAttribute(key) { return attributes.get(key) ?? null; },
+            removeAttribute(key) { attributes.delete(key); },
+            append(...items) { this.children.push(...items); },
+            remove() { this.isConnected = false; },
+            contains(element) { return this === element; },
+            closest() { return this; },
+            matches() { return true; },
+            getBoundingClientRect() { return { left: 80, top: 70, bottom: 94 }; }
+        };
+    };
+    const button = make();
+    button.dataset = { parameterTitle: "Frequency (Hz)", parameterHelp: "Controls the center frequency." };
+    button.setAttribute("title", "Frequency (Hz)");
+    button.setAttribute("aria-expanded", "false");
+    const port = make();
+    port.dataset = { portTitle: "Audio output", portHelp: "Processed audio." };
+    let tooltip;
+    const viewport = {
+        dataset: {}, ownerDocument: { createElement: make },
+        clientLeft: 0, clientTop: 0, clientWidth: 390, clientHeight: 650,
+        getBoundingClientRect() { return { left: 0, top: 0 }; },
+        querySelector() { return null; },
+        append(element) { tooltip = element; },
+        addEventListener(name, cb) { listeners.set(name, cb); },
+        removeEventListener(name) { listeners.delete(name); }
+    };
+    const fire = (name, target = button, extra = {}) => listeners.get(name)({ target, ...extra });
+    try {
+        const controller = mountPortHints(viewport);
+        fire("pointerover", button, { pointerType: "touch" });
+        assert.equal(tooltip.hidden, true, "touch hover does not open help");
+        fire("click");
+        assert.equal(tooltip.hidden, false);
+        assert.equal(tooltip.children[0].textContent, "Frequency (Hz)");
+        assert.equal(tooltip.children[1].textContent, "Controls the center frequency.");
+        assert.equal(button.getAttribute("aria-expanded"), "true");
+        assert.equal(button.getAttribute("title"), null);
+        assert.equal(tooltip.style.top, "102px");
+        fire("pointerout");
+        assert.equal(tooltip.hidden, false, "explicitly opened help stays visible");
+        fire("pointerdown", button, { isPrimary: true });
+        fire("click");
+        assert.equal(tooltip.hidden, true, "second activation closes help");
+        assert.equal(button.getAttribute("title"), "Frequency (Hz)");
+        assert.equal(button.getAttribute("aria-expanded"), "false");
+        fire("focusin");
+        assert.equal(tooltip.hidden, false);
+        let prevented = false;
+        fire("keydown", button, { key: "Escape", preventDefault() { prevented = true; }, stopPropagation() {} });
+        assert.equal(prevented, true);
+        assert.equal(tooltip.hidden, true);
+        fire("click");
+        fire("pointerdown", button, { isPrimary: false });
+        assert.equal(tooltip.hidden, true, "second pointer closes help before pinch");
+        fire("pointerover", port, { pointerType: "mouse" });
+        assert.equal(tooltip.children[0].textContent, "Audio output");
+        fire("pointerdown", port);
+        assert.equal(tooltip.hidden, true, "connector pointer gestures retain precedence");
+        controller.dispose();
+        assert.equal(listeners.size, 0);
+    } finally {
+        if (oldWindow === undefined) delete globalThis.window; else globalThis.window = oldWindow;
+        if (oldStyle === undefined) delete globalThis.getComputedStyle; else globalThis.getComputedStyle = oldStyle;
+    }
+});

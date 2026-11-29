@@ -106,6 +106,7 @@
     --component-button-radius: var(--semantic-radius-control);
     --component-modulation-field-gap: var(--primitive-space-lg);
     --component-slider-input-width: 6.5rem;
+    --component-slider-compact-input-width: 4.5rem;
     --component-slider-input-padding-block: var(--primitive-space-input-block);
     --component-slider-input-padding-inline: var(--semantic-space-compact);
     --component-slider-track-height: 1.5rem;

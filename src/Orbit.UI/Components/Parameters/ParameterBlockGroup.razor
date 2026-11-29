@@ -1,0 +1,8 @@
+@namespace Orbit.UI.Components.Parameters
+@using Microsoft.AspNetCore.Components
+
+<div class="parameter-block-group">@ChildContent</div>
+
+@code {
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+}

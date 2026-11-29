@@ -129,3 +129,65 @@
 @media (prefers-reduced-motion: reduce) {
     .parameter-effective-marker { transition: none; }
 }
+
+/* Shared alternating blocks and compact horizontal parameter presentation. */
+.parameter-block-group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--semantic-space-tight);
+    min-width: 0;
+}
+.parameter-block-group > .parameter-slider {
+    padding: var(--semantic-space-compact);
+    background: var(--semantic-color-surface);
+    border: var(--semantic-border-width) solid var(--semantic-color-border);
+    border-radius: var(--semantic-radius-input);
+}
+.parameter-block-group > .parameter-slider:nth-child(even) {
+    background: var(--semantic-color-secondary);
+}
+.parameter-slider--compact {
+    grid-template-columns: max-content minmax(0, 1fr) minmax(0, var(--component-slider-compact-input-width));
+    align-items: center;
+    column-gap: var(--semantic-space-compact);
+}
+.parameter-slider--compact > .parameter-heading { display: contents; }
+.parameter-slider--compact > .parameter-heading > label,
+.parameter-slider--compact > .parameter-heading > .parameter-help-trigger {
+    grid-column: 1;
+    grid-row: 1 / 3;
+}
+.parameter-help-trigger {
+    min-height: var(--component-node-header-height);
+    padding: var(--semantic-space-tight);
+    color: var(--semantic-color-text);
+    background: transparent;
+    border: var(--semantic-border-width) solid transparent;
+    border-radius: var(--semantic-radius-input);
+    font-size: var(--semantic-typography-label);
+}
+.parameter-help-trigger:hover,
+.parameter-help-trigger[aria-expanded="true"] {
+    border-color: var(--semantic-color-border);
+    background: var(--semantic-color-input);
+}
+.parameter-slider--compact > .parameter-heading > input {
+    grid-column: 3;
+    grid-row: 1 / 3;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding-inline: var(--semantic-space-tight);
+    font-variant-numeric: tabular-nums;
+}
+.node-parameters .parameter-slider--compact > .parameter-heading > input { max-width: 100%; }
+.parameter-slider--compact > .parameter-track { grid-column: 2; grid-row: 1; }
+.parameter-slider--compact > .parameter-details {
+    grid-column: 2;
+    grid-row: 2;
+    white-space: nowrap;
+    min-width: 0;
+}
+.parameter-slider--compact > :not(.parameter-heading):not(.parameter-track):not(.parameter-details) {
+    grid-column: 1 / -1;
+}
