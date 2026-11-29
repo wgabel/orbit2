@@ -1,5 +1,9 @@
 # Orbit 2 contributor instructions
 
+## Proof-of-concept compatibility policy
+
+Orbit 2 is a proof of concept. Backward compatibility with earlier versions is not required for any node or feature anywhere in the application, including saved patches, presets, data formats and interfaces. Do not add compatibility layers or migrations solely to preserve earlier versions unless explicitly requested by the owner. This policy supersedes earlier backward-compatibility requirements in other repository documentation. Correctness and validation of the current version remain required.
+
 ## Mandatory initialization
 
 Every Orbit 2 request, including a simple question, conversational follow-up, read-only investigation, new task, resumed slice, review, planning session and delegated task, must complete this protocol before a substantive answer, analysis, design, implementation or repository modification. Reading instructions and discovering the relevant documents is permitted during initialization.
@@ -73,4 +77,4 @@ Use plain English. Lead with the outcome, what changed, and why it matters to th
 
 Keep the [PR evidence](compliance-reports.md#pull-request-evidence) required by automated checks in the PR description. Report relevant documentation gaps or inaccessible evidence, not routine lists of every file in conversation. Never claim checks or reads that did not occur.
 
-During the simplification priority in the [roadmap](../roadmap/overview.md), prefer deleting or consolidating existing complexity over introducing new mechanisms. Significant user-visible removals require owner approval; preserve saved patch compatibility and audio quality.
+During the simplification priority in the [roadmap](../roadmap/overview.md), prefer deleting or consolidating existing complexity over introducing new mechanisms. Significant user-visible removals require owner approval; preserve audio quality.
