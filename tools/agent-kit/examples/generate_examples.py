@@ -36,7 +36,7 @@ LOW = (
 )
 
 
-def add_voice(patch, master, alias, instrument, steps, trim, **parameters):
+def add_voice(patch, mixer, alias, instrument, steps, trim, **parameters):
     """Use native event and expression routes, not linear frequency inputs."""
     sequence = patch.add_node("generator.note-sequencer", alias=alias + "-score")
     configure_note_pattern(sequence, steps, articulation=1, timing=0,
@@ -45,18 +45,20 @@ def add_voice(patch, master, alias, instrument, steps, trim, **parameters):
     patch.modulate(sequence, "pitch-out", voice, "pitch", amount=1)
     patch.connect(sequence, "trigger-out", voice, "trigger-in")
     patch.modulate(sequence, "velocity-out", voice, "strength", amount=1)
-    patch.connect(voice, "audio-out", master, "audio-in", amount=trim)
+    patch.connect(voice, "audio-out", mixer, "audio-in", amount=trim)
     assert read_note_pattern(sequence) == steps
 
 
 def phrase_checkpoints(catalog):
     patch = Patch.create("Am question and answer", catalog=catalog, tempo=96)
     master = patch.add_node("output.master")
-    add_voice(patch, master, "lead", "generator.physical-pluck", LEAD, .15,
+    mixer = patch.add_node("processor.mixer")
+    patch.connect(mixer, "audio-out", master, "audio-in")
+    add_voice(patch, mixer, "lead", "generator.physical-pluck", LEAD, .15,
               decay=.65, **{"output-gain": .5})
     # A detached snapshot of the lead is retained before contextual integration.
     lead = patch.with_layout()
-    add_voice(patch, master, "response", "generator.physical-marimba", LOW, .10,
+    add_voice(patch, mixer, "response", "generator.physical-marimba", LOW, .10,
               decay=.35, hardness=.3, **{"output-gain": .5})
     combined = patch.with_layout()
     return lead, combined
@@ -65,9 +67,11 @@ def phrase_checkpoints(catalog):
 def composite_example(catalog):
     patch = Patch.create("Independent drone template study", catalog=catalog)
     master = patch.add_node("output.master")
+    mixer = patch.add_node("processor.mixer")
+    patch.connect(mixer, "audio-out", master, "audio-in")
     root_id = patch.list_graph_ids()[0]
     port_id = next(p["id"] for n in patch.get_graph(root_id)["nodes"]
-                   if n["id"] == master.id for p in n["ports"] if p["key"] == "audio-in")
+                   if n["id"] == mixer.id for p in n["ports"] if p["key"] == "audio-in")
     patch, first = patch.with_composite("preset.drone.layered-fifth")
     patch, second = patch.with_composite("preset.drone.layered-fifth")
     # Keep both instances independently addressable. This is a copying/routing
@@ -76,7 +80,7 @@ def composite_example(catalog):
         if node["id"] in (first, second):
             output = node["composite"]["outputs"][0]
             patch, _ = patch.with_connection(root_id, node["id"], output["id"],
-                                             master.id, port_id, amount=.05)
+                                             mixer.id, port_id, amount=.05)
             patch = patch.with_layout(node["composite"]["graph"]["id"])
     return patch.with_layout()
 
