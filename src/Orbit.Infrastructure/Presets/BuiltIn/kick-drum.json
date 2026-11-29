@@ -1,0 +1,67 @@
+[
+  {
+    "schemaVersion": 1,
+    "id": "kick-drum-studio",
+    "nodeType": "generator.kick-drum",
+    "name": "Studio acoustic",
+    "group": "Acoustic",
+    "description": "Balanced close and room sound.",
+    "parameters": {
+      "power": 0.7,
+      "size": 0.5,
+      "damping": 0.45
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "id": "kick-drum-soft",
+    "nodeType": "generator.kick-drum",
+    "name": "Soft acoustic",
+    "group": "Acoustic",
+    "description": "Gentler attack with a larger resonant body.",
+    "parameters": {
+      "power": 0.35,
+      "size": 0.65,
+      "damping": 0.3
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "id": "kick-drum-rock",
+    "nodeType": "generator.kick-drum",
+    "name": "Hard rock",
+    "group": "Acoustic",
+    "description": "Harder transient and tighter body.",
+    "parameters": {
+      "power": 0.95,
+      "size": 0.35,
+      "damping": 0.65
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "id": "kick-drum-deep",
+    "nodeType": "generator.kick-drum",
+    "name": "Deep electronic",
+    "group": "Electronic",
+    "description": "Lower tuning and longer decay.",
+    "parameters": {
+      "power": 0.85,
+      "size": 0.9,
+      "damping": 0.2
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "id": "kick-drum-tight",
+    "nodeType": "generator.kick-drum",
+    "name": "Tight electronic",
+    "group": "Electronic",
+    "description": "Compact high-tuned punch.",
+    "parameters": {
+      "power": 0.8,
+      "size": 0.15,
+      "damping": 0.9
+    }
+  }
+]

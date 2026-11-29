@@ -62,6 +62,10 @@ public static class NodeHelpCatalog
                 "Models a plucked string: pitch sets the tuning and a Trigger starts each pluck.",
                 ["Wire Note Source Pitch → Pitch and Trigger → Trigger.",
                  "Connect Velocity to Strike strength (with an appropriate base value) to vary attacks."]),
+            ["generator.kick-drum"] = new(
+                "A one-shot kick with noise-excited close and room perspectives. Power, Size and Damping are captured on each trigger.",
+                ["Connect Manual Trigger or Clock to Trigger and Audio to Master. Adjust Power for attack character and strike intensity.",
+                 "Connect Note Sequencer Trigger and Velocity to Trigger and Power, respectively, with Power base zero and amount 1. Size tunes the resonance and Damping controls the tail."]),
             ["generator.physical-marimba"] = new(
                 "Models a struck wooden bar. Each Trigger starts a note that rings and decays.",
                 ["Connect Note Source Pitch and Trigger to the corresponding inputs.",

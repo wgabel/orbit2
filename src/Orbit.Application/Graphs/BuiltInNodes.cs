@@ -26,6 +26,7 @@ public static class BuiltInNodes
         registry.Register(GateGenerator.NodeType, id => new GateGenerator(id), "Gate");
         registry.Register(ClockGenerator.NodeType, id => new ClockGenerator(id), "Clock");
         registry.Register(NoiseGenerator.NodeType, id => new NoiseGenerator(id), "Noise");
+        registry.Register(KickDrumGenerator.NodeType, id => new KickDrumGenerator(id), "Kick Drum");
         registry.Register(PhysicalPluckGenerator.NodeType, id => new PhysicalPluckGenerator(id), "Physical Pluck");
         registry.Register(PhysicalMarimbaGenerator.NodeType, id => new PhysicalMarimbaGenerator(id), "Physical Marimba");
         foreach (var kind in Enum.GetValues<PhysicalSustainedKind>())
@@ -58,7 +59,6 @@ public static class BuiltInNodes
         registry.RegisterCompositePreset(ImpactTemplate.PresetKey, "Impact — AD percussion", ImpactTemplate.Create);
         InstrumentTemplates.Register(registry);
         ModalInstrumentTemplates.Register(registry);
-        registry.RegisterCompositePreset(KickDrumTemplate.PresetKey, "Kick Drum", KickDrumTemplate.Create);
         return registry;
     }
 }

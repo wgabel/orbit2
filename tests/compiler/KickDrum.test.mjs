@@ -66,14 +66,20 @@ for (const rate of [44100, 48000]) {
                 input[fixture.phaseChannels + fixture.actionIndex][Math.round(time * rate)] = 1;
             const [audio] = dsp.render(input, length);
             const max = peak(audio);
+            let peakTime = 0;
+            for (let i = 0; i < audio.length; i++) if (Math.abs(audio[i]) === max) { peakTime = i / rate; break; }
             const first = rms(window(audio, .5, .6));
             const second = rms(window(audio, 1.5, 1.6));
             const tail = rms(window(audio, .62, .75));
-            report[settings.name] = { peak: max, firstRms: first, secondRms: second, tailRms: tail };
+            const silence = window(audio, 1.1, 1.4);
+            const residualRms = rms(silence);
+            const residualPeak = peak(silence);
+            report[settings.name] = { peak: max, peakTime, firstRms: first, secondRms: second, tailRms: tail, residualRms, residualPeak };
+            console.log('Kick Drum case ' + rate + ' ' + settings.name + ': ' + JSON.stringify(report[settings.name]));
             results.set(settings.name, audio);
             assert.ok(peak(window(audio, 0, .5)) < 1e-6, 'Sound before trigger: ' + settings.name);
-            assert.ok(max < .98, 'Insufficient peak headroom: ' + settings.name + ' ' + max);
-            assert.ok(rms(window(audio, 1.1, 1.4)) < 1e-5, 'Tail did not return to silence: ' + settings.name);
+            assert.ok(max < .98, 'Insufficient peak headroom: ' + settings.name + ' ' + max + ' at ' + peakTime + 's');
+            assert.ok(residualRms < 1e-5 && residualPeak < 1e-5, 'Tail did not return to silence: ' + settings.name + ' RMS=' + residualRms + ' peak=' + residualPeak);
             if (settings.name === 'silent') {
                 assert.ok(max < 1e-6, 'Power zero must be silent');
             } else {
@@ -85,12 +91,16 @@ for (const rate of [44100, 48000]) {
 
         // Size affects the low fundamental itself, not just the transient brightness.
         for (const [name, expected, other] of [['small', 85, 38], ['large', 38, 85]]) {
-            const body = window(results.get(name), .62, .79);
+            const body = window(results.get(name), .60, .70);
             const expectedMagnitude = magnitude(body, rate, expected);
             const otherMagnitude = magnitude(body, rate, other);
             report[name].expectedFundamentalMagnitude = expectedMagnitude;
             report[name].oppositeFundamentalMagnitude = otherMagnitude;
             assert.ok(expectedMagnitude > otherMagnitude * 1.5, 'Size did not shift low fundamental: ' + name);
+            const roomFrequency = name === 'small' ? 200 : 100;
+            const otherRoom = name === 'small' ? 100 : 200;
+            report[name].roomFundamentalMagnitude = magnitude(body, rate, roomFrequency);
+            report[name].oppositeRoomFundamentalMagnitude = magnitude(body, rate, otherRoom);
         }
         console.log('KICK DRUM ' + rate + ' ' + JSON.stringify(report));
         await writeFile(join(directory, 'kick-drum-report-' + rate + '.json'), JSON.stringify(report, null, 2));

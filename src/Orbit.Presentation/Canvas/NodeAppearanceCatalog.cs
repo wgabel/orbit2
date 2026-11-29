@@ -15,6 +15,7 @@ public static class NodeAppearanceCatalog
         ["generator.oscillator"] = new(NodeCategory.Audio, "M2 12 C5 12 5 4 8 4 S11 20 14 20 S17 12 22 12", "Periodic waveform generator", "tone sine wave LFO"),
         ["generator.noise"] = new(NodeCategory.Audio, "M2 12 5 5 8 19 11 8 14 16 17 3 20 15 22 12", "Random signal generator", "white pink noise"),
         ["generator.physical-pluck"] = new(NodeCategory.Audio, "M3 19L21 3 M4 13L11 20 M13 4L20 11", "Triggered resonating string from a physical waveguide", "guitar harp string instrument"),
+        ["generator.kick-drum"] = new(NodeCategory.Audio, "M4 5H20V19H4Z M8 12A4 4 0 1 0 16 12A4 4 0 1 0 8 12", "Triggered acoustic-inspired close and room kick drum", "kick bass drum percussion FM instrument"),
         ["generator.physical-marimba"] = new(NodeCategory.Audio, "M3 7V20H6V7Z M9 5V18H12V5Z M15 3V15H18V3Z", "Triggered modal wooden bar with mallet and strike position controls", "marimba xylophone percussion instrument"),
         ["generator.physical-clarinet"] = new(NodeCategory.Audio, "M10 2H14V16L18 22H6L10 16Z M10 7H14 M10 11H14", "Reed-driven physical air column", "clarinet wind reed instrument"),
         ["generator.physical-flute"] = new(NodeCategory.Audio, "M3 17 17 3 21 7 7 21Z M9 15H10 M13 11H14 M17 7H18", "Air jet and resonant tube physical model", "flute wind breath instrument"),
@@ -61,7 +62,7 @@ public static class NodeAppearanceCatalog
         ["gong"] = ("M2 3H22 M5 3V21 M19 3V21 M12 7A6 6 0 1 0 12 19A6 6 0 1 0 12 7 M12 12V14", "Sustained metallic gong"),
         ["wood"] = ("M3 14 5 6 21 10 19 18Z M7 11 17 14 M4 21 20 3", "Dry wooden percussion"),
         ["layered-fifth"] = ("M2 8Q7 1 12 8T22 8 M2 16Q7 9 12 16T22 16 M12 3V21", "Layered drone at a fifth"),
-        ["kick"] = ("M4 5H20V19H4Z M8 12A4 4 0 1 0 16 12A4 4 0 1 0 8 12", "Five-layer kick drum"),
+        ["kick"] = ("M4 5H20V19H4Z M8 12A4 4 0 1 0 16 12A4 4 0 1 0 8 12", "Noise-excited close and room kick drum"),
         ["ad-percussion"] = ("M2 20 7 3 9 20 M12 20 16 9 18 20 M20 20 22 15", "Attack-decay percussion")
     };
 
