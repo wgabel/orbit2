@@ -126,6 +126,10 @@ public static class NodeHelpCatalog
                 "Adds a ringing resonance at a tuned frequency.",
                 ["Feed a short noisy impulse into Resonator for bell-like tones.",
                  "Combine several resonators tuned differently to create a richer texture."]),
+            ["processor.limiter"] = new(
+                "Reduces gain immediately when peaks exceed the ceiling and recovers gradually. Quiet signals are not boosted.",
+                ["Connect Mixer to Limiter to Master using unity connection amounts; start at a -1 dB ceiling.",
+                 "Raise Release for gentler gain recovery; lower source levels if the limiter is working continuously."]),
             ["processor.distortion"] = new(
                 "Adds harmonics by soft-clipping audio; Drive controls the input intensity and Wet output gain trims the affected signal.",
                 ["Connect a bass oscillator through Distortion and reduce Wet mix for subtle saturation.",

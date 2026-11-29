@@ -9,6 +9,7 @@ Related: [envelopes](../audio/envelopes.md) · [pitch control](../instruments/pi
 ### Phase 7 — Advanced functionality and performance (partial)
 
 - Partial: filters, EQ, delay, chorus and reverb implemented in Phase 6; flanger, compression and further processing planned.
+- Peak limiter (in review, [PR #242](https://github.com/wgabel/orbit2/pull/242)): mono ceiling/release processor with standard editor, bypass, five presets and compiled sample-peak/transparency/recovery checks; see [effects](../audio/effects.md#peak-limiter-implementation-in-review). No dependencies on later compression or stereo work. Verification: native DSP at 44.1/48 kHz and required CI.
 - Planned: random, step sequencers, automation, explicit feedback; reuse the Phase 7.1 event and envelope infrastructure.
 - Partial: shared musical pitch control implemented (7.2.2); note control, resonator and modal instrument templates planned; reuse Phase 7.1 articulations and existing composite graphs (Phase 7.2).
 - Planned stereo signal routing, audio adapters, panning and oscillator unison (Phase 7.5); extend Phase 6.18 observation infrastructure to multichannel signals after establishing the Phase 7.3 performance baseline.
