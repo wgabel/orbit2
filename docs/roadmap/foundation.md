@@ -113,7 +113,7 @@ Deliverable: several independently configurable drones from one reusable modular
 
 ##### Multiband EQ delivery (6.12.1)
 
-- S1 — Eight-band bell processor, registry, stable controls, built-in presets and node help (in review; verification pending).
+- S1 — Eight-band bell processor, registry, stable controls, built-in presets and node help (in review; verification pending). [PR #229](https://github.com/wgabel/orbit2/pull/229).
 - S2 — Interactive logarithmic response plot and atomic point editing, numeric/Q controls, mobile gestures and collapsed lifecycle (planned).
 - S3 — Additional filter types with measured response parity (planned).
 - S4 — Optional live spectrum overlay and focused runtime/browser verification (planned).
