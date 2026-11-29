@@ -42,8 +42,13 @@ internal static class FaustStateVariableFilter
             var output = mode == MultibandEqMode.LowShelf
                 ? "high + k * shelfGain * band + shelfGain * shelfGain * low"
                 : "shelfGain * shelfGain * high + k * shelfGain * band + low";
+            // Shift the prewarped integrator coefficient, not the Hz value.
+            // At the nominal center the numerator magnitude is A times the
+            // denominator magnitude, independently of Q.
+            var integratorScale = mode == MultibandEqMode.LowShelf
+                ? " / sqrt(shelfGain)" : " * sqrt(shelfGain)";
             return EmitCore(input, frequency, damping, output,
-                $"shelfGain = pow(10.0, ({effectiveGain}) / 40.0);");
+                $"shelfGain = pow(10.0, ({effectiveGain}) / 40.0);", integratorScale);
         }
         var wet = mode switch
         {
@@ -55,14 +60,14 @@ internal static class FaustStateVariableFilter
         return EmitCore(input, frequency, damping, $"x + ({enabled}) * (({wet}) - x)", "");
     }
 
-    private static string EmitCore(string input, string cutoff, string damping, string output, string additionalDefinitions)
+    private static string EmitCore(string input, string cutoff, string damping, string output, string additionalDefinitions, string integratorScale = "")
     {
         // Two delayed feedback signals hold the equivalent integrator states.
         // The third output is the selected response, not a feedback state.
         return $$"""
             ((step ~ (_, _)) : !, !, _) with {
                 x = {{input}};
-                g = tan(ma.PI * {{cutoff}} / ma.SR);
+                g = tan(ma.PI * {{cutoff}} / ma.SR){{integratorScale}};
                 {{additionalDefinitions}}
                 k = {{damping}};
                 a = 1.0 / (1.0 + g * (g + k));

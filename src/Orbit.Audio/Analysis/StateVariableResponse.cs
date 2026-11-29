@@ -22,6 +22,13 @@ public static class StateVariableResponse
             throw new ArgumentOutOfRangeException(nameof(parameters));
 
         var g = Math.Tan(Math.PI * EffectiveCenter(parameters, sampleRate) / sampleRate);
+        var shelfGain = Math.Pow(10, parameters.GainDb / 40);
+        g = parameters.Kind switch
+        {
+            ProcessorResponseKind.LowShelf => g / Math.Sqrt(shelfGain),
+            ProcessorResponseKind.HighShelf => g * Math.Sqrt(shelfGain),
+            _ => g
+        };
         var angle = Math.PI * frequency / sampleRate;
         var p = Math.Sin(angle);
         var q = g * Math.Cos(angle);
@@ -31,7 +38,6 @@ public static class StateVariableResponse
         var k = 1 / (parameters.Q * peakGain);
         var imaginary = k * band;
         var denominator = Math.Sqrt(real * real + imaginary * imaginary);
-        var shelfGain = Math.Pow(10, parameters.GainDb / 40);
         // Numerators are complex, with the same denominator. Blend dry
         // before taking magnitude; mixing magnitudes would misplot cut modes.
         var (numeratorReal, numeratorImaginary) = parameters.Kind switch

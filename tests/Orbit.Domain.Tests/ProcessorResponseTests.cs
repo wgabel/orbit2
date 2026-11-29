@@ -63,6 +63,26 @@ public sealed class ProcessorResponseTests
     [Theory]
     [InlineData(44100)]
     [InlineData(48000)]
+    public void ShelfBoostAndCutAreReciprocalAcrossFrequencyAndQ(int rate)
+    {
+        foreach (var mode in new[] { MultibandEqMode.LowShelf, MultibandEqMode.HighShelf })
+        foreach (var center in new[] { 20.0, 1000, 20000 })
+        foreach (var q in new[] { .2, .707, 1, 10 })
+        {
+            var boost = ProcessorResponseParameters.EqBand(mode, center, q, 18, 1);
+            var cut = boost with { GainDb = -18 };
+            var effectiveCenter = StateVariableResponse.EffectiveCenter(boost, rate);
+            Assert.Equal(9, StateVariableResponse.Decibels(boost, rate, effectiveCenter), 8);
+            Assert.Equal(-9, StateVariableResponse.Decibels(cut, rate, effectiveCenter), 8);
+            foreach (var frequency in new[] { 0.0, 20, 100, 1000, 10000, effectiveCenter, rate / 2.0 })
+                Assert.Equal(0, StateVariableResponse.Decibels(boost, rate, frequency) +
+                    StateVariableResponse.Decibels(cut, rate, frequency), 8);
+        }
+    }
+
+    [Theory]
+    [InlineData(44100)]
+    [InlineData(48000)]
     public void AllEqModesAreNeutralWhenDisabledAndCutsIgnoreGain(int rate)
     {
         foreach (var mode in Enum.GetValues<MultibandEqMode>())
