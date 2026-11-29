@@ -239,6 +239,22 @@ class Patch:
         graph, _ = find_graph(self.to_dict(), graph_id)
         return graph
 
+    def with_layout(self, graph_id=None):
+        """Return a new patch with explicit placement of one graph only."""
+        from .composites import find_graph
+        from .layout import place_graph
+        self.validate().raise_for_errors()
+        document = self.to_dict()
+        graph, owner = find_graph(document, self._graph_id if graph_id is None else graph_id)
+        layout = next((item for item in document["canvasLayouts"]
+                       if item["graphId"].lower() == graph["id"].lower()), None)
+        if layout is None:
+            layout = {"graphId": graph["id"], "panX": 0, "panY": 0,
+                      "zoom": self._catalog._contract["zoom"]["defaultValue"], "positions": []}
+            document["canvasLayouts"].append(layout)
+        layout["positions"] = place_graph(graph, owner)
+        return self._from_document(document, self._catalog, allow_composites=self.is_read_only)
+
     def with_node(self, creation_key, *, graph_id=None, **parameters):
         """Return (new patch, node ID) after inserting a leaf in one graph."""
         from .composites import find_graph
