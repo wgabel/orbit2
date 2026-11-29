@@ -24,7 +24,8 @@ public sealed class FilterProcessor : AudioEffectProcessor
 
     private static readonly ParameterDefinition CutoffDefinition = new(
         "cutoff", "Cutoff", 1000, 20, 20000,
-        ParameterUnit.Hertz, ParameterScale.Linear, CanModulate: true, Smoothing: ParameterSmoothing.Filter);
+        ParameterUnit.Hertz, ParameterScale.Linear, CanModulate: true, Smoothing: ParameterSmoothing.Filter)
+    { DisplayScale = ParameterDisplayScale.AudioFilterFrequency };
 
     private static readonly ParameterDefinition ResonanceDefinition = new(
         "resonance", "Resonance (Q)", 0.707, 0.5, 8,

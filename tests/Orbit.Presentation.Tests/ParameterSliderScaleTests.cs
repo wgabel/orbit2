@@ -1,4 +1,5 @@
 using Orbit.Domain.Nodes.Generators;
+using Orbit.Domain.Nodes.Processors;
 using Orbit.Domain.Parameters;
 using Orbit.Presentation.Parameters;
 using Xunit;
@@ -65,6 +66,33 @@ public sealed class ParameterSliderScaleTests
         Assert.Equal(1, ParameterSliderScale.ToPosition(Frequency, 25000));
         Assert.Equal(Frequency.Minimum, ParameterSliderScale.FromPosition(Frequency, -1));
         Assert.Equal(Frequency.Maximum, ParameterSliderScale.FromPosition(Frequency, 2));
+    }
+
+    [Theory]
+    [InlineData(20, 0)]
+    [InlineData(40, 0.15)]
+    [InlineData(1000, 0.85)]
+    [InlineData(20000, 1)]
+    public void EqAndFilterShareExactFrequencyAnchors(double value, double position)
+    {
+        var eq = new ParametricEqProcessor(Guid.NewGuid()).Parameters.Single(p => p.Definition.Key == "frequency").Definition;
+        var filter = new FilterProcessor(Guid.NewGuid()).Parameters.Single(p => p.Definition.Key == "cutoff").Definition;
+        Assert.Same(eq.DisplayScale, filter.DisplayScale);
+        foreach (var definition in new[] { eq, filter })
+        {
+            Assert.Equal(20d, definition.Minimum);
+            Assert.Equal(20000d, definition.Maximum);
+            Assert.Equal(1000d, definition.DefaultValue);
+            Assert.Equal(ParameterScale.Linear, definition.Scale);
+            Assert.Equal(ParameterSmoothing.Filter, definition.Smoothing);
+            Assert.True(definition.CanModulate);
+            Assert.Equal(position, ParameterSliderScale.ToPosition(definition, value));
+            Assert.Equal(value, ParameterSliderScale.FromPosition(definition, position));
+            var bassStart = ParameterSliderScale.ToPosition(definition, 40);
+            var bassEnd = ParameterSliderScale.ToPosition(definition, 100);
+            Assert.True(bassEnd - bassStart > 0.19);
+            Assert.Equal(70d, ParameterSliderScale.FromPosition(definition, ParameterSliderScale.ToPosition(definition, 70)), 10);
+        }
     }
 
     [Fact]
