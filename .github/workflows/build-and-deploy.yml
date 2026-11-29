@@ -137,7 +137,7 @@ jobs:
           path: |
             ${{ runner.temp }}/orbit-graph-probe/kick-drum-report-*.json
             ${{ runner.temp }}/orbit-graph-probe/kick-drum-*.wav
-            ${{ runner.temp }}/orbit-graph-probe/kick-drum-v2.orbit2.json
+            ${{ runner.temp }}/orbit-graph-probe/kick-drum-native.orbit2.json
           if-no-files-found: error
       - name: Upload static macro audio reference
         if: steps.changes.outputs.runtime == 'true'
