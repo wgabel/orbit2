@@ -139,6 +139,3 @@
 .multiband-eq-plot .eq-point { fill: var(--semantic-color-surface); stroke: var(--semantic-color-generator); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: grab; }
 .multiband-eq-plot .eq-point-selected, .multiband-eq-plot .eq-point-preview { fill: var(--semantic-color-generator); stroke: var(--semantic-color-text); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .multiband-eq-plot .eq-point-preview { pointer-events: none; opacity: .8; }
-.eq-band-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--semantic-space-tight); }
-.eq-band-toolbar label { min-width: 0; flex: 1 1 auto; font-size: var(--semantic-typography-caption); }
-.eq-band-toolbar select { max-width: 100%; }

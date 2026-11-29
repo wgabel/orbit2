@@ -1637,7 +1637,54 @@ try {
     await fitCanvas(responsePage);
     const multiPlot = multiband.locator(".multiband-eq-plot");
     await multiPlot.waitFor();
-    await multiband.getByRole("button", { name: "Add", exact: true }).click();
+    const eqToolbar = multiband.getByRole("group", { name: "EQ band controls" });
+    const eqNumber = eqToolbar.locator(".indexed-item-number");
+    const addEqBand = eqToolbar.getByRole("button", { name: "Add EQ band" });
+    const previousEqBand = eqToolbar.getByRole("button", { name: "Previous EQ band" });
+    const nextEqBand = eqToolbar.getByRole("button", { name: "Next EQ band" });
+    const removeEqBand = eqToolbar.getByRole("button", { name: "Remove EQ band" });
+    assert.equal(await eqToolbar.locator(":scope > *").count(), 5);
+    assert.equal(await multiband.getByRole("combobox", { name: "Select EQ band" }).count(), 0);
+    assert.equal(await previousEqBand.isDisabled(), true);
+    assert.equal(await removeEqBand.isDisabled(), true);
+    await addEqBand.click();
+    await eqNumber.filter({ hasText: /^1$/ }).waitFor();
+    await addEqBand.click();
+    await eqNumber.filter({ hasText: /^2$/ }).waitFor();
+    assert.equal(await nextEqBand.isDisabled(), true);
+    await previousEqBand.click();
+    await eqNumber.filter({ hasText: /^1$/ }).waitFor();
+    assert.equal(await previousEqBand.isDisabled(), true);
+    await nextEqBand.click();
+    await eqNumber.filter({ hasText: /^2$/ }).waitFor();
+    await removeEqBand.click();
+    await eqNumber.filter({ hasText: /^1$/ }).waitFor();
+    assert.equal(await nextEqBand.isDisabled(), true);
+    assert.equal(await multiband.locator(".parameter-block-group > .parameter-slider--compact").count(), 3);
+    assert.equal(await multiband.locator(".response-notice").count(), 0);
+    assert.equal(await multiband.evaluate(node => node.classList.contains("node-width-wide")), true);
+    const compactLayout = await multiband.locator(".parameter-block-group").evaluate(group => {
+        const rows = [...group.children].map(row => {
+            const rect = element => element.getBoundingClientRect();
+            const label = rect(row.querySelector(".parameter-help-trigger"));
+            const rail = rect(row.querySelector(".parameter-track"));
+            const input = rect(row.querySelector("input[type=number]"));
+            const box = rect(row);
+            return { fits: label.right <= rail.left + 1 && rail.right <= input.left + 1 &&
+                input.right <= box.right + 1 && rail.width > 0,
+                background: getComputedStyle(row).backgroundColor };
+        });
+        return { rows, toolbarFits: group.closest("article").querySelector(".indexed-item-toolbar").scrollWidth <=
+            group.closest("article").querySelector(".indexed-item-toolbar").clientWidth + 1 };
+    });
+    assert.ok(compactLayout.rows.every(row => row.fits), "Compact controls must not overlap");
+    assert.notEqual(compactLayout.rows[0].background, compactLayout.rows[1].background);
+    assert.equal(compactLayout.rows[0].background, compactLayout.rows[2].background);
+    assert.equal(compactLayout.toolbarFits, true);
+    const frequencyHelp = multiband.getByRole("button", { name: "Band 1 Frequency (Hz) help" });
+    await frequencyHelp.click();
+    await responsePage.locator(".port-help-tooltip").filter({ hasText: "Frequency: center or cutoff" }).waitFor({ state: "visible" });
+    await responsePage.keyboard.press("Escape");
     const point = multiPlot.locator("[data-eq-band='1']");
     await point.waitFor();
     await multibandOscillator.getByRole("button", { name: "Output: Signal (Audio)" }).press("Enter");
@@ -1675,11 +1722,11 @@ try {
     await typeSelector.selectOption("3"); // Low cut
     await point.locator("xpath=self::*[@data-eq-frequency-only='true']").waitFor();
     assert.equal(await point.getAttribute("cy"), "80");
-    assert.equal(await multiband.getByRole("spinbutton", { name: "Band 1 Gain (dB)" }).count(), 0);
+    assert.equal(await multiband.getByRole("spinbutton", { name: "Band 1 Gain (dB)" }).isDisabled(), true);
     await typeSelector.selectOption("0"); // Bell: stored gain is restored.
     await point.locator("xpath=self::*[@data-eq-frequency-only='false']").waitFor();
     assert.equal(await point.getAttribute("data-gain"), beforeGain);
-    await multiband.getByRole("spinbutton", { name: "Band 1 Gain (dB)" }).waitFor();
+    assert.equal(await multiband.getByRole("spinbutton", { name: "Band 1 Gain (dB)" }).isEnabled(), true);
 
     scenarioTimer.enter("pitch-keyboard-and-sequencer");
     // Manual pitch control: shared semitones transpose a whole oscillator bank

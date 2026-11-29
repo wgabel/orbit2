@@ -26,11 +26,11 @@ The root and nested canvas share `GraphCanvas`, `NodeFrame`, `PortConnector` and
 - While two touch contacts are used in graph-world UI, **pinch/navigation wins** over pending node movement, cable dragging, or parameter interaction. The takeover cancels or rolls back incomplete edits; cancellation must not create graph changes. A new help interaction must respect this.
 - Native buttons/inputs, annotation editors, plots and performance keys retain their own gestures and are normally excluded from the one-finger context-menu target set. Explicit help controls must suppress pointer-down propagation to the node drag handler and avoid re-triggering downstream click/keyboard actions.
 
-## Compact parameter label help (in review)
+## Compact parameter label help (merged; CI verified)
 
 Implementation: [PR #238](https://github.com/wgabel/orbit2/pull/238).
 
-The shared compact `ParameterSlider` renders its abbreviated name as a native help button. It reuses the existing unscaled, delegated connector hint surface; mouse hover and keyboard focus preview the full name and description, click/tap or Enter/Space toggles explicit help. Escape, outside pointer down, focus loss, wheel, pinch takeover, removal or a competing overlay dismiss it. The label is an explicit interactive target, not a numeric/range gesture, and does not mutate the graph. Existing connectors remain hover/focus only; their wiring gestures are unchanged. Regression: `tests/ui/PortHints.test.mjs`. Actual EQ integration and physical-device verification remain pending.
+The shared compact `ParameterSlider` renders its abbreviated name as a native help button. It reuses the existing unscaled, delegated connector hint surface; mouse hover and keyboard focus preview the full name and description, click/tap or Enter/Space toggles explicit help. Escape, outside pointer down, focus loss, wheel, pinch takeover, removal or a competing overlay dismiss it. The label is an explicit interactive target, not a numeric/range gesture, and does not mutate the graph. Existing connectors remain hover/focus only; their wiring gestures are unchanged. Regression: `tests/ui/PortHints.test.mjs`. EQ usage is in review in [PR #233](https://github.com/wgabel/orbit2/pull/233); physical-device verification remains pending.
 
 ## Numeric value entry (in review, [PR #227](https://github.com/wgabel/orbit2/pull/227))
 
@@ -133,6 +133,10 @@ The native horizontal rail previews the amount locally. Release the pointer or f
 
 Drag the numerical badge horizontally with one finger or mouse to preview relative amount changes (four screen pixels per step); release commits one change. Click/tap without horizontal movement beyond the threshold, or activate with Enter/Space, for exact inline entry. Arrow/Page/Home/End adjust with one commit per completed keyboard gesture. Escape, pointer cancellation and two-finger navigation cancel unfinished edits. The wire outside the badge still selects the inspector. This replaces permanent connection rails; event badges and label visibility modes are unchanged.
 
+
+### Compact multiband EQ controls (in review)
+
+[PR #233](https://github.com/wgabel/orbit2/pull/233) replaces the band dropdown with the shared previous/current/next/add/remove toolbar. Selection traverses enabled slots in stable slot order, selecting an adjacent slot after removal; selection itself is presentation-only. Add/remove use the existing commands. Compact F/G/Q sliders reuse the native range/numeric editors and help buttons. Cut/notch gain remains visible but disabled. The plot's pointer, cancellation and undo semantics are unchanged.
 
 ### Multiband EQ plot (6.12.1-S2a — merged; [PR #230](https://github.com/wgabel/orbit2/pull/230))
 

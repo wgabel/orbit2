@@ -118,6 +118,8 @@ Deliverable: several independently configurable drones from one reusable modular
 - S2b — Live response/audio during existing-point drags, atomic gesture history and focused interaction verification (merged; required CI passed). [PR #231](https://github.com/wgabel/orbit2/pull/231).
 - S3a — Six filter types, selector UI, analytical response and compatible patch/preset migration (merged; required CI passed). [PR #232](https://github.com/wgabel/orbit2/pull/232).
 - S3b — Measured compiled Faust/WASM response parity, modulation/enable and published editor verification (in review; full-verification checkpoint; results pending). Depends on S3a. [PR #233](https://github.com/wgabel/orbit2/pull/233).
+- S3c — Compact EQ UX integration (in review, [PR #233](https://github.com/wgabel/orbit2/pull/233)): reuse the merged shared toolbar, bordered horizontal sliders, help and Wide frame; remove redundant captions; verify point navigation, add/remove, mode selection, slider geometry and existing drag/cancel. Depends: shared controls [PR #237](https://github.com/wgabel/orbit2/pull/237) and help [PR #238](https://github.com/wgabel/orbit2/pull/238) merged. Full verification alongside S3b.
+- S3d — Audio-only EQ port contract, image reference and final integration verification (planned): remove external band modulation from this node only; update compiler/graph tests and docs. Depends: S3c.
 - S4 — Optional live spectrum overlay and focused runtime/browser verification (planned).
 
 [Design and DSP contract](../audio/effects.md#multiband-eq-phase-6121).

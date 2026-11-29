@@ -94,3 +94,6 @@
 .node-frame.node-compactable > :not(.node-header):not(.node-ports) { order: 2; }
 .node-frame.node-compactable.node-expanded { z-index: 1; }
 
+
+/* Width variants are selected by shared presentation metadata, not node type CSS. */
+.node-frame.node-width-wide { width: var(--component-node-wide-width); }

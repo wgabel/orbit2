@@ -136,6 +136,6 @@ public partial class NodeFrame
     private bool Compactable => NodeExpansionState.IsEligible(Node);
     private bool ShowFullControls => !Compactable || Expanded;
     private NodeAppearance Appearance => NodeAppearanceCatalog.Get(Node.TypeKey, Role);
-    private string FrameClass => $"node-frame {Appearance.CssClass} node-role-{Role.ToString().ToLowerInvariant()}{(Selected ? " node-selected" : "")}{(Node.IsMuted ? " node-muted" : "")}{(Node.IsBypassed ? " node-bypassed" : "")}{(Compactable ? " node-compactable" : "")}{(Compactable && Expanded ? " node-expanded" : "")}";
+    private string FrameClass => $"node-frame {Appearance.CssClass}{(Appearance.Width == NodeWidthVariant.Wide ? " node-width-wide" : "")} node-role-{Role.ToString().ToLowerInvariant()}{(Selected ? " node-selected" : "")}{(Node.IsMuted ? " node-muted" : "")}{(Node.IsBypassed ? " node-bypassed" : "")}{(Compactable ? " node-compactable" : "")}{(Compactable && Expanded ? " node-expanded" : "")}";
     private string PositionStyle => FormattableString.Invariant($"left:{Position.X}px;top:{Position.Y}px;");
 }

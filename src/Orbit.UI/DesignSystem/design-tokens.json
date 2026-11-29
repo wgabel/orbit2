@@ -175,6 +175,7 @@
     },
     "node": {
       "min-width": "240px",
+      "wide-width": "320px",
       "border-radius": "6px",
       "header-height": "32px",
       "padding": "{semantic.space.compact}",

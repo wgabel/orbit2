@@ -16,6 +16,7 @@ public partial class ParameterSlider
     [Parameter] public EventCallback<Guid> GestureEnded { get; set; }
     [Parameter] public double Step { get; set; } = 1;
     [Parameter] public bool Compact { get; set; }
+    [Parameter] public bool Disabled { get; set; }
     [Parameter] public string? ShortLabel { get; set; }
     [Parameter] public string? HelpDescription { get; set; }
     [Parameter] public MacroOwnership? Ownership { get; set; }
@@ -63,14 +64,14 @@ public partial class ParameterSlider
 
     private void BeginPointer(PointerEventArgs args)
     {
-        if (!args.IsPrimary || args.Button != 0) return;
+        if (Disabled || !args.IsPrimary || args.Button != 0) return;
         gestureId = Guid.NewGuid();
         keyboardGesture = false;
     }
 
     private void BeginKeyboard(KeyboardEventArgs args)
     {
-        if (!IsRangeKey(args.Key) || gestureId.HasValue) return;
+        if (Disabled || !IsRangeKey(args.Key) || gestureId.HasValue) return;
         gestureId = Guid.NewGuid();
         keyboardGesture = true;
     }
@@ -108,6 +109,7 @@ public partial class ParameterSlider
 
     private async Task EditAsync(string input, Guid? editGestureId)
     {
+        if (Disabled) return;
         Draft = input;
         if (!double.TryParse(Draft, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
             || !double.IsFinite(value))
