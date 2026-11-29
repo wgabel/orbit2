@@ -72,7 +72,9 @@ try {
     await status.filter({ hasText: /^Playing revision \d+$/ }).waitFor({ timeout: 30000 });
     let revision = Number((await status.innerText()).match(/Playing revision (\d+)/)[1]);
     await marker.waitFor({ timeout: 10000 });
-    await frequency.fill("330");
+    // Real pointer focus + typing, not fill() (which selects the old value itself).
+    await frequency.click();
+    await page.keyboard.insertText("330");
     await status.filter({ hasText: new RegExp("^Playing revision " + (++revision) + "$") }).waitFor({ timeout: 15000 });
     assert.equal(await frequency.inputValue(), "330");
     await articles.nth(0).getByRole("button", { name: "Output: Signal (Audio)" }).press("Enter");
@@ -106,6 +108,15 @@ try {
     await mobileStatus.filter({ hasText: /^Playing revision \d+$/ }).waitFor({ timeout: 30000 });
     await mobile.getByRole("button", { name: "Stop", exact: true }).click();
     await mobileStatus.filter({ hasText: /Ready/ }).waitFor({ timeout: 10000 });
+    const mobileCarrier = mobile.locator(".node-frame").nth(1);
+    const mobileToggle = mobileCarrier.locator(".node-expand-toggle[aria-expanded=false]");
+    if (await mobileToggle.count()) await mobileToggle.tap();
+    await fitCanvas(mobile);
+    const mobileFrequency = mobileCarrier.getByRole("spinbutton", { name: "Frequency (Hz)" });
+    assert.equal(await mobileFrequency.inputValue(), "440");
+    await mobileFrequency.tap();
+    await mobile.keyboard.insertText("330");
+    assert.equal(await mobileFrequency.inputValue(), "330");
     await mobile.close();
 
     assert.ok(requests.has("/build-manifest.json"));
