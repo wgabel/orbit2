@@ -1,6 +1,6 @@
 # Orbit 2 Agent Kit — lightweight patch generation library
 
-[Documentation map](../README.md) · [Roadmap: 7.7](../roadmap/advanced.md#phase-77--offline-agent-kit-planned) · [Persistence](../editor/persistence-and-history.md) · [Music instructions](../agents/music-instructions.md)
+[Quick start and API reference](agent-kit-quickstart.md) · [Documentation map](../README.md) · [Roadmap: 7.7](../roadmap/advanced.md#phase-77--offline-agent-kit-planned) · [Persistence](../editor/persistence-and-history.md) · [Music instructions](../agents/music-instructions.md)
 
 ## Scope and architectural decision
 
@@ -302,7 +302,7 @@ Merged in [PR #247](https://github.com/wgabel/orbit2/pull/247). Use `patch.list_
 
 ## S10 command line and explicit graph layout
 
-Candidate in [PR #248](https://github.com/wgabel/orbit2/pull/248). With the Agent Kit on PYTHONPATH and matching native exports in a directory, use Python 3.11+ from PowerShell or a shell. Set ORBIT_AGENT_KIT_DATA to that directory, or pass `--data DIRECTORY` before the command.
+Merged in [PR #248](https://github.com/wgabel/orbit2/pull/248). With the Agent Kit on PYTHONPATH and matching native exports in a directory, use Python 3.11+ from PowerShell or a shell. Set ORBIT_AGENT_KIT_DATA to that directory, or pass `--data DIRECTORY` before the command.
 
 ```powershell
 python -m orbit2 nodes list
@@ -312,4 +312,9 @@ python -m orbit2 patch validate piece.json --composites
 python -m orbit2 patch layout piece.json --composites --output placed.json
 ```
 
-JSON output and exit codes: 0 success, 1 patch validation failure with diagnostic code/path/message, 2 usage or operational error. Composite patch commands require explicit opt-in. Inspection and validation never modify files. Layout requires a separate output path and places only the root graph unless `--graph GRAPH_ID` is supplied. The library's `Patch.with_layout(graph_id=None)` returns a new validated patch. Deterministic columns follow graph dependencies; rows follow saved node order, including implicit child racks. Existing pan, zoom, other graph layouts and musical state are preserved; spacing is a basic heuristic, not a measured overlap-free editor layout. Structural validity is not acoustic verification. Native import checks and CLI regression tests are pending CI. S11 executable examples and S12 versioned publication remain planned; no published kit archive is claimed.
+JSON output and exit codes: 0 success, 1 patch validation failure with diagnostic code/path/message, 2 usage or operational error. Composite patch commands require explicit opt-in. Inspection and validation never modify files. Layout requires a separate output path and places only the root graph unless `--graph GRAPH_ID` is supplied. The library's `Patch.with_layout(graph_id=None)` returns a new validated patch. Deterministic columns follow graph dependencies; rows follow saved node order, including implicit child racks. Existing pan, zoom, other graph layouts and musical state are preserved; spacing is a basic heuristic, not a measured overlap-free editor layout. Structural validity is not acoustic verification. Native import checks and CLI regression tests passed [build CI](https://github.com/wgabel/orbit2/actions/runs/46315708874) and [documentation CI](https://github.com/wgabel/orbit2/actions/runs/46315708865). S11 executable examples and S12 versioned publication remain planned; no published kit archive is claimed.
+
+
+## S11 executable examples and selective instructions
+
+The [quick start](agent-kit-quickstart.md) routes agents to the API, musical acceptance gates and existing evidence-labeled reference guides. The [example generator](../../tools/agent-kit/examples/generate_examples.py) creates a lead checkpoint, a two-voice phrase and a separate independent composite study using matching native exports. The generated evidence report records exact metadata and patch hashes, offline validation and unavailable acoustic/listener outcomes. The existing CI job executes the examples and imports each resulting native patch; verification pending. These short looping examples are teaching sketches, not the Phase 7.8 comparative trial. S12 owns the actual versioned archive and clean extraction verification.
