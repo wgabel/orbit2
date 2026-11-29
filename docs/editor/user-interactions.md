@@ -134,9 +134,9 @@ The native horizontal rail previews the amount locally. Release the pointer or f
 Drag the numerical badge horizontally with one finger or mouse to preview relative amount changes (four screen pixels per step); release commits one change. Click/tap without horizontal movement beyond the threshold, or activate with Enter/Space, for exact inline entry. Arrow/Page/Home/End adjust with one commit per completed keyboard gesture. Escape, pointer cancellation and two-finger navigation cancel unfinished edits. The wire outside the badge still selects the inspector. This replaces permanent connection rails; event badges and label visibility modes are unchanged.
 
 
-### Compact multiband EQ controls (in review)
+### Compact multiband EQ controls (merged; audio-only port change in review)
 
-[PR #233](https://github.com/wgabel/orbit2/pull/233) replaces the band dropdown with the shared previous/current/next/add/remove toolbar. Selection traverses enabled slots in stable slot order, selecting an adjacent slot after removal; selection itself is presentation-only. Add/remove use the existing commands. Compact F/G/Q sliders reuse the native range/numeric editors and help buttons. Cut/notch gain remains visible but disabled. The plot's pointer, cancellation and undo semantics are unchanged.
+[PR #233](https://github.com/wgabel/orbit2/pull/233) replaces the band dropdown with the shared previous/current/next/add/remove toolbar. Selection traverses enabled slots in stable slot order, selecting an adjacent slot after removal; selection itself is presentation-only. Add/remove use the existing commands. Compact F/G/Q sliders reuse the native range/numeric editors and help buttons. Cut/notch gain remains visible but disabled. The plot's pointer, cancellation and undo semantics are unchanged. S3d changes the actual EQ graph contract to one audio input and one audio output; there are no hidden native modulation connectors. Direct controls and ordinary audio wiring remain available.
 
 ### Multiband EQ plot (6.12.1-S2a — merged; [PR #230](https://github.com/wgabel/orbit2/pull/230))
 

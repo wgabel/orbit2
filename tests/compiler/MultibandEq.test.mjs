@@ -72,15 +72,23 @@ for (const rate of [44100, 48000]) {
         console.log(`Multiband EQ ${rate} Hz: ${fixture.cases.length * fixture.tones.length} comparisons, max linear error ${worstError}`);
     });
 
-    test(`Eight enabled EQ stages tolerate live modulation and return to unity when disabled at ${rate} Hz`, async () => {
+    test(`Eight enabled EQ stages accept live base edits and return to unity when disabled at ${rate} Hz`, async () => {
         const { dsp, apply } = await createProcessor(rate);
         apply({ ...enabled(0), [fixture.carrier]: 440 });
         const dry = amplitude(render(dsp, rate), rate, 440);
-        apply({ ...fixture.cases.find(value => value.name === "all-eight").overrides, [fixture.modulation]: .5 });
+        // Verify a live gain change in the same factory has a measurable response.
+        apply({ ...fixture.cases.find(value => value.name === "Bell-1").overrides, [fixture.carrier]: 1000 });
+        const boosted = amplitude(render(dsp, rate), rate, 1000);
+        apply({ [fixture.firstGain]: -6 });
+        const cut = amplitude(render(dsp, rate), rate, 1000);
+        assert.ok(boosted / cut > 3.8 && boosted / cut < 4.2, "Live gain must change the actual filter response");
+        apply({ ...fixture.cases.find(value => value.name === "all-eight").overrides, [fixture.carrier]: 440 });
+        render(dsp, rate, .25);
+        apply(fixture.liveEdits);
         const wet = render(dsp, rate);
-        assert.ok(wet.every(value => Math.abs(value) < .9), "Unexpectedly large modulated response");
+        assert.ok(wet.every(value => Math.abs(value) < .9), "Unexpectedly large edited response");
         assert.ok(wet.some(value => Math.abs(value) > .001), "All stages unexpectedly silent");
-        // Disable the whole cascade while the modulation source continues.
+        // Disable the whole cascade after changing live parameter values.
         apply(enabled(0));
         const disabled = render(dsp, rate);
         assert.ok(Math.abs(amplitude(disabled, rate, 440) / dry - 1) < .005);

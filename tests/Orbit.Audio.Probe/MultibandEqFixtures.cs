@@ -33,12 +33,9 @@ internal static class MultibandEqFixtures
         using var session = new PatchSession(BuiltInNodes.CreateRegistry());
         var root = session.GraphId;
         var carrier = Add(OscillatorGenerator.NodeType);
-        var modulation = Add(OscillatorGenerator.NodeType);
         var eq = Add(MultibandEqProcessor.NodeType);
         var master = Add(MasterOutput.NodeType);
         Set(carrier, "amplitude", .015);
-        Set(modulation, "amplitude", 0);
-        Set(modulation, "frequency", 17);
         Wire(carrier, eq, "audio-in", 1);
         Wire(eq, master, "audio-in", 1);
         foreach (var band in Bands)
@@ -48,10 +45,6 @@ internal static class MultibandEqFixtures
             Set(eq, Key("frequency"), band.Center);
             Set(eq, Key("q"), band.Q);
             Set(eq, Key("gain"), band.Gain);
-            Wire(modulation, eq, Key("frequency") + "-modulation-in", 200);
-            Wire(modulation, eq, Key("q") + "-modulation-in", .25);
-            if (MultibandEqProcessor.UsesGain(band.Mode))
-                Wire(modulation, eq, Key("gain") + "-modulation-in", 2);
         }
 
         var program = FaustGraphCompiler.CreateBuiltIn().Compile(session.Snapshot);
@@ -64,10 +57,22 @@ internal static class MultibandEqFixtures
                 AddCase($"{band.Mode}-{band.Number}-opposite", [band.Number], -1);
         }
         AddCase("all-eight", Bands.Select(band => band.Number).ToArray(), 1);
+        // Exercise the same live base-control manifest used by the editor,
+        // without allocating a modulation source or another DSP factory.
+        var liveEdits = new Dictionary<string, double>();
+        foreach (var band in Bands)
+        {
+            string Key(string name) => MultibandEqProcessor.BandKey(band.Number, name);
+            liveEdits[Name(eq, Key("frequency"))] = band.Center * .8;
+            liveEdits[Name(eq, Key("q"))] = band.Q * 1.25;
+            if (MultibandEqProcessor.UsesGain(band.Mode))
+                liveEdits[Name(eq, Key("gain"))] = -band.Gain;
+        }
         File.WriteAllText(Path.Combine(directory, "multiband-eq.json"), JsonSerializer.Serialize(new
         {
             source = program.Source, values = program.InitialControlValues(), tones,
-            carrier = Name(carrier, "frequency"), modulation = Name(modulation, "amplitude"),
+            carrier = Name(carrier, "frequency"), liveEdits,
+            firstGain = Name(eq, MultibandEqProcessor.BandKey(1, "gain")),
             enables = Bands.Select(band => Name(eq, MultibandEqProcessor.BandKey(band.Number, "enabled"))).ToArray(),
             cases
         }));
