@@ -114,7 +114,7 @@ Razor markup composes reusable components; code-behind handles presentation inte
 
 #### Compact parameter blocks and multiband EQ redesign (approved design; implementation pending)
 
-The EQ editor must be usable without zooming out merely to see its controls. The compact layout, toolbar, alternating blocks, help and shared width variant merged in [PR #233](https://github.com/wgabel/orbit2/pull/233) with required CI passing. The audio-only port contract is in review in S3d; the original image upload remains pending. See the [6.12.1 milestone](../roadmap/foundation.md#multiband-eq-delivery-6121).
+The EQ editor must be usable without zooming out merely to see its controls. The compact layout, toolbar, alternating blocks, help and shared width variant merged in [PR #233](https://github.com/wgabel/orbit2/pull/233) with required CI passing. The audio-only port contract is in review in S3d ([PR #240](https://github.com/wgabel/orbit2/pull/240)); the original image upload remains pending. See the [6.12.1 milestone](../roadmap/foundation.md#multiband-eq-delivery-6121).
 
 **Shared components and visual rules**
 
