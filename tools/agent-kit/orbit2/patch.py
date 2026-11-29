@@ -1,4 +1,4 @@
-"""Build root-level leaf patches with native identities and basic edit guards."""
+"""Build leaf patches and preserve validated composite documents."""
 from copy import deepcopy
 import json
 import math
@@ -168,6 +168,7 @@ class Patch:
         self._title = title
         self._patch_id, self._graph_id = _id(), _id()
         self._loaded_document = None
+        self._read_only_composites = False
         self._nodes = []
         self._aliases = {}
         self._connections = []
@@ -183,8 +184,12 @@ class Patch:
         return cls(title, catalog, tempo)
 
     @classmethod
-    def load(cls, path, *, catalog):
-        """Load a validated current-format leaf patch without regenerating identities."""
+    def load(cls, path, *, catalog, allow_composites=False):
+        """Load a leaf patch or opt into read-only composite preservation.
+
+        Composite graph access and mutation are deliberately deferred. Inspect a
+        detached snapshot with to_dict(); validate and save retain all identities.
+        """
         def unique_object(pairs):
             obj = {}
             for key, value in pairs:
@@ -199,7 +204,7 @@ class Patch:
         document = json.loads(Path(path).read_text(encoding="utf-8-sig"),
                               object_pairs_hook=unique_object, parse_constant=reject_constant)
         from .validation import validate_patch
-        validate_patch(document, catalog).raise_for_errors()
+        validate_patch(document, catalog, allow_composites=allow_composites).raise_for_errors()
         # Even unknown fields must be serializable without losing numeric data.
         json.dumps(document, allow_nan=False)
         patch = cls("", catalog, document["beatsPerMinute"])
@@ -207,19 +212,33 @@ class Patch:
         patch._patch_id = document["patchId"]
         graph = document["rootGraph"]
         patch._graph_id = graph["id"]
+        patch._connections = graph["connections"]
+        if any(node.get("composite") is not None for node in graph["nodes"]):
+            patch._read_only_composites = True
+            return patch
         definitions = {}
         for definition in catalog._nodes.values():
             if definition["metadataStatus"] == "leaf-definition":
                 definitions[definition["persistedTypeKey"]] = definition
         patch._nodes = [Node(patch, definitions[node["typeKey"]], saved=node)
                         for node in graph["nodes"]]
-        patch._connections = graph["connections"]
         return patch
 
+    @property
+    def is_read_only(self):
+        """Whether this patch is a composite preservation snapshot."""
+        return self._read_only_composites
+
+    def _require_editable(self):
+        if self.is_read_only:
+            raise ValueError("Composite patch is read-only; inspect with to_dict() and save unchanged")
+
     def list_nodes(self):
+        self._require_editable()
         return tuple(self._nodes)
 
     def get_node_by_id(self, node_id):
+        self._require_editable()
         if isinstance(node_id, str):
             for node in self._nodes:
                 if node.id.lower() == node_id.lower():
@@ -227,6 +246,7 @@ class Patch:
         raise KeyError(node_id)
 
     def add_node(self, creation_key, *, alias=None, **parameters):
+        self._require_editable()
         if alias is not None and (not isinstance(alias, str) or not alias
                                   or alias in self._aliases):
             raise ValueError("Alias must be a unique nonempty string")
@@ -241,9 +261,11 @@ class Patch:
         return node
 
     def get_node(self, alias):
+        self._require_editable()
         return self._aliases[alias]
 
     def connect(self, source, source_port, destination, destination_port, *, amount=1):
+        self._require_editable()
         if source not in self._nodes or destination not in self._nodes:
             raise ValueError("Both nodes must belong to this patch")
         src, output = source._endpoint(source_port, "Output")
@@ -257,6 +279,7 @@ class Patch:
     def modulate(self, source, source_port, destination, parameter_key, *, amount=1,
                  allow_dormant=False):
         """Connect to a native parameter socket using destination-native amount units."""
+        self._require_editable()
         if source not in self._nodes or destination not in self._nodes:
             raise ValueError("Both nodes must belong to this patch")
         parameter = destination.describe_parameter(parameter_key)
@@ -270,6 +293,7 @@ class Patch:
 
     def is_connection_active(self, connection_id):
         """Configuration activity only; not a claim about reachability or playback."""
+        self._require_editable()
         edge = self._connections[self._connection_index(connection_id)]
         for endpoint in ("source", "destination"):
             address = edge[endpoint]
@@ -292,6 +316,7 @@ class Patch:
         raise KeyError(connection_id)
 
     def set_connection_amount(self, connection_id, amount):
+        self._require_editable()
         index = self._connection_index(connection_id)
         candidate = self.to_dict()
         candidate["rootGraph"]["connections"][index]["amount"] = amount
@@ -299,6 +324,7 @@ class Patch:
         self._connections[index]["amount"] = _number(amount, "connection amount")
 
     def disconnect(self, connection_id):
+        self._require_editable()
         index = self._connection_index(connection_id)
         candidate = self._deletion_candidate()
         del candidate["rootGraph"]["connections"][index]
@@ -306,6 +332,7 @@ class Patch:
         del self._connections[index]
 
     def remove_node(self, node):
+        self._require_editable()
         if node not in self._nodes:
             raise ValueError("Node must belong to this patch")
         candidate = self._deletion_candidate()
@@ -343,6 +370,8 @@ class Patch:
         return candidate
 
     def to_dict(self):
+        if self.is_read_only:
+            return deepcopy(self._loaded_document)
         if self._loaded_document is not None:
             document = deepcopy(self._loaded_document)
             document["rootGraph"]["nodes"] = deepcopy([n._data for n in self._nodes])
@@ -363,7 +392,7 @@ class Patch:
 
     def validate(self):
         from .validation import validate_patch
-        return validate_patch(self.to_dict(), self._catalog)
+        return validate_patch(self.to_dict(), self._catalog, allow_composites=self.is_read_only)
 
     def save(self, path):
         self.validate().raise_for_errors()
