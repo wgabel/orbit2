@@ -203,6 +203,10 @@ class Patch:
 
         document = json.loads(Path(path).read_text(encoding="utf-8-sig"),
                               object_pairs_hook=unique_object, parse_constant=reject_constant)
+        return cls._from_document(document, catalog, allow_composites=allow_composites)
+
+    @classmethod
+    def _from_document(cls, document, catalog, *, allow_composites=False):
         from .validation import validate_patch
         validate_patch(document, catalog, allow_composites=allow_composites).raise_for_errors()
         # Even unknown fields must be serializable without losing numeric data.
@@ -224,14 +228,72 @@ class Patch:
                         for node in graph["nodes"]]
         return patch
 
+    def list_graph_ids(self):
+        """Graph IDs in depth-first order, including the root."""
+        from .composites import walk_graphs
+        return tuple(graph["id"] for graph, _ in walk_graphs(self.to_dict()["rootGraph"]))
+
+    def get_graph(self, graph_id):
+        """Detached saved graph snapshot; racks are implicit in child graphs."""
+        from .composites import find_graph
+        graph, _ = find_graph(self.to_dict(), graph_id)
+        return graph
+
+    def with_composite(self, creation_key, *, graph_id=None):
+        """Return (new patch, instance ID); leave this patch and its handles unchanged."""
+        from .composites import find_graph
+        document = self.to_dict()
+        graph, _ = find_graph(document, self._graph_id if graph_id is None else graph_id)
+        node = self._catalog.instantiate_composite(creation_key)
+        graph["nodes"].append(node)
+        return self._from_document(document, self._catalog, allow_composites=True), node["id"]
+
+    def with_connection(self, graph_id, source_node_id, source_port_id,
+                        destination_node_id, destination_port_id, *, amount=1):
+        """Return (new patch, edge ID) using native graph-local endpoint IDs.
+
+        Works for leaf, composite and implicit rack ports. The recursive
+        validator checks endpoint direction, signal/channel compatibility,
+        fan-in, amount and cycles before the new patch becomes visible.
+        """
+        from .composites import find_graph
+        document = self.to_dict()
+        graph, _ = find_graph(document, graph_id)
+        edge = {"id": _id(), "source": {"nodeId": source_node_id, "portId": source_port_id},
+                "destination": {"nodeId": destination_node_id, "portId": destination_port_id},
+                "amount": amount}
+        graph["connections"].append(edge)
+        return self._from_document(document, self._catalog, allow_composites=True), edge["id"]
+
+    def with_parameters(self, graph_id, node_id, values):
+        """Return a new patch with a validated direct leaf parameter batch.
+
+        Mapped manual base values stay separate from macro-controlled values.
+        Macro configuration itself is not edited by this operation.
+        """
+        from .composites import find_graph
+        document = self.to_dict()
+        graph, _ = find_graph(document, graph_id)
+        node = next((item for item in graph["nodes"]
+                     if isinstance(node_id, str) and item["id"].lower() == node_id.lower()), None)
+        if node is None or node.get("composite") is not None:
+            raise ValueError("Expected a direct leaf node in this graph")
+        definition = next((item for item in self._catalog._nodes.values()
+                           if item["metadataStatus"] == "leaf-definition"
+                           and item["persistedTypeKey"] == node["typeKey"]), None)
+        if definition is None:
+            raise ValueError("Unknown leaf definition")
+        Node(self, definition, saved=node).set_parameters(values)
+        return self._from_document(document, self._catalog, allow_composites=True)
+
     @property
     def is_read_only(self):
-        """Whether this patch is a composite preservation snapshot."""
+        """Whether in-place leaf editing is unavailable (use with_* for a new patch)."""
         return self._read_only_composites
 
     def _require_editable(self):
         if self.is_read_only:
-            raise ValueError("Composite patch is read-only; inspect with to_dict() and save unchanged")
+            raise ValueError("Composite patch is read-only; use graph snapshots and with_* operations")
 
     def list_nodes(self):
         self._require_editable()
