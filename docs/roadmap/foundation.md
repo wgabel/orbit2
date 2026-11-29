@@ -116,7 +116,7 @@ Deliverable: several independently configurable drones from one reusable modular
 - S1 — Eight-band bell processor, registry, stable controls, built-in presets and node help (merged; CI verified). [PR #229](https://github.com/wgabel/orbit2/pull/229).
 - S2a — Interactive logarithmic response plot, atomic point add/move/remove, numeric/Q controls and pointer cancellation (merged; CI verified). [PR #230](https://github.com/wgabel/orbit2/pull/230).
 - S2b — Live response/audio during existing-point drags, atomic gesture history and focused interaction verification (merged; required CI passed). [PR #231](https://github.com/wgabel/orbit2/pull/231).
-- S3a — Six filter types, selector UI, analytical response and compatible patch/preset migration (in review; CI pending).
+- S3a — Six filter types, selector UI, analytical response and compatible patch/preset migration (in review; CI pending). [PR #232](https://github.com/wgabel/orbit2/pull/232).
 - S3b — Measured compiled Faust/WASM response parity and modulation/enable verification (planned).
 - S4 — Optional live spectrum overlay and focused runtime/browser verification (planned).
 
