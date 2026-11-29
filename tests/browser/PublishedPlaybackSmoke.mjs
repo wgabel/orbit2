@@ -912,18 +912,1875 @@ try {
     await compact.getByRole("button", { name: "Hide plot" }).click();
     await compact.locator("canvas").waitFor({ state: "detached" });
     await fitCanvas(page);
-    // Use the direct rail without selecting the cable or opening the inspector.
+    // Use the compact amount badge without selecting the cable or opening the inspector.
     // The focusable wire remains the entry point for exact inspector edits.
     const wire = page.locator(".connection-modulation .connection-hit");
     const labelMode = page.locator("#connection-label-mode");
     const badges = page.locator(".connection-amount-badge");
     assert.equal(await labelMode.inputValue(), "All");
-    const amountLabel = value => badges.filter({ has: page.locator(`input[aria-valuetext="${value}"]`) });
-    const rail = amountLabel("+100 Hz").getByRole("slider");
+    const amountLabel = value => badges.filter({ has: page.locator(`button[data-amount-text="${value}"]`) });
+    const rail = amountLabel("+100 Hz").getByRole("button", { name: "Edit exact connection amount" });
+    assert.equal(await badges.locator('input[type="range"]').count(), 0);
+    const dragBox = await rail.boundingBox();
+    assert.ok(dragBox);
+    await page.mouse.move(dragBox.x + dragBox.width / 2, dragBox.y + dragBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(dragBox.x + dragBox.width / 2 + 8, dragBox.y + dragBox.height / 2);
+    await amountLabel("+104 Hz").waitFor();
+    assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
+    await page.mouse.up();
+    initialRevision++;
+    await status.filter({ hasText: new RegExp(`^Playing revision ${initialRevision}// Exercise the published Blazor app, not just its JavaScript components.
+// Reject unversioned interop paths to model a browser holding stale assets.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { verifyTouchWire } from "./TouchWireSmoke.mjs";
+import { verifyWireEdgePan } from "./WireEdgePanSmoke.mjs";
+import { fitCanvas, resetCanvas, zoomStep, tripleTapFit, verifyCanvasNavigation } from "./CanvasNavigationSmoke.mjs";
+import { verifyCanvasContext } from "./CanvasContextSmoke.mjs";
+import { verifyConnectedMacro } from "./ConnectedMacroSmoke.mjs";
+import { createPublishedScenarioTimer } from "./PublishedScenarioTiming.mjs";
+
+import { chromium, server, version, requests } from "./PublishedSmokeHost.mjs";
+const libraryRow = (page, key) => page.locator(`.node-library-panel [data-node-key="${key}"]`);
+const activePanel = page => page.locator(".graph-workspace").getAttribute("data-mobile-active-panel");
+async function openWorkspacePanel(page, panel) {
+    const trigger = page.locator(`[data-mobile-trigger="${panel}"]`);
+    if (await activePanel(page) === panel) return;
+    if (panel === "edit" && await activePanel(page) === "selection") await closeWorkspacePanel(page, "selection");
+    await trigger.click();
+    await page.locator(`.graph-workspace[data-mobile-active-panel="${panel}"]`).waitFor();
+}
+async function closeWorkspacePanel(page, panel) {
+    if (await activePanel(page) !== panel) return;
+    await page.locator(`[data-mobile-trigger="${panel === "selection" ? "edit" : panel}"]`).click();
+    await page.locator(`.graph-workspace[data-mobile-active-panel="${panel}"]`).waitFor({ state: "detached" });
+}
+async function clickWorkspaceTool(page, panel, name, close = true) {
+    await openWorkspacePanel(page, panel);
+    await page.getByRole("button", { name, exact: true }).click();
+    if (close) await closeWorkspacePanel(page, panel);
+}
+const editButton = (page, name) => ({
+    click: () => clickWorkspaceTool(page, "edit", name),
+    isEnabled: () => page.locator(".workspace-edit-tools button").filter({ hasText: new RegExp(`^${name}$`) }).isEnabled()
+});
+async function selectView(page, control, value) {
+    await openWorkspacePanel(page, "view");
+    await control.selectOption(value);
+    await closeWorkspacePanel(page, "view");
+}
+async function openNodeLibrary(page) {
+    const library = page.getByRole("region", { name: "Node library", exact: true });
+    if (!await library.isVisible()) {
+        await openWorkspacePanel(page, "nodes");
+    }
+    await library.waitFor();
+    return library;
+}
+async function closeNodeLibrary(page) {
+    await page.getByRole("button", { name: "Close library", exact: true }).click();
+    await page.locator(".node-library-panel").waitFor({ state: "hidden" });
+}
+async function addNode(page, key) {
+    await openNodeLibrary(page);
+    await libraryRow(page, key).locator(".node-library-add").click();
+    await page.locator(".node-library-panel").waitFor({ state: "hidden" });
+}
+// Load an authored macro using the real schema-1 export/import path.
+async function verifyMacroSliders(browser, exported, mobile) {
+    const document = JSON.parse(exported.toString());
+    const wrapper = document.rootGraph.nodes.find(node => node.composite?.graph.nodes.some(
+        child => child.parameters.some(parameter => parameter.key === "frequency")));
+    assert.ok(wrapper, "Expected an exported composite with a frequency target");
+    const target = wrapper.composite.graph.nodes.find(node => node.parameters.some(parameter => parameter.key === "frequency"));
+    const frequency = target.parameters.find(parameter => parameter.key === "frequency");
+    wrapper.composite.macros = [{
+        id: "39a8a387-19d2-4420-adf6-4fcbebc7d2c1", name: "Size", defaultValue: 0.5, baseValue: 0.5,
+        bindings: [{ target: { nodeId: target.id, parameterId: frequency.id }, atZero: 220, atOne: 440, exponent: 1 }]
+    }];
+    document.activeGraphId = document.rootGraph.id;
+    // Keep the wrapper accessible independently of the source desktop viewport.
+    const layout = document.canvasLayouts.find(canvas => canvas.graphId === document.rootGraph.id);
+    assert.ok(layout, "Expected exported root layout");
+    Object.assign(layout, { panX: 0, panY: 0, zoom: 1 });
+    layout.positions = document.rootGraph.nodes.map((node, index) => ({
+        nodeId: node.id, x: node.id === wrapper.id ? 24 : 1000 + index * 350, y: 24
+    }));
+    const page = await browser.newPage(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {});
+    page.on("pageerror", error => console.error("Macro fixture page error:", error.stack ?? error.message));
+    page.on("console", message => { if (message.type() === "error") console.error("Macro fixture console:", message.text()); });
+    try {
+        await page.goto("http://127.0.0.1:" + server.address().port);
+        await page.locator(".playback-toolbar [role=status]").filter({ hasText: /Ready/ }).waitFor({ timeout: 30000 });
+        await clickWorkspaceTool(page, "more", "Patches", false);
+        const manager = page.locator(".patch-manager");
+        await manager.getByLabel("Import JSON").setInputFiles({
+            name: "macro-fixture.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(document))
+        });
+        await manager.getByText("Imported patch.", { exact: true }).waitFor();
+        await manager.getByRole("button", { name: "Close" }).click();
+        await closeWorkspacePanel(page, "more");
+        const node = page.locator(`article[data-node-id="${wrapper.id}"]`);
+        const group = node.getByRole("group", { name: "Composite macro controls" });
+        const base = group.getByRole("spinbutton");
+        const range = group.getByRole("slider", { name: "Size" });
+        await base.waitFor();
+        assert.equal(await base.inputValue(), "0.5");
+        assert.equal(await range.getAttribute("min"), "0");
+        assert.equal(await range.getAttribute("max"), "1");
+        assert.equal(await group.getByRole("slider").count(), 1);
+        assert.equal(await node.locator(".node-expand-toggle").count(), 0);
+        const waitBase = value => page.waitForFunction(({ id, value }) =>
+            Number(document.querySelector(`article[data-node-id="${id}"] [aria-label="Composite macro controls"] input[type=number]`)?.value) === value,
+            { id: wrapper.id, value });
+        // Native numeric editing and normal history work on both layouts.
+        await base.fill("0.75");
+        await page.waitForFunction(id => document.querySelector(`article[data-node-id="${id}"] [aria-label="Composite macro controls"] input[type=range]`)?.value === "0.75", wrapper.id);
+        await editButton(page, "Undo").click();
+        await waitBase(0.5);
+        await editButton(page, "Redo").click();
+        await waitBase(0.75);
+        if (!mobile) {
+            // One held keyboard gesture commits multiple values but one undo entry.
+            await range.focus();
+            await page.keyboard.down("ArrowRight");
+            await waitBase(0.76);
+            await page.keyboard.down("ArrowRight");
+            await page.keyboard.up("ArrowRight");
+            await waitBase(0.77);
+            await editButton(page, "Undo").click();
+            await waitBase(0.75);
+        } else {
+            await range.tap({ position: { x: 12, y: 10 } });
+            await page.waitForFunction(id => Number(document.querySelector(`article[data-node-id="${id}"] [aria-label="Composite macro controls"] input[type=number]`)?.value) < 0.5, wrapper.id);
+            await editButton(page, "Undo").click();
+            await waitBase(0.75);
+        }
+        await node.getByRole("button", { name: `Open ${wrapper.composite.name}`, exact: true }).click();
+        await page.waitForFunction(id => document.querySelector(".graph-workspace")?.dataset.activeGraph === id, wrapper.composite.graph.id);
+        assert.equal(await page.getByRole("group", { name: "Composite macro controls" }).count(), 0);
+        const childNode = page.locator(`article[data-node-id="${target.id}"]`);
+        const ownership = childNode.locator(`[data-macro-parameter="${frequency.id}"]`);
+        await ownership.waitFor({ state: "attached" });
+        assert.match(await ownership.innerText(), /Size/);
+        assert.match(await ownership.innerText(), /Mapped: 385 Hz/);
+        assert.equal(await ownership.getAttribute("data-macro-active"), "true");
+        const manual = ownership.locator("..").getByRole("spinbutton", { name: "Frequency (Hz)", exact: true });
+        assert.equal(await manual.count(), 1, "Frequency editor must be distinct from the period editor");
+        assert.ok(await manual.isEnabled(), "Mapped parameter keeps its editable manual input");
+        assert.ok((await ownership.innerText()).includes(`Manual: ${Number(await manual.inputValue())} Hz`));
+        await page.getByRole("navigation", { name: "Canvas path" }).getByRole("button", { name: "Patch", exact: true }).click();
+        await waitBase(0.75);
+
+        // Author macros through the actual workspace panel, not just imported JSON.
+        const editMacros = node.getByRole("button", { name: "Edit macros", exact: true });
+        const editor = page.getByRole("region", { name: "Composite macro editor" });
+        await editMacros.click();
+        // Missing Razor event imports can emit literal @onclick/@oninput attributes
+        // while the editor still looks interactive and the application compiles.
+        const rawEvents = await editor.locator("button, input, select").evaluateAll(controls =>
+            controls.flatMap(control => control.getAttributeNames().filter(name => /^@on/i.test(name))));
+        assert.deepEqual(rawEvents, [], "Macro editor must compile DOM event directives");
+        await editor.getByLabel("Macro name").fill("Discarded");
+        // Confirm the draft event has reached Blazor before activating Cancel.
+        await editor.getByRole("combobox", { name: "Macro", exact: true })
+            .locator("option").filter({ hasText: /^Discarded$/ }).waitFor({ state: "attached" });
+        await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+        try { await editor.waitFor({ state: "detached" }); }
+        catch (error) {
+            console.error("Macro editor after Cancel:", await editor.innerText().catch(() => "(detached)"));
+            throw error;
+        }
+        await group.getByRole("slider", { name: "Size", exact: true }).waitFor();
+        await editMacros.click();
+        await editor.getByLabel("Macro name").fill("Body size");
+        await editor.getByLabel("Curve exponent").fill("9");
+        await editor.getByRole("alert").waitFor();
+        assert.equal(await editor.getByRole("button", { name: "Apply macros", exact: true }).isEnabled(), false);
+        await editor.getByLabel("Curve exponent").fill("2");
+        await editor.locator('output[aria-label="Mapped preview"]').filter({ hasText: /^343\.75 Hz$/ }).waitFor();
+        await editor.getByRole("button", { name: "Add macro", exact: true }).click();
+        await editor.getByLabel("Macro name").fill("Second control");
+        assert.equal(await editor.getByRole("group", { name: "Macro binding", exact: true }).count(), 1);
+        assert.notEqual(await editor.getByLabel("Target parameter").inputValue(),
+            target.id.replaceAll("-", "") + ":" + frequency.id.replaceAll("-", ""));
+        await editor.getByRole("button", { name: "Apply macros", exact: true }).click();
+        await editor.waitFor({ state: "detached" });
+        await group.getByRole("slider", { name: "Body size", exact: true }).waitFor();
+        await group.getByRole("slider", { name: "Second control", exact: true }).waitFor();
+        await editButton(page, "Undo").click();
+        await group.getByRole("slider", { name: "Size", exact: true }).waitFor();
+        assert.equal(await group.getByRole("slider").count(), 1);
+        await editButton(page, "Redo").click();
+        await group.getByRole("slider", { name: "Second control", exact: true }).waitFor();
+        await editMacros.click();
+        await editor.getByRole("combobox", { name: "Macro", exact: true }).selectOption({ label: "Second control" });
+        await editor.getByRole("button", { name: "Remove macro", exact: true }).click();
+        await editor.getByRole("button", { name: "Apply macros", exact: true }).click();
+        await editor.waitFor({ state: "detached" });
+        await group.getByRole("slider", { name: "Second control", exact: true }).waitFor({ state: "detached" });
+        assert.equal(await group.getByRole("slider").count(), 1);
+        await node.getByRole("button", { name: `Open ${wrapper.composite.name}`, exact: true }).click();
+        await ownership.waitFor({ state: "attached" });
+        assert.match(await ownership.innerText(), /Body size/);
+        assert.match(await ownership.innerText(), /Mapped: 343\.75 Hz/);
+        await page.getByRole("navigation", { name: "Canvas path" }).getByRole("button", { name: "Patch", exact: true }).click();
+        await editMacros.click();
+        await editor.getByRole("button", { name: "Remove macro", exact: true }).click();
+        await editor.getByRole("button", { name: "Apply macros", exact: true }).click();
+        await editor.waitFor({ state: "detached" });
+        await node.getByRole("button", { name: `Open ${wrapper.composite.name}`, exact: true }).click();
+        await childNode.waitFor({ state: "attached" });
+        assert.equal(await ownership.count(), 0);
+    } finally {
+        await page.close();
+    }
+}
+const scenarioTimer = createPublishedScenarioTimer();
+let browser;
+try {
+    scenarioTimer.enter("connected-macro");
+    browser = await chromium.launch({ executablePath: process.env.ORBIT_CHROME, headless: true,
+        args: ["--no-sandbox", "--mute-audio"] });
+    for (const sampleRate of [44100, 48000]) {
+        await verifyConnectedMacro(browser, "http://127.0.0.1:" + server.address().port, sampleRate, {
+            clickWorkspaceTool, openWorkspacePanel, closeWorkspacePanel
+        });
+    }
+    scenarioTimer.enter("startup-and-desktop-controls");
+    // Exercise device-pixel bitmap resizing independently of CSS plot width.
+    const page = await browser.newPage({ deviceScaleFactor: 2 });
+    page.on("pageerror", error => console.error(error.message));
+    page.on("console", message => { if (message.type() === "error") console.error(message.text()); });
+    await page.goto("http://127.0.0.1:" + server.address().port);
+    const status = page.locator(".playback-toolbar").getByRole("status");
+    const play = page.getByRole("button", { name: "Play patch" });
+    const articles = page.locator(".node-frame");
+    const frequency = articles.nth(1).locator(".parameter-slider").filter({ has: page.getByRole("spinbutton", { name: "Frequency (Hz)" }) });
+    const amplitude = articles.nth(1).locator(".parameter-slider").filter({ has: page.getByRole("spinbutton", { name: "Amplitude (normalized)" }) });
+    const marker = frequency.locator(".parameter-effective-marker");
+    const predictedFrequency = frequency.getByLabel("Predicted modulation range");
+    await predictedFrequency.filter({ hasText: "340–540 Hz" }).waitFor({ timeout: 30000 });
+    const build = page.locator(".workspace-build");
+    assert.equal(await build.getAttribute("data-build-commit"), version);
+    assert.equal(await build.getAttribute("data-build-number"), process.env.GITHUB_RUN_NUMBER);
+    assert.equal(await build.innerText(), "b" + process.env.GITHUB_RUN_NUMBER);
+    assert.equal(await page.locator('meta[name="orbit-build-number"]').getAttribute("content"), process.env.GITHUB_RUN_NUMBER);
+    for (const file of ["tokens.css", "base.css", "components.css", "components/graph-workspace.css", "components/mobile-workspace.css", "components/canvas-context.css"])
+        assert.ok(requests.has(`/css-${version}/${file}`), "Missing versioned stylesheet: " + file);
+    assert.ok(requests.has("/build-manifest.json"), "Boot must check the deployed build");
+    // Probe the real readout CSS with deliberately wide values without altering
+    // the live Blazor DOM or graph. The clone shares the node's fixed width.
+    const readoutSizes = await frequency.evaluate(slider => {
+        const copy = slider.closest("article").cloneNode(true);
+        copy.style.visibility = "hidden";
+        slider.closest("article").parentElement.append(copy);
+        try {
+            const readings = copy.querySelector(".parameter-slider:has([aria-label='Frequency']) .parameter-modulation");
+            const range = readings.querySelector("[aria-label='Predicted modulation range']");
+            const live = readings.querySelector("[aria-label='Live effective value']");
+            return [["340–540 Hz", "—"], ["0.01–20000 Hz", "999.99 Hz"], ["19999.99–20000 Hz", "19999.99 Hz"],
+                ["unknown", "-123456789.99 normalized"]].map(([predicted, effective]) => {
+                range.textContent = predicted;
+                live.textContent = effective;
+                const row = readings.getBoundingClientRect();
+                const within = [range, live].every(output => {
+                    const rect = output.getBoundingClientRect();
+                    return rect.left >= row.left - 1 && rect.right <= row.right + 1 && output.scrollHeight <= output.clientHeight + 1;
+                });
+                return { height: readings.offsetHeight, nodeHeight: copy.offsetHeight, within };
+            });
+        } finally { copy.remove(); }
+    });
+    assert.ok(readoutSizes.every(size => size.within && size.height === readoutSizes[0].height && size.nodeHeight === readoutSizes[0].nodeHeight),
+        `Readout height must be independent of value length: ${JSON.stringify(readoutSizes)}`);
+    // Physical frequency and visual coordinates are deliberately different.
+    const frequencyRange = frequency.getByRole("slider", { name: "Frequency" });
+    const frequencyInput = frequency.getByRole("spinbutton", { name: "Frequency (Hz)" });
+    assert.equal(await frequency.getByLabel("Cycle duration", { exact: true }).innerText(), "2.273 ms");
+    assert.equal(await frequency.getByLabel("Positive duration").innerText(), "1.136 ms");
+    assert.equal(Number(await frequency.getByRole("spinbutton", { name: "Period (s)" }).inputValue()), 1 / 440);
+    const frequencyPosition = value => {
+        const anchors = [[0, 0.01], [0.2, 40], [0.85, 1000], [1, 20000]];
+        const index = value <= 40 ? 0 : value <= 1000 ? 1 : 2;
+        const [start, minimum] = anchors[index], [end, maximum] = anchors[index + 1];
+        return start + (end - start) * Math.log(value / minimum) / Math.log(maximum / minimum);
+    };
+    assert.equal(await frequencyRange.getAttribute("min"), "0");
+    assert.equal(await frequencyRange.getAttribute("max"), "1");
+    assert.ok(Math.abs(Number(await frequencyRange.inputValue()) - frequencyPosition(440)) < 0.0001);
+    const band = await frequency.locator(".parameter-band").evaluate(element => ({
+        left: parseFloat(element.style.left), width: parseFloat(element.style.width)
+    }));
+    assert.ok(Math.abs(band.left - frequencyPosition(340) * 100) < 0.02);
+    assert.ok(Math.abs(band.width - (frequencyPosition(540) - frequencyPosition(340)) * 100) < 0.02);
+    assert.equal(await frequency.locator(".parameter-scale-tick").allTextContents().then(text => text.join(",")), "40,1k");
+    // Primary controls share one compact toolbar; the canvas consumes the
+    // remaining screen height rather than using a fixed viewport fraction.
+    const toolbar = page.locator(".canvas-caption");
+    assert.equal(await toolbar.locator(".canvas-toolbar, .canvas-zoom").count(), 0);
+    await page.getByRole("button", { name: "Nodes", exact: true }).waitFor();
+    const closedCanvas = await page.locator(".canvas-viewport").boundingBox();
+    const navBounds = await page.locator(".mobile-workspace-bar").boundingBox();
+    const transportBounds = await page.locator(".playback-toolbar").boundingBox();
+    assert.ok(navBounds.y === transportBounds.y && navBounds.y + navBounds.height <= closedCanvas.y, "Desktop navigation and transport occupy the same top row");
+    for (const panel of ["nodes", "outline", "edit", "view", "more", "transport"]) {
+        await openWorkspacePanel(page, panel);
+        assert.deepEqual(await page.locator(".canvas-viewport").boundingBox(), closedCanvas, `${panel} must not resize the canvas`);
+        await closeWorkspacePanel(page, panel);
+    }
+    await openNodeLibrary(page);
+    await toolbar.getByRole("button", { name: "Play patch" }).waitFor();
+    assert.equal(await libraryRow(page, "processor.resonator").locator(".node-library-name").textContent(), "Resonator");
+    assert.equal(await libraryRow(page, "generator.note-source").locator(".node-library-name").textContent(), "Note Source");
+    for (const [key, name] of [["organ", "Organ"], ["flute", "Flute"], ["brass", "Brass"],
+        ["bowed-strings", "Bowed strings"], ["didgeridoo", "Didgeridoo"]]) {
+        assert.equal(await libraryRow(page, `preset.instrument.${key}`).locator(".node-library-name").textContent(), `Instrument — ${name}`);
+        assert.equal(await libraryRow(page, `preset.instrument.playable-${key}`).locator(".node-library-name").textContent(), `Playable — ${name}`);
+    }
+    // Search, category filters, colors and favorites share the same list.
+    const library = page.getByRole("region", { name: "Node library", exact: true });
+    await library.getByLabel("Search nodes").fill("echo");
+    await libraryRow(page, "processor.delay").waitFor();
+    await libraryRow(page, "generator.oscillator").waitFor({ state: "hidden" });
+    assert.equal(await library.locator("[data-node-key]").count(), 1);
+    await libraryRow(page, "processor.delay").locator(".node-library-favorite").click();
+    await libraryRow(page, "processor.delay").locator('.node-library-favorite[aria-pressed="true"]').filter({ hasText: "★" }).waitFor();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem("orbit2.node-library.v1") || "null")?.favorites?.includes("processor.delay"));
+    await library.getByLabel("Search nodes").fill("");
+    await library.locator(".node-library-results h3").first().filter({ hasText: "Favorites" }).waitFor();
+    await library.getByLabel("Category", { exact: true }).selectOption("Audio");
+    await libraryRow(page, "processor.delay").waitFor({ state: "hidden" });
+    assert.equal(await libraryRow(page, "processor.delay").count(), 0);
+    assert.ok(await libraryRow(page, "generator.oscillator").locator("svg.node-category-audio").count());
+    await library.getByLabel("Search nodes").fill("no-such-node");
+    await library.getByText("No matching nodes.").waitFor();
+    await closeNodeLibrary(page);
+    const viewport = page.locator(".canvas-viewport");
+    const panCanvas = async delta => {
+        const world = page.locator(".canvas-world");
+        const previous = await world.getAttribute("style");
+        const view = await viewport.boundingBox();
+        const pointer = { pointerId: 77, pointerType: "mouse", button: 1, buttons: 4,
+            clientX: view.x + 30, clientY: view.y + 30 };
+        await viewport.dispatchEvent("pointerdown", pointer);
+        await viewport.dispatchEvent("pointermove", { ...pointer, clientX: pointer.clientX + delta, clientY: pointer.clientY + delta });
+        await viewport.dispatchEvent("pointerup", { ...pointer, buttons: 0 });
+        await page.waitForFunction(old => document.querySelector(".canvas-world").getAttribute("style") !== old, previous);
+    };
+    const exerciseNote = async (revision, title) => {
+        const nodeCount = await articles.count();
+        const undoEnabled = await editButton(page, "Undo").isEnabled();
+        await addNode(page, "canvas.note");
+        const note = page.locator(".note-card");
+        await note.waitFor();
+        assert.equal(await articles.count(), nodeCount);
+        const dragNote = async (target, dx, dy) => {
+            const pointer = { pointerId: 78, pointerType: "mouse", button: 0, buttons: 1, clientX: 100, clientY: 100 };
+            await target.dispatchEvent("pointerdown", pointer);
+            await viewport.dispatchEvent("pointermove", { ...pointer, clientX: 100 + dx, clientY: 100 + dy });
+            await viewport.dispatchEvent("pointerup", { ...pointer, buttons: 0, clientX: 100 + dx, clientY: 100 + dy });
+        };
+        const originalBounds = await note.getAttribute("style");
+        await dragNote(note.locator(".note-header"), 5, 5);
+        const movedBounds = await note.getAttribute("style");
+        assert.notEqual(movedBounds, originalBounds);
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        assert.equal(await note.getAttribute("style"), originalBounds);
+        await dragNote(note.getByRole("button", { name: "Resize note" }), 5, 5);
+        assert.notEqual(await note.getAttribute("style"), originalBounds);
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        assert.equal(await note.getAttribute("style"), originalBounds);
+        await note.getByRole("button", { name: "Edit", exact: true }).click();
+        const editor = page.getByRole("region", { name: "Edit canvas note" });
+        const visibility = page.getByLabel("Annotations", { exact: true });
+        await editor.waitFor();
+        assert.equal(await visibility.isEnabled(), false, "Protect an open annotation draft");
+        await editor.getByLabel("Title").fill(title);
+        await editor.getByLabel("Body").fill("A minor\nOpen fifth");
+        await editor.getByLabel("Accent").selectOption("Idea");
+        await editor.getByRole("button", { name: "Apply", exact: true }).click();
+        assert.equal(await note.locator(".note-title").innerText(), title);
+        assert.equal(await note.locator(".note-body").textContent(), "A minor\nOpen fifth");
+        await note.getByRole("button", { name: "Edit", exact: true }).click();
+        await editor.getByLabel("Title").fill("Uncommitted");
+        await editor.getByLabel("Title").press("Escape");
+        assert.equal(await note.locator(".note-title").innerText(), title);
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        assert.equal(await note.locator(".note-title").innerText(), "Note");
+        await clickWorkspaceTool(page, "edit", "Redo annotation");
+        assert.equal(await note.locator(".note-title").innerText(), title);
+        const badgeCount = await viewport.locator(".connection-amount-badge").count();
+        await selectView(page, visibility, "TitlesOnly");
+        await note.getByRole("button", { name: `Reveal note: ${title}`, exact: true }).waitFor();
+        assert.equal(await note.locator(".note-body").count(), 0);
+        const compactNote = note.getByRole("button", { name: `Reveal note: ${title}`, exact: true });
+        await compactNote.focus();
+        assert.equal(await compactNote.evaluate(button => document.activeElement === button), true, "Compact note accepts keyboard focus");
+        await compactNote.press("Enter");
+        await note.and(page.locator(".note-selected")).waitFor();
+        await note.locator(".note-body").waitFor();
+        assert.equal(await note.locator(".note-body").textContent(), "A minor\nOpen fifth");
+        await selectView(page, visibility, "Hide");
+        await note.waitFor({ state: "detached" });
+        assert.equal(await viewport.locator(".connection-amount-badge").count(), badgeCount);
+        await clickWorkspaceTool(page, "view", "Find annotation", false);
+        await viewport.getByRole("region", { name: "Find annotation" }).getByRole("option", { name: `Note: ${title}`, exact: true }).waitFor({ state: "attached" });
+        await clickWorkspaceTool(page, "view", "Find annotation", false);
+        await selectView(page, visibility, "Show");
+        await note.waitFor();
+        if (await note.locator(".annotation-marker").count())
+            await note.locator(".annotation-marker").press("Enter");
+        assert.equal(await visibility.inputValue(), "Show");
+        await note.getByTitle("Collapse note").click();
+        assert.equal(await note.locator(".note-body").count(), 0);
+        await note.getByTitle("Expand note").click();
+        await note.getByRole("button", { name: "Duplicate", exact: true }).click();
+        assert.equal(await note.count(), 2);
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        assert.equal(await note.count(), 1);
+        if (await note.locator(".annotation-marker").count())
+            await note.locator(".annotation-marker").press("Enter");
+        await note.getByRole("button", { name: "Delete", exact: true }).click();
+        assert.equal(await note.count(), 0);
+        assert.equal(await editButton(page, "Undo").isEnabled(), undoEnabled);
+        assert.equal(await status.innerText(), `Playing revision ${revision}`);
+    };
+    const exerciseAlias = async (node, revision) => {
+        const canonical = await node.locator(".node-alias").innerText();
+        await node.locator(".node-display-name").click();
+        await clickWorkspaceTool(page, "edit", "Describe selected");
+        const editor = page.getByRole("region", { name: "Edit canvas description" });
+        await editor.getByLabel("Alias").fill("Harmonic layer");
+        await editor.getByLabel("Description").fill("A minor\nOpen fifth");
+        await editor.getByRole("button", { name: "Apply", exact: true }).click();
+        assert.equal(await node.locator(".node-alias").innerText(), "Harmonic layer");
+        assert.equal(await node.locator(".node-canonical-name").innerText(), canonical);
+        await node.getByRole("button", { name: "Read node description" }).click();
+        assert.equal(await editor.getByLabel("Description").inputValue(), "A minor\nOpen fifth");
+        await editor.getByLabel("Alias").fill("Discard me");
+        await editor.getByLabel("Alias").press("Escape");
+        assert.equal(await node.locator(".node-alias").innerText(), "Harmonic layer");
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        assert.equal(await node.locator(".node-alias").innerText(), canonical);
+        await clickWorkspaceTool(page, "edit", "Redo annotation");
+        assert.equal(await node.locator(".node-alias").innerText(), "Harmonic layer");
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        assert.equal(await status.innerText(), `Playing revision ${revision}`);
+    };
+    const exerciseGroup = async (node, revision) => {
+        const nodeCount = await articles.count();
+        const undoEnabled = await editButton(page, "Undo").isEnabled();
+        await node.locator(".node-display-name").click();
+        await clickWorkspaceTool(page, "edit", "Create visual group");
+        const group = page.locator(".visual-group");
+        await group.waitFor();
+        assert.equal(await group.locator(".visual-group-count").innerText(), "1 member");
+        const frame = await group.getAttribute("style");
+        const position = await node.getAttribute("style");
+        const drag = async (target) => {
+            const pointer = { pointerId: 79, pointerType: "mouse", button: 0, buttons: 1, clientX: 100, clientY: 100 };
+            await target.dispatchEvent("pointerdown", pointer);
+            await viewport.dispatchEvent("pointermove", { ...pointer, clientX: 108, clientY: 105 });
+            await viewport.dispatchEvent("pointerup", { ...pointer, buttons: 0, clientX: 108, clientY: 105 });
+        };
+        await drag(group.locator(".visual-group-header"));
+        assert.notEqual(await group.getAttribute("style"), frame);
+        assert.notEqual(await node.getAttribute("style"), position);
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        assert.equal(await group.getAttribute("style"), frame);
+        assert.equal(await node.getAttribute("style"), position);
+        await drag(group.getByRole("button", { name: "Resize visual group" }));
+        assert.notEqual(await group.getAttribute("style"), frame);
+        assert.equal(await node.getAttribute("style"), position);
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        await group.getByRole("button", { name: "Edit visual group" }).press("Enter");
+        const editor = page.getByRole("region", { name: "Edit visual group" });
+        await editor.getByLabel("Title").fill("Harmonic voices");
+        await editor.getByLabel("Description").fill("Arrangement layer");
+        await editor.getByLabel("Accent").selectOption("Idea");
+        await editor.getByRole("button", { name: "Apply", exact: true }).click();
+        assert.equal(await group.locator(".visual-group-title").innerText(), "Harmonic voices");
+        await group.getByRole("button", { name: "Delete visual group" }).press("Enter");
+        assert.equal(await group.count(), 0);
+        assert.equal(await articles.count(), nodeCount);
+        assert.equal(await editButton(page, "Undo").isEnabled(), undoEnabled);
+        assert.equal(await status.innerText(), `Playing revision ${revision}`);
+    };
+    await viewport.locator(".canvas-count").filter({ hasText: /^4 nodes · 3 connections$/ }).waitFor();
+    await viewport.locator(".canvas-patch-value").filter({ hasText: /^4 nodes · 3 connections$/ }).waitFor();
+    const canvasBounds = await viewport.boundingBox();
+    assert.ok(canvasBounds.height >= page.viewportSize().height * 0.75, "Canvas must fill most of the viewport");
+    const countBounds = await viewport.locator(".canvas-count").boundingBox();
+    assert.ok(countBounds.x > canvasBounds.x + canvasBounds.width / 2 && countBounds.y < canvasBounds.y + 40,
+        "Node and connection count must remain in the upper right of the canvas");
+    assert.equal(await marker.count(), 0);
+    // Bulk selection does not move the canvas or enter graph history. Keyboard
+    // users can toggle a particular eligible node from the shared selection panel.
+    const selectionToggle = { click: () => clickWorkspaceTool(page, "edit", "Selection actions", false) };
+    const originalSelectionViewport = await viewport.locator(".canvas-world").getAttribute("style");
+    const selectionUndo = await editButton(page, "Undo").isEnabled();
+    await selectionToggle.click();
+    const selectionPanel = viewport.getByRole("region", { name: "Node selection" });
+    await selectionPanel.getByRole("button", { name: "Select all module nodes" }).press("Enter");
+    await selectionPanel.getByRole("status").filter({ hasText: "3 nodes selected · 3 eligible" }).waitFor();
+    assert.equal(await viewport.locator(".node-selected").count(), 3);
+    await selectionPanel.getByLabel("Individual module node").selectOption({ index: 1 });
+    await selectionPanel.getByRole("button", { name: "Toggle node selection" }).press("Enter");
+    await selectionPanel.getByRole("status").filter({ hasText: "2 nodes selected · 2 eligible" }).waitFor();
+    await selectionPanel.getByRole("button", { name: "Clear selection" }).click();
+    await selectionPanel.getByRole("button", { name: "Marquee mode" }).click();
+    await selectionPanel.waitFor({ state: "detached" });
+    const targetNode = await articles.nth(1).boundingBox();
+    const region = { left: targetNode.x + targetNode.width / 4, top: targetNode.y + targetNode.height / 4,
+        right: targetNode.x + targetNode.width * 3 / 4, bottom: targetNode.y + targetNode.height * 3 / 4 };
+    const pointer = { pointerId: 87, pointerType: "mouse", button: 0, buttons: 1 };
+    await viewport.dispatchEvent("pointerdown", { ...pointer, clientX: region.right, clientY: region.bottom });
+    await viewport.locator(".canvas-marquee").waitFor({ state: "attached" });
+    await viewport.dispatchEvent("pointermove", { ...pointer, clientX: region.left, clientY: region.top });
+    await viewport.dispatchEvent("pointerup", { ...pointer, buttons: 0, clientX: region.left, clientY: region.top });
+    await viewport.locator(`.node-selected[data-node-id="${await articles.nth(1).getAttribute("data-node-id")}"]`).waitFor();
+    assert.equal(await viewport.locator(".canvas-world").getAttribute("style"), originalSelectionViewport);
+    assert.equal(await editButton(page, "Undo").isEnabled(), selectionUndo);
+    await viewport.press("Escape"); // leave marquee mode; selection remains until explicitly cleared
+    await viewport.press("Escape");
+    assert.equal(await viewport.locator(".node-selected").count(), 0);
+    // A real range drag commits multiple input events but exactly one undo step.
+    const range = amplitude.getByRole("slider");
+    const amplitudeInput = amplitude.getByRole("spinbutton");
+    const originalAmplitude = await amplitudeInput.inputValue();
+    await range.scrollIntoViewIfNeeded();
+    await range.evaluate(element => {
+        element.dataset.gestureInputs = "0";
+        element.addEventListener("input", () => element.dataset.gestureInputs = String(Number(element.dataset.gestureInputs) + 1));
+    });
+    const rangeBounds = await range.boundingBox();
+    const rangeY = rangeBounds.y + rangeBounds.height / 2;
+    await page.mouse.move(rangeBounds.x + rangeBounds.width * 0.35, rangeY);
+    await page.mouse.down();
+    await page.mouse.move(rangeBounds.x + rangeBounds.width * 0.8, rangeY, { steps: 12 });
+    await page.mouse.up();
+    assert.ok(Number(await range.getAttribute("data-gesture-inputs")) > 2, "Drag must produce multiple live values");
+    const changedAmplitude = await amplitudeInput.inputValue();
+    assert.notEqual(changedAmplitude, originalAmplitude);
+    const undoButton = editButton(page, "Undo");
+    const redoButton = editButton(page, "Redo");
+    await undoButton.click();
+    assert.equal(await amplitudeInput.inputValue(), originalAmplitude);
+    await redoButton.click();
+    assert.equal(await amplitudeInput.inputValue(), changedAmplitude);
+    await undoButton.click();
+    assert.equal(await amplitudeInput.inputValue(), originalAmplitude);
+    assert.equal(await undoButton.isEnabled(), false);
+    const periodInput = frequency.getByRole("spinbutton", { name: "Period (s)" });
+    await periodInput.fill("5");
+    await frequency.getByRole("button", { name: "Apply period" }).click();
+    await frequency.getByLabel("Cycle duration", { exact: true }).filter({ hasText: /^5 s$/ }).waitFor();
+    assert.equal(await frequencyInput.inputValue(), "0.2");
+    await undoButton.click();
+    assert.equal(await frequencyInput.inputValue(), "440");
+    // Inverse mapping commits physical values and preserves ordinary history.
+    await frequencyRange.fill("0.2");
+    assert.equal(await frequencyInput.inputValue(), "40");
+    assert.equal(await frequencyRange.getAttribute("aria-valuetext"), "40 Hz");
+    await undoButton.click();
+    assert.equal(await frequencyInput.inputValue(), "440");
+    await frequencyRange.fill("0.85");
+    assert.equal(await frequencyInput.inputValue(), "1000");
+    await undoButton.click();
+    assert.equal(await frequencyInput.inputValue(), "440");
+    assert.equal(await undoButton.isEnabled(), false);
+    // The shared catalog selector applies an entire configuration in one undo step.
+    const rootPreset = articles.nth(1).getByRole("combobox", { name: "Preset for Oscillator" });
+    const assertPresetControlsFit = async () => {
+        const rows = await page.locator(".node-preset-heading").evaluateAll(headings => headings.map(heading => {
+            const bounds = element => {
+                const { left, right, width } = element.getBoundingClientRect();
+                return { left, right, width };
+            };
+            return { node: bounds(heading.closest("article")), heading: bounds(heading),
+                label: bounds(heading.querySelector("label")), select: bounds(heading.querySelector("select")),
+                manage: bounds(heading.querySelector(".node-preset-manage")) };
+        }));
+        assert.ok(rows.length > 0, "Expected preset controls on this canvas");
+        for (const { node, heading, label, select, manage } of rows) {
+            assert.ok(heading.left >= node.left && heading.right <= node.right + 1, "Preset row must fit the node");
+            assert.ok(label.right <= select.left + 1 && select.width > 0 && select.right <= manage.left + 1,
+                "Preset selector must fit between the label and management button");
+            assert.ok(manage.width > 0 && manage.right <= heading.right + 1, "Preset management button must stay inside the node");
+        }
+    };
+    await assertPresetControlsFit();
+    assert.equal(await rootPreset.inputValue(), "");
+    assert.ok(await rootPreset.locator("optgroup[label='Drones'] option").count() >= 3);
+    assert.equal(await rootPreset.locator("optgroup[label='Bass'] option[value='oscillator-sub-bass']").count(), 1);
+    assert.equal(await rootPreset.locator("optgroup[label='Rhythmic modulation'] option[value='oscillator-bar-swell']").count(), 1);
+    assert.equal(await rootPreset.locator("optgroup[label='Custom']").evaluate(group => group.disabled), true);
+    assert.equal(await articles.last().locator(".node-preset-selector").count(), 0);
+    const rootPresetPosition = await articles.nth(1).getAttribute("style");
+    await rootPreset.selectOption("oscillator-deep-sine");
+    assert.equal(await rootPreset.inputValue(), "oscillator-deep-sine");
+    assert.equal(await frequencyInput.inputValue(), "110");
+    assert.ok(Math.abs(Number(await frequencyRange.inputValue()) - frequencyPosition(110)) < 0.0001);
+    assert.equal(await amplitudeInput.inputValue(), "0.2");
+    assert.notEqual(await articles.nth(1).locator(".node-preset-description").innerText(), "No matching preset. Choose one to load.");
+    assert.equal(await articles.nth(1).getAttribute("style"), rootPresetPosition);
+    await amplitudeInput.fill("0.3");
+    assert.equal(await rootPreset.inputValue(), "");
+    await undoButton.click();
+    assert.equal(await rootPreset.inputValue(), "oscillator-deep-sine");
+    await undoButton.click();
+    assert.equal(await rootPreset.inputValue(), "");
+    assert.equal(await frequencyInput.inputValue(), "440");
+    assert.equal(await amplitudeInput.inputValue(), originalAmplitude);
+    assert.equal(await undoButton.isEnabled(), false);
+    // Custom library edits are independent of the graph, with explicit management actions.
+    const presetManager = page.getByRole("region", { name: "Custom preset manager" });
+    const manageRootPresets = articles.nth(1).getByRole("button", { name: "Manage presets for Oscillator" });
+    await manageRootPresets.click();
+    const longPresetName = "My carrier with a very long descriptive name for layered atmospheric drones";
+    await presetManager.getByLabel("Preset name").fill(longPresetName);
+    await presetManager.getByLabel("Description (optional, for new presets)").fill("A reusable test configuration");
+    await presetManager.getByRole("button", { name: "Save as" }).click();
+    await presetManager.getByText(`Saved ${longPresetName}.`, { exact: true }).waitFor({ timeout: 10000 }).catch(async error => {
+        console.error("Custom preset save panel:", await presetManager.innerText());
+        console.error("Custom preset controls:", await presetManager.locator("input, select, button").evaluateAll(controls =>
+            controls.map(control => ({ tag: control.tagName, text: control.textContent, value: control.value, disabled: control.disabled }))));
+        throw error;
+    });
+    const customId = await presetManager.getByLabel("Saved custom preset").inputValue();
+    assert.ok(customId);
+    assert.equal(await rootPreset.inputValue(), customId);
+    assert.equal(await articles.nth(0).locator(`optgroup[label='Custom'] option[value='${customId}']`).count(), 1);
+    await assertPresetControlsFit();
+    assert.equal(await undoButton.isEnabled(), false);
+    await presetManager.getByLabel("Preset name").fill(longPresetName.toUpperCase());
+    await presetManager.getByRole("button", { name: "Save as" }).click();
+    await presetManager.getByRole("alert").waitFor();
+    await presetManager.getByLabel("Preset name").fill("My renamed carrier");
+    await presetManager.getByRole("button", { name: "Rename to preset name" }).click();
+    await presetManager.getByText("Renamed to My renamed carrier.", { exact: true }).waitFor();
+    assert.equal(await rootPreset.locator(`option[value='${customId}']`).innerText(), "My renamed carrier");
+    await presetManager.getByRole("button", { name: "Close" }).click();
+    await frequencyInput.fill("333");
+    await manageRootPresets.click();
+    await presetManager.getByLabel("Saved custom preset").selectOption(customId);
+    await presetManager.getByRole("button", { name: "Overwrite with current settings" }).click();
+    await presetManager.getByText("Updated My renamed carrier.", { exact: true }).waitFor();
+    // Portable JSON is an independent, single-preset file, not a patch or catalog array.
+    const presetDownloadPromise = page.waitForEvent("download");
+    await presetManager.getByRole("button", { name: "Export selected JSON" }).click();
+    const presetDownload = await presetDownloadPromise;
+    const presetFile = await readFile(await presetDownload.path());
+    const portablePreset = JSON.parse(presetFile.toString());
+    assert.equal(portablePreset.id, customId);
+    assert.equal(portablePreset.schemaVersion, 1);
+    assert.equal(portablePreset.nodeType, "generator.oscillator");
+    assert.equal(portablePreset.parameters.frequency, 333);
+    assert.equal(portablePreset.group, "Custom");
+    const importPresetFile = buffer => presetManager.getByLabel("Import preset JSON").setInputFiles({
+        name: "preset.json", mimeType: "application/json", buffer
+    });
+    await importPresetFile(Buffer.from("{}"));
+    await presetManager.getByRole("alert").waitFor();
+    assert.equal(await presetManager.getByRole("button", { name: "Import preset", exact: true }).count(), 0);
+    await importPresetFile(presetFile);
+    await presetManager.getByText("Ready to import: My renamed carrier", { exact: false }).waitFor();
+    await presetManager.getByRole("button", { name: "Import preset", exact: true }).click();
+    await presetManager.getByRole("alert").filter({ hasText: "already exists" }).waitFor();
+    await presetManager.getByLabel("Name for imported copy").fill("Portable copy");
+    await presetManager.getByRole("button", { name: "Import as copy" }).click();
+    await presetManager.getByText("Imported Portable copy.", { exact: true }).waitFor();
+    const copyId = await presetManager.getByLabel("Saved custom preset").inputValue();
+    assert.notEqual(copyId, customId);
+    assert.equal(await rootPreset.locator(`option[value='${copyId}']`).count(), 1);
+    await presetManager.getByRole("button", { name: "Delete selected preset" }).click();
+    await presetManager.getByText("Custom preset deleted; current node unchanged.", { exact: true }).waitFor();
+    assert.equal(await rootPreset.locator(`option[value='${copyId}']`).count(), 0);
+    await importPresetFile(Buffer.from(JSON.stringify({ ...portablePreset, parameters: { ...portablePreset.parameters, frequency: 334 } })));
+    await presetManager.getByRole("button", { name: "Replace My renamed carrier", exact: true }).click();
+    await presetManager.getByText("Imported My renamed carrier.", { exact: true }).waitFor();
+    assert.equal(await frequencyInput.inputValue(), "333");
+    // Removing the library entry and importing the original file restores the original ID.
+    await presetManager.getByRole("button", { name: "Delete selected preset" }).click();
+    await presetManager.getByText("Custom preset deleted; current node unchanged.", { exact: true }).waitFor();
+    await importPresetFile(presetFile);
+    await presetManager.getByRole("button", { name: "Import preset", exact: true }).click();
+    await presetManager.getByText("Imported My renamed carrier.", { exact: true }).waitFor();
+    assert.equal(await presetManager.getByLabel("Saved custom preset").inputValue(), customId);
+    assert.equal(await rootPreset.inputValue(), customId);
+    await presetManager.getByRole("button", { name: "Close" }).click();
+    await undoButton.click();
+    assert.equal(await frequencyInput.inputValue(), "440");
+    await rootPreset.selectOption(customId);
+    assert.equal(await frequencyInput.inputValue(), "333");
+    await undoButton.click();
+    assert.equal(await frequencyInput.inputValue(), "440");
+    assert.equal(await undoButton.isEnabled(), false);
+    const muteSource = articles.nth(0).getByRole("button", { name: /^Mute / });
+    const beforeMuteTransform = await articles.nth(0).getAttribute("style");
+    await muteSource.click();
+    assert.equal(await muteSource.getAttribute("aria-pressed"), "true");
+    assert.equal(await articles.nth(0).getAttribute("style"), beforeMuteTransform);
+    await predictedFrequency.filter({ hasText: "440–440 Hz" }).waitFor();
+    await undoButton.click();
+    assert.equal(await muteSource.getAttribute("aria-pressed"), "false");
+    await predictedFrequency.filter({ hasText: "340–540 Hz" }).waitFor();
+    assert.equal(await articles.last().getByRole("button", { name: /^Mute / }).count(), 0);
+    const bypassGain = articles.nth(2).getByRole("button", { name: "Bypass Gain" });
+    const muteGain = articles.nth(2).getByRole("button", { name: "Mute Gain" });
+    const gainPosition = await articles.nth(2).getAttribute("style");
+    await bypassGain.click();
+    assert.equal(await bypassGain.getAttribute("aria-pressed"), "true");
+    assert.equal(await articles.nth(2).getAttribute("style"), gainPosition);
+    await muteGain.click();
+    assert.equal(await muteGain.getAttribute("aria-pressed"), "true");
+    assert.equal(await bypassGain.getAttribute("aria-pressed"), "true");
+    await undoButton.click();
+    assert.equal(await muteGain.getAttribute("aria-pressed"), "false");
+    assert.equal(await bypassGain.getAttribute("aria-pressed"), "true");
+    await undoButton.click();
+    assert.equal(await bypassGain.getAttribute("aria-pressed"), "false");
+    assert.equal(await articles.nth(0).getByRole("button", { name: /^Bypass / }).count(), 0);
+    assert.equal(await articles.last().getByRole("button", { name: /^Bypass / }).count(), 0);
+    const transport = page.locator(".transport-controls");
+    const tempo = transport.getByLabel("Tempo (BPM)");
+    const beat = transport.getByTestId("transport-beat");
+    const transportState = transport.getByTestId("transport-state");
+    const applyTempo = transport.getByRole("button", { name: "Apply tempo" });
+    assert.equal(await tempo.inputValue(), "120");
+    await openWorkspacePanel(page, "transport");
+    await tempo.fill("0");
+    await applyTempo.click();
+    await transport.getByText("Enter a tempo from 20 to 300 BPM.").waitFor();
+    await openWorkspacePanel(page, "transport");
+    await tempo.fill("60");
+    await applyTempo.click();
+    await transport.getByText("Synchronized rates: 1/4 note = 1 Hz · 1 bar (4/4) = 0.25 Hz").waitFor();
+    assert.equal(await beat.innerText(), "0");
+    assert.equal(await transport.getByTestId("transport-sample-rate").count(), 0);
+    const performanceToggle = page.getByRole("button", { name: /^Performance ·/ });
+    await openWorkspacePanel(page, "more");
+    assert.equal(await performanceToggle.innerText(), "Performance · Off");
+    await performanceToggle.click();
+    const performancePanel = page.getByRole("region", { name: "Audio performance diagnostics" });
+    await performancePanel.locator("[data-performance-session]").filter({ hasText: "idle" }).waitFor({ timeout: 10000 });
+    assert.match(await performancePanel.innerText(), /not-created/);
+    await performancePanel.locator("[data-performance-editor-fps]").filter({ hasText: /[0-9]+(?:[.,][0-9]+)? FPS/ }).waitFor({ timeout: 15000 });
+    await performancePanel.locator("[data-performance-editor-history]").filter({ hasText: /[1-9][0-9]* \/ 120/ }).waitFor({ timeout: 10000 });
+    assert.match(await performanceToggle.innerText(), /UI [0-9]+ FPS/);
+    await performancePanel.getByRole("button", { name: "Close" }).click();
+    assert.equal(await performanceToggle.innerText(), "Performance · Off");
+    await closeWorkspacePanel(page, "more");
+    await play.click({ timeout: 30000 });
+    await status.filter({ hasText: /Playing revision/ }).waitFor({ timeout: 30000 });
+    let initialRevision = Number((await status.innerText()).match(/Playing revision (\d+)/)[1]);
+    await openWorkspacePanel(page, "more");
+    await performanceToggle.click();
+    await performancePanel.locator("[data-performance-session]").filter({ hasText: "active" }).waitFor({ timeout: 10000 });
+    assert.match(await performancePanel.innerText(), /\d+ Hz/);
+    await performancePanel.locator("[data-performance-worklets]").filter({ hasText: "1 / 0" }).waitFor({ timeout: 10000 });
+    await performancePanel.locator("[data-performance-source-builds]").filter({ hasText: /^0$/ }).waitFor({ timeout: 10000 });
+    assert.doesNotMatch(await performancePanel.innerText(), /Compiler worker round trip/);
+    await performancePanel.getByRole("button", { name: "Reset session counters" }).click();
+    await performancePanel.getByRole("button", { name: "Reset session counters" }).waitFor({ state: "visible" });
+    await page.waitForFunction(() => !document.querySelector("#audio-performance-details button:last-child")?.disabled);
+    assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
+    await performancePanel.getByRole("button", { name: "Close" }).click();
+    await closeWorkspacePanel(page, "more");
+    await exerciseNote(initialRevision, "Root harmony");
+    await exerciseAlias(articles.nth(1), initialRevision);
+    await exerciseGroup(articles.nth(1), initialRevision);
+    scenarioTimer.enter("live-metadata-transport-and-telemetry");
+    // Patch-wide metadata is a committed presentation edit, even during playback.
+    await clickWorkspaceTool(page, "more", "Patches", false);
+    const liveManager = page.getByRole("region", { name: "Patch manager" });
+    const undoBeforeOverview = await editButton(page, "Undo").isEnabled();
+    await liveManager.getByRole("button", { name: "Edit patch overview" }).click();
+    const overviewEditor = liveManager.getByRole("region", { name: "Edit patch overview" });
+    await overviewEditor.getByLabel("Title", { exact: true }).fill("Distant horizon");
+    await overviewEditor.getByLabel("Description", { exact: true }).fill("Dark evolving space");
+    await overviewEditor.getByLabel("Usage instructions").fill("Change the timbre slowly.");
+    await overviewEditor.getByLabel("Tags (comma-separated)").fill("Ambient, space, ambient");
+    await overviewEditor.getByRole("button", { name: "Apply", exact: true }).click();
+    await liveManager.getByRole("region", { name: "Current patch overview" }).getByText("Distant horizon", { exact: true }).waitFor();
+    await liveManager.getByRole("button", { name: "Edit patch overview" }).click();
+    await overviewEditor.getByLabel("Title", { exact: true }).fill("Discard this draft");
+    await overviewEditor.getByLabel("Title", { exact: true }).press("Escape");
+    await liveManager.getByRole("region", { name: "Current patch overview" }).getByText("Distant horizon", { exact: true }).waitFor();
+    await liveManager.getByRole("button", { name: "Close", exact: true }).click();
+    await closeWorkspacePanel(page, "more");
+    assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
+    assert.equal(await editButton(page, "Undo").isEnabled(), undoBeforeOverview);
+    await transportState.filter({ hasText: "Running" }).waitFor({ state: "attached" });
+    await transport.getByTestId("transport-sample-rate").waitFor({ state: "attached" });
+    const firstBeat = Number(await beat.innerText());
+    await page.waitForFunction(previous => Number(document.querySelector('[data-testid="transport-beat"]').textContent) > previous, firstBeat);
+    await openWorkspacePanel(page, "transport");
+    await tempo.fill("90");
+    await applyTempo.click();
+    await transport.getByText("Synchronized rates: 1/4 note = 1.5 Hz · 1 bar (4/4) = 0.375 Hz").waitFor();
+    await closeWorkspacePanel(page, "transport");
+    assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
+    assert.ok(Number(await beat.innerText()) >= firstBeat);
+    await marker.waitFor({ timeout: 10000 });
+    const liveReading = await frequency.evaluate(element => ({
+        live: parseFloat(element.querySelector('[aria-label="Live effective value"]').textContent),
+        left: parseFloat(element.querySelector(".parameter-effective-marker").style.left)
+    }));
+    assert.ok(Number.isFinite(liveReading.live));
+    assert.ok(Math.abs(liveReading.left - frequencyPosition(liveReading.live) * 100) < 0.03,
+        "Live marker must share the frequency display mapping");
+    const firstPosition = await marker.getAttribute("style");
+    const readoutHeight = await frequency.locator(".parameter-modulation").evaluate(element => element.offsetHeight);
+    const nodeHeight = await articles.nth(1).evaluate(element => element.offsetHeight);
+    let moved = false;
+    for (let i = 0; i < 10 || (i < 20 && !moved); i++) {
+        await page.waitForTimeout(100);
+        moved ||= (await marker.getAttribute("style")) !== firstPosition;
+        assert.equal(await frequency.locator(".parameter-modulation").evaluate(element => element.offsetHeight), readoutHeight);
+        assert.equal(await articles.nth(1).evaluate(element => element.offsetHeight), nodeHeight, "Live telemetry must not resize a node");
+    }
+    assert.ok(moved, "Live frequency marker did not move");
+    scenarioTimer.enter("live-scope-wiring-and-nested-graph");
+    // The shared scope renders actual browser capture without changing graph revision.
+    const assertCompactPlotFits = async panel => {
+        const result = await panel.evaluate(section => {
+            const node = section.closest("article").getBoundingClientRect();
+            const overflow = [section, ...section.querySelectorAll(".scope-header, button, .scope-source, select, .signal-scope, canvas, .scope-readouts, .scope-levels, meter, output")]
+                .filter(element => element.getClientRects().length > 0)
+                .map(element => ({ name: element.getAttribute("aria-label") || element.className || element.tagName, rect: element.getBoundingClientRect() }))
+                .filter(({ rect }) => rect.left < node.left - 1 || rect.right > node.right + 1)
+                .map(({ name, rect }) => ({ name, left: rect.left, right: rect.right }));
+            const canvas = section.querySelector("canvas");
+            return { overflow, cssWidth: canvas?.clientWidth, bitmapWidth: canvas?.width, pixelRatio: devicePixelRatio };
+        });
+        assert.deepEqual(result.overflow, [], "Compact scope controls and plot must fit inside the node");
+        if (result.cssWidth > 0) {
+            assert.ok(result.bitmapWidth <= result.cssWidth * Math.min(2, result.pixelRatio) + 1,
+                "Canvas bitmap cannot cause CSS layout to grow");
+        }
+    };
+    await articles.nth(1).locator(".node-header > span").click();
+    const compact = articles.nth(1).locator(".node-visualization-panel");
+    await compact.getByRole("button", { name: "Show plot" }).click();
+    await fitCanvas(page);
+    await compact.locator("[data-scope-status]").filter({ hasText: /Live/ }).waitFor({ timeout: 15000 });
+    await assertCompactPlotFits(compact);
+    await panCanvas(4000);
+    await compact.locator("[data-scope-status]").filter({ hasText: "Paused" }).waitFor();
+    await panCanvas(-4000);
+    await compact.locator("[data-scope-status]").filter({ hasText: /Live/ }).waitFor({ timeout: 15000 });
+    await compact.getByRole("combobox", { name: "Analysis view" }).selectOption("spectrum");
+    await compact.locator('.signal-scope[data-configured-mode="spectrum"]').waitFor();
+    await compact.locator("[data-scope-status]").filter({ hasText: /Spectrum · peak bin/ }).waitFor();
+    await assertCompactPlotFits(compact);
+    await compact.getByRole("button", { name: "Expand plot" }).click();
+    const scope = page.getByRole("region", { name: "Signal scope", exact: true });
+    await scope.waitFor();
+    await scope.locator('.signal-scope[data-configured-mode="spectrum"]').waitFor();
+    await scope.locator('[data-view-mode="spectrum"]').waitFor();
+    assert.equal(await compact.locator("canvas").count(), 0, "Expanded plot must replace its compact renderer");
+    assert.equal(await scope.getByRole("combobox", { name: "Analysis view" }).inputValue(), "spectrum");
+    await scope.getByRole("combobox", { name: "Analysis view" }).selectOption("waveform");
+    await scope.locator("[data-scope-status]").filter({ hasText: /Live/ }).waitFor({ timeout: 15000 });
+    const peakText = await scope.locator("[data-peak]").innerText();
+    assert.match(peakText, /-?\d+\.\d dBFS/);
+    const rms = Number.parseFloat(await scope.locator("[data-rms]").innerText());
+    assert.ok(Number.isFinite(rms) && rms <= Number.parseFloat(peakText));
+    await scope.getByRole("combobox", { name: "Scope timebase" }).selectOption("cycle");
+    await scope.locator("[data-scale]").filter({ hasText: /cycle/ }).waitFor();
+    await scope.getByRole("combobox", { name: "Scope timebase" }).selectOption("5");
+    await scope.locator("[data-scope-status]").filter({ hasText: "History" }).waitFor();
+    assert.equal(await scope.getByRole("combobox", { name: "Scope trigger" }).isDisabled(), true);
+    await scope.getByRole("combobox", { name: "Scope timebase" }).selectOption("0.005");
+    await scope.locator("[data-scope-status]").filter({ hasText: /Live/ }).waitFor();
+    await scope.getByRole("combobox", { name: "Scope trigger" }).selectOption("falling");
+    await scope.getByRole("combobox", { name: "Analysis view" }).selectOption("spectrum");
+    await scope.locator("[data-scope-status]").filter({ hasText: /Spectrum · peak bin/ }).waitFor();
+    const spectrumText = await scope.locator("[data-scope-status]").innerText();
+    const peakFrequency = Number(spectrumText.match(/peak bin ([\d.]+) Hz/)[1]);
+    assert.ok(peakFrequency > 250 && peakFrequency < 700, "Spectrum must measure the modulated carrier");
+    // Ensure the actual spectrum renderer painted the themed trace, not just a text readout.
+    const tracePixels = await scope.locator("canvas").evaluate(canvas => {
+        const probe = document.createElement("canvas");
+        probe.width = probe.height = 1;
+        const context = probe.getContext("2d");
+        context.fillStyle = getComputedStyle(canvas).getPropertyValue("--semantic-color-modulation").trim();
+        context.fillRect(0, 0, 1, 1);
+        const target = context.getImageData(0, 0, 1, 1).data;
+        const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+        let count = 0;
+        for (let i = 0; i < pixels.length; i += 4)
+            if (Math.abs(pixels[i] - target[0]) + Math.abs(pixels[i+1] - target[1]) + Math.abs(pixels[i+2] - target[2]) < 90) count++;
+        return count;
+    });
+    assert.ok(tracePixels > 10, "Spectrum trace was not drawn");
+    assert.equal(await scope.getByRole("combobox", { name: "Scope timebase" }).isVisible(), false);
+    const originalResolution = await scope.locator("[data-scale]").innerText();
+    await scope.getByRole("combobox", { name: "FFT resolution" }).selectOption("1024");
+    await scope.getByRole("combobox", { name: "FFT window" }).selectOption("rectangular");
+    await scope.getByRole("combobox", { name: "Spectrum smoothing" }).selectOption("0");
+    await page.waitForFunction(previous => {
+        const value = document.querySelector("[data-scale]")?.textContent;
+        return value?.includes("Hz/bin") && value !== previous;
+    }, originalResolution);
+    await scope.getByRole("combobox", { name: "Analysis view" }).selectOption("waveform");
+    await scope.locator("[data-scope-status]").filter({ hasText: /Live/ }).waitFor();
+    assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
+    await scope.getByRole("button", { name: "Close scope" }).click();
+    await scope.waitFor({ state: "detached" });
+    await compact.locator("[data-scope-status]").filter({ hasText: /Live/ }).waitFor({ timeout: 15000 });
+    await compact.getByRole("combobox", { name: "Analysis view" }).selectOption("level");
+    await compact.locator("[data-scope-status]").filter({ hasText: "Live · level meter" }).waitFor();
+    await assertCompactPlotFits(compact);
+    assert.equal(await compact.locator("canvas").isVisible(), false);
+    const compactSource = compact.getByRole("combobox", { name: "Scope signal" });
+    await compactSource.selectOption({ label: "Input: Frequency" });
+    await assertCompactPlotFits(compact);
+    const savedScopeSource = await compactSource.inputValue();
+    assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
+    await compact.getByRole("button", { name: "Hide plot" }).click();
+    await compact.locator("canvas").waitFor({ state: "detached" });
+    await fitCanvas(page);
+    // Use the compact amount badge without selecting the cable or opening the inspector.
+    // The focusable wire remains the entry point for exact inspector edits.
+    const wire = page.locator(".connection-modulation .connection-hit");
+    const labelMode = page.locator("#connection-label-mode");
+    const badges = page.locator(".connection-amount-badge");
+    assert.equal(await labelMode.inputValue(), "All");
+    const amountLabel = value => badges.filter({ has: page.locator(`button[data-amount-text="${value}"]`) });
+) }).waitFor({ timeout: 15000 });
+    assert.equal(await badges.locator(".connection-amount-exact").count(), 0);
+    await editButton(page, "Undo").click();
+    initialRevision++;
+    await status.filter({ hasText: new RegExp(`^Playing revision ${initialRevision}// Exercise the published Blazor app, not just its JavaScript components.
+// Reject unversioned interop paths to model a browser holding stale assets.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { verifyTouchWire } from "./TouchWireSmoke.mjs";
+import { verifyWireEdgePan } from "./WireEdgePanSmoke.mjs";
+import { fitCanvas, resetCanvas, zoomStep, tripleTapFit, verifyCanvasNavigation } from "./CanvasNavigationSmoke.mjs";
+import { verifyCanvasContext } from "./CanvasContextSmoke.mjs";
+import { verifyConnectedMacro } from "./ConnectedMacroSmoke.mjs";
+import { createPublishedScenarioTimer } from "./PublishedScenarioTiming.mjs";
+
+import { chromium, server, version, requests } from "./PublishedSmokeHost.mjs";
+const libraryRow = (page, key) => page.locator(`.node-library-panel [data-node-key="${key}"]`);
+const activePanel = page => page.locator(".graph-workspace").getAttribute("data-mobile-active-panel");
+async function openWorkspacePanel(page, panel) {
+    const trigger = page.locator(`[data-mobile-trigger="${panel}"]`);
+    if (await activePanel(page) === panel) return;
+    if (panel === "edit" && await activePanel(page) === "selection") await closeWorkspacePanel(page, "selection");
+    await trigger.click();
+    await page.locator(`.graph-workspace[data-mobile-active-panel="${panel}"]`).waitFor();
+}
+async function closeWorkspacePanel(page, panel) {
+    if (await activePanel(page) !== panel) return;
+    await page.locator(`[data-mobile-trigger="${panel === "selection" ? "edit" : panel}"]`).click();
+    await page.locator(`.graph-workspace[data-mobile-active-panel="${panel}"]`).waitFor({ state: "detached" });
+}
+async function clickWorkspaceTool(page, panel, name, close = true) {
+    await openWorkspacePanel(page, panel);
+    await page.getByRole("button", { name, exact: true }).click();
+    if (close) await closeWorkspacePanel(page, panel);
+}
+const editButton = (page, name) => ({
+    click: () => clickWorkspaceTool(page, "edit", name),
+    isEnabled: () => page.locator(".workspace-edit-tools button").filter({ hasText: new RegExp(`^${name}$`) }).isEnabled()
+});
+async function selectView(page, control, value) {
+    await openWorkspacePanel(page, "view");
+    await control.selectOption(value);
+    await closeWorkspacePanel(page, "view");
+}
+async function openNodeLibrary(page) {
+    const library = page.getByRole("region", { name: "Node library", exact: true });
+    if (!await library.isVisible()) {
+        await openWorkspacePanel(page, "nodes");
+    }
+    await library.waitFor();
+    return library;
+}
+async function closeNodeLibrary(page) {
+    await page.getByRole("button", { name: "Close library", exact: true }).click();
+    await page.locator(".node-library-panel").waitFor({ state: "hidden" });
+}
+async function addNode(page, key) {
+    await openNodeLibrary(page);
+    await libraryRow(page, key).locator(".node-library-add").click();
+    await page.locator(".node-library-panel").waitFor({ state: "hidden" });
+}
+// Load an authored macro using the real schema-1 export/import path.
+async function verifyMacroSliders(browser, exported, mobile) {
+    const document = JSON.parse(exported.toString());
+    const wrapper = document.rootGraph.nodes.find(node => node.composite?.graph.nodes.some(
+        child => child.parameters.some(parameter => parameter.key === "frequency")));
+    assert.ok(wrapper, "Expected an exported composite with a frequency target");
+    const target = wrapper.composite.graph.nodes.find(node => node.parameters.some(parameter => parameter.key === "frequency"));
+    const frequency = target.parameters.find(parameter => parameter.key === "frequency");
+    wrapper.composite.macros = [{
+        id: "39a8a387-19d2-4420-adf6-4fcbebc7d2c1", name: "Size", defaultValue: 0.5, baseValue: 0.5,
+        bindings: [{ target: { nodeId: target.id, parameterId: frequency.id }, atZero: 220, atOne: 440, exponent: 1 }]
+    }];
+    document.activeGraphId = document.rootGraph.id;
+    // Keep the wrapper accessible independently of the source desktop viewport.
+    const layout = document.canvasLayouts.find(canvas => canvas.graphId === document.rootGraph.id);
+    assert.ok(layout, "Expected exported root layout");
+    Object.assign(layout, { panX: 0, panY: 0, zoom: 1 });
+    layout.positions = document.rootGraph.nodes.map((node, index) => ({
+        nodeId: node.id, x: node.id === wrapper.id ? 24 : 1000 + index * 350, y: 24
+    }));
+    const page = await browser.newPage(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {});
+    page.on("pageerror", error => console.error("Macro fixture page error:", error.stack ?? error.message));
+    page.on("console", message => { if (message.type() === "error") console.error("Macro fixture console:", message.text()); });
+    try {
+        await page.goto("http://127.0.0.1:" + server.address().port);
+        await page.locator(".playback-toolbar [role=status]").filter({ hasText: /Ready/ }).waitFor({ timeout: 30000 });
+        await clickWorkspaceTool(page, "more", "Patches", false);
+        const manager = page.locator(".patch-manager");
+        await manager.getByLabel("Import JSON").setInputFiles({
+            name: "macro-fixture.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(document))
+        });
+        await manager.getByText("Imported patch.", { exact: true }).waitFor();
+        await manager.getByRole("button", { name: "Close" }).click();
+        await closeWorkspacePanel(page, "more");
+        const node = page.locator(`article[data-node-id="${wrapper.id}"]`);
+        const group = node.getByRole("group", { name: "Composite macro controls" });
+        const base = group.getByRole("spinbutton");
+        const range = group.getByRole("slider", { name: "Size" });
+        await base.waitFor();
+        assert.equal(await base.inputValue(), "0.5");
+        assert.equal(await range.getAttribute("min"), "0");
+        assert.equal(await range.getAttribute("max"), "1");
+        assert.equal(await group.getByRole("slider").count(), 1);
+        assert.equal(await node.locator(".node-expand-toggle").count(), 0);
+        const waitBase = value => page.waitForFunction(({ id, value }) =>
+            Number(document.querySelector(`article[data-node-id="${id}"] [aria-label="Composite macro controls"] input[type=number]`)?.value) === value,
+            { id: wrapper.id, value });
+        // Native numeric editing and normal history work on both layouts.
+        await base.fill("0.75");
+        await page.waitForFunction(id => document.querySelector(`article[data-node-id="${id}"] [aria-label="Composite macro controls"] input[type=range]`)?.value === "0.75", wrapper.id);
+        await editButton(page, "Undo").click();
+        await waitBase(0.5);
+        await editButton(page, "Redo").click();
+        await waitBase(0.75);
+        if (!mobile) {
+            // One held keyboard gesture commits multiple values but one undo entry.
+            await range.focus();
+            await page.keyboard.down("ArrowRight");
+            await waitBase(0.76);
+            await page.keyboard.down("ArrowRight");
+            await page.keyboard.up("ArrowRight");
+            await waitBase(0.77);
+            await editButton(page, "Undo").click();
+            await waitBase(0.75);
+        } else {
+            await range.tap({ position: { x: 12, y: 10 } });
+            await page.waitForFunction(id => Number(document.querySelector(`article[data-node-id="${id}"] [aria-label="Composite macro controls"] input[type=number]`)?.value) < 0.5, wrapper.id);
+            await editButton(page, "Undo").click();
+            await waitBase(0.75);
+        }
+        await node.getByRole("button", { name: `Open ${wrapper.composite.name}`, exact: true }).click();
+        await page.waitForFunction(id => document.querySelector(".graph-workspace")?.dataset.activeGraph === id, wrapper.composite.graph.id);
+        assert.equal(await page.getByRole("group", { name: "Composite macro controls" }).count(), 0);
+        const childNode = page.locator(`article[data-node-id="${target.id}"]`);
+        const ownership = childNode.locator(`[data-macro-parameter="${frequency.id}"]`);
+        await ownership.waitFor({ state: "attached" });
+        assert.match(await ownership.innerText(), /Size/);
+        assert.match(await ownership.innerText(), /Mapped: 385 Hz/);
+        assert.equal(await ownership.getAttribute("data-macro-active"), "true");
+        const manual = ownership.locator("..").getByRole("spinbutton", { name: "Frequency (Hz)", exact: true });
+        assert.equal(await manual.count(), 1, "Frequency editor must be distinct from the period editor");
+        assert.ok(await manual.isEnabled(), "Mapped parameter keeps its editable manual input");
+        assert.ok((await ownership.innerText()).includes(`Manual: ${Number(await manual.inputValue())} Hz`));
+        await page.getByRole("navigation", { name: "Canvas path" }).getByRole("button", { name: "Patch", exact: true }).click();
+        await waitBase(0.75);
+
+        // Author macros through the actual workspace panel, not just imported JSON.
+        const editMacros = node.getByRole("button", { name: "Edit macros", exact: true });
+        const editor = page.getByRole("region", { name: "Composite macro editor" });
+        await editMacros.click();
+        // Missing Razor event imports can emit literal @onclick/@oninput attributes
+        // while the editor still looks interactive and the application compiles.
+        const rawEvents = await editor.locator("button, input, select").evaluateAll(controls =>
+            controls.flatMap(control => control.getAttributeNames().filter(name => /^@on/i.test(name))));
+        assert.deepEqual(rawEvents, [], "Macro editor must compile DOM event directives");
+        await editor.getByLabel("Macro name").fill("Discarded");
+        // Confirm the draft event has reached Blazor before activating Cancel.
+        await editor.getByRole("combobox", { name: "Macro", exact: true })
+            .locator("option").filter({ hasText: /^Discarded$/ }).waitFor({ state: "attached" });
+        await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+        try { await editor.waitFor({ state: "detached" }); }
+        catch (error) {
+            console.error("Macro editor after Cancel:", await editor.innerText().catch(() => "(detached)"));
+            throw error;
+        }
+        await group.getByRole("slider", { name: "Size", exact: true }).waitFor();
+        await editMacros.click();
+        await editor.getByLabel("Macro name").fill("Body size");
+        await editor.getByLabel("Curve exponent").fill("9");
+        await editor.getByRole("alert").waitFor();
+        assert.equal(await editor.getByRole("button", { name: "Apply macros", exact: true }).isEnabled(), false);
+        await editor.getByLabel("Curve exponent").fill("2");
+        await editor.locator('output[aria-label="Mapped preview"]').filter({ hasText: /^343\.75 Hz$/ }).waitFor();
+        await editor.getByRole("button", { name: "Add macro", exact: true }).click();
+        await editor.getByLabel("Macro name").fill("Second control");
+        assert.equal(await editor.getByRole("group", { name: "Macro binding", exact: true }).count(), 1);
+        assert.notEqual(await editor.getByLabel("Target parameter").inputValue(),
+            target.id.replaceAll("-", "") + ":" + frequency.id.replaceAll("-", ""));
+        await editor.getByRole("button", { name: "Apply macros", exact: true }).click();
+        await editor.waitFor({ state: "detached" });
+        await group.getByRole("slider", { name: "Body size", exact: true }).waitFor();
+        await group.getByRole("slider", { name: "Second control", exact: true }).waitFor();
+        await editButton(page, "Undo").click();
+        await group.getByRole("slider", { name: "Size", exact: true }).waitFor();
+        assert.equal(await group.getByRole("slider").count(), 1);
+        await editButton(page, "Redo").click();
+        await group.getByRole("slider", { name: "Second control", exact: true }).waitFor();
+        await editMacros.click();
+        await editor.getByRole("combobox", { name: "Macro", exact: true }).selectOption({ label: "Second control" });
+        await editor.getByRole("button", { name: "Remove macro", exact: true }).click();
+        await editor.getByRole("button", { name: "Apply macros", exact: true }).click();
+        await editor.waitFor({ state: "detached" });
+        await group.getByRole("slider", { name: "Second control", exact: true }).waitFor({ state: "detached" });
+        assert.equal(await group.getByRole("slider").count(), 1);
+        await node.getByRole("button", { name: `Open ${wrapper.composite.name}`, exact: true }).click();
+        await ownership.waitFor({ state: "attached" });
+        assert.match(await ownership.innerText(), /Body size/);
+        assert.match(await ownership.innerText(), /Mapped: 343\.75 Hz/);
+        await page.getByRole("navigation", { name: "Canvas path" }).getByRole("button", { name: "Patch", exact: true }).click();
+        await editMacros.click();
+        await editor.getByRole("button", { name: "Remove macro", exact: true }).click();
+        await editor.getByRole("button", { name: "Apply macros", exact: true }).click();
+        await editor.waitFor({ state: "detached" });
+        await node.getByRole("button", { name: `Open ${wrapper.composite.name}`, exact: true }).click();
+        await childNode.waitFor({ state: "attached" });
+        assert.equal(await ownership.count(), 0);
+    } finally {
+        await page.close();
+    }
+}
+const scenarioTimer = createPublishedScenarioTimer();
+let browser;
+try {
+    scenarioTimer.enter("connected-macro");
+    browser = await chromium.launch({ executablePath: process.env.ORBIT_CHROME, headless: true,
+        args: ["--no-sandbox", "--mute-audio"] });
+    for (const sampleRate of [44100, 48000]) {
+        await verifyConnectedMacro(browser, "http://127.0.0.1:" + server.address().port, sampleRate, {
+            clickWorkspaceTool, openWorkspacePanel, closeWorkspacePanel
+        });
+    }
+    scenarioTimer.enter("startup-and-desktop-controls");
+    // Exercise device-pixel bitmap resizing independently of CSS plot width.
+    const page = await browser.newPage({ deviceScaleFactor: 2 });
+    page.on("pageerror", error => console.error(error.message));
+    page.on("console", message => { if (message.type() === "error") console.error(message.text()); });
+    await page.goto("http://127.0.0.1:" + server.address().port);
+    const status = page.locator(".playback-toolbar").getByRole("status");
+    const play = page.getByRole("button", { name: "Play patch" });
+    const articles = page.locator(".node-frame");
+    const frequency = articles.nth(1).locator(".parameter-slider").filter({ has: page.getByRole("spinbutton", { name: "Frequency (Hz)" }) });
+    const amplitude = articles.nth(1).locator(".parameter-slider").filter({ has: page.getByRole("spinbutton", { name: "Amplitude (normalized)" }) });
+    const marker = frequency.locator(".parameter-effective-marker");
+    const predictedFrequency = frequency.getByLabel("Predicted modulation range");
+    await predictedFrequency.filter({ hasText: "340–540 Hz" }).waitFor({ timeout: 30000 });
+    const build = page.locator(".workspace-build");
+    assert.equal(await build.getAttribute("data-build-commit"), version);
+    assert.equal(await build.getAttribute("data-build-number"), process.env.GITHUB_RUN_NUMBER);
+    assert.equal(await build.innerText(), "b" + process.env.GITHUB_RUN_NUMBER);
+    assert.equal(await page.locator('meta[name="orbit-build-number"]').getAttribute("content"), process.env.GITHUB_RUN_NUMBER);
+    for (const file of ["tokens.css", "base.css", "components.css", "components/graph-workspace.css", "components/mobile-workspace.css", "components/canvas-context.css"])
+        assert.ok(requests.has(`/css-${version}/${file}`), "Missing versioned stylesheet: " + file);
+    assert.ok(requests.has("/build-manifest.json"), "Boot must check the deployed build");
+    // Probe the real readout CSS with deliberately wide values without altering
+    // the live Blazor DOM or graph. The clone shares the node's fixed width.
+    const readoutSizes = await frequency.evaluate(slider => {
+        const copy = slider.closest("article").cloneNode(true);
+        copy.style.visibility = "hidden";
+        slider.closest("article").parentElement.append(copy);
+        try {
+            const readings = copy.querySelector(".parameter-slider:has([aria-label='Frequency']) .parameter-modulation");
+            const range = readings.querySelector("[aria-label='Predicted modulation range']");
+            const live = readings.querySelector("[aria-label='Live effective value']");
+            return [["340–540 Hz", "—"], ["0.01–20000 Hz", "999.99 Hz"], ["19999.99–20000 Hz", "19999.99 Hz"],
+                ["unknown", "-123456789.99 normalized"]].map(([predicted, effective]) => {
+                range.textContent = predicted;
+                live.textContent = effective;
+                const row = readings.getBoundingClientRect();
+                const within = [range, live].every(output => {
+                    const rect = output.getBoundingClientRect();
+                    return rect.left >= row.left - 1 && rect.right <= row.right + 1 && output.scrollHeight <= output.clientHeight + 1;
+                });
+                return { height: readings.offsetHeight, nodeHeight: copy.offsetHeight, within };
+            });
+        } finally { copy.remove(); }
+    });
+    assert.ok(readoutSizes.every(size => size.within && size.height === readoutSizes[0].height && size.nodeHeight === readoutSizes[0].nodeHeight),
+        `Readout height must be independent of value length: ${JSON.stringify(readoutSizes)}`);
+    // Physical frequency and visual coordinates are deliberately different.
+    const frequencyRange = frequency.getByRole("slider", { name: "Frequency" });
+    const frequencyInput = frequency.getByRole("spinbutton", { name: "Frequency (Hz)" });
+    assert.equal(await frequency.getByLabel("Cycle duration", { exact: true }).innerText(), "2.273 ms");
+    assert.equal(await frequency.getByLabel("Positive duration").innerText(), "1.136 ms");
+    assert.equal(Number(await frequency.getByRole("spinbutton", { name: "Period (s)" }).inputValue()), 1 / 440);
+    const frequencyPosition = value => {
+        const anchors = [[0, 0.01], [0.2, 40], [0.85, 1000], [1, 20000]];
+        const index = value <= 40 ? 0 : value <= 1000 ? 1 : 2;
+        const [start, minimum] = anchors[index], [end, maximum] = anchors[index + 1];
+        return start + (end - start) * Math.log(value / minimum) / Math.log(maximum / minimum);
+    };
+    assert.equal(await frequencyRange.getAttribute("min"), "0");
+    assert.equal(await frequencyRange.getAttribute("max"), "1");
+    assert.ok(Math.abs(Number(await frequencyRange.inputValue()) - frequencyPosition(440)) < 0.0001);
+    const band = await frequency.locator(".parameter-band").evaluate(element => ({
+        left: parseFloat(element.style.left), width: parseFloat(element.style.width)
+    }));
+    assert.ok(Math.abs(band.left - frequencyPosition(340) * 100) < 0.02);
+    assert.ok(Math.abs(band.width - (frequencyPosition(540) - frequencyPosition(340)) * 100) < 0.02);
+    assert.equal(await frequency.locator(".parameter-scale-tick").allTextContents().then(text => text.join(",")), "40,1k");
+    // Primary controls share one compact toolbar; the canvas consumes the
+    // remaining screen height rather than using a fixed viewport fraction.
+    const toolbar = page.locator(".canvas-caption");
+    assert.equal(await toolbar.locator(".canvas-toolbar, .canvas-zoom").count(), 0);
+    await page.getByRole("button", { name: "Nodes", exact: true }).waitFor();
+    const closedCanvas = await page.locator(".canvas-viewport").boundingBox();
+    const navBounds = await page.locator(".mobile-workspace-bar").boundingBox();
+    const transportBounds = await page.locator(".playback-toolbar").boundingBox();
+    assert.ok(navBounds.y === transportBounds.y && navBounds.y + navBounds.height <= closedCanvas.y, "Desktop navigation and transport occupy the same top row");
+    for (const panel of ["nodes", "outline", "edit", "view", "more", "transport"]) {
+        await openWorkspacePanel(page, panel);
+        assert.deepEqual(await page.locator(".canvas-viewport").boundingBox(), closedCanvas, `${panel} must not resize the canvas`);
+        await closeWorkspacePanel(page, panel);
+    }
+    await openNodeLibrary(page);
+    await toolbar.getByRole("button", { name: "Play patch" }).waitFor();
+    assert.equal(await libraryRow(page, "processor.resonator").locator(".node-library-name").textContent(), "Resonator");
+    assert.equal(await libraryRow(page, "generator.note-source").locator(".node-library-name").textContent(), "Note Source");
+    for (const [key, name] of [["organ", "Organ"], ["flute", "Flute"], ["brass", "Brass"],
+        ["bowed-strings", "Bowed strings"], ["didgeridoo", "Didgeridoo"]]) {
+        assert.equal(await libraryRow(page, `preset.instrument.${key}`).locator(".node-library-name").textContent(), `Instrument — ${name}`);
+        assert.equal(await libraryRow(page, `preset.instrument.playable-${key}`).locator(".node-library-name").textContent(), `Playable — ${name}`);
+    }
+    // Search, category filters, colors and favorites share the same list.
+    const library = page.getByRole("region", { name: "Node library", exact: true });
+    await library.getByLabel("Search nodes").fill("echo");
+    await libraryRow(page, "processor.delay").waitFor();
+    await libraryRow(page, "generator.oscillator").waitFor({ state: "hidden" });
+    assert.equal(await library.locator("[data-node-key]").count(), 1);
+    await libraryRow(page, "processor.delay").locator(".node-library-favorite").click();
+    await libraryRow(page, "processor.delay").locator('.node-library-favorite[aria-pressed="true"]').filter({ hasText: "★" }).waitFor();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem("orbit2.node-library.v1") || "null")?.favorites?.includes("processor.delay"));
+    await library.getByLabel("Search nodes").fill("");
+    await library.locator(".node-library-results h3").first().filter({ hasText: "Favorites" }).waitFor();
+    await library.getByLabel("Category", { exact: true }).selectOption("Audio");
+    await libraryRow(page, "processor.delay").waitFor({ state: "hidden" });
+    assert.equal(await libraryRow(page, "processor.delay").count(), 0);
+    assert.ok(await libraryRow(page, "generator.oscillator").locator("svg.node-category-audio").count());
+    await library.getByLabel("Search nodes").fill("no-such-node");
+    await library.getByText("No matching nodes.").waitFor();
+    await closeNodeLibrary(page);
+    const viewport = page.locator(".canvas-viewport");
+    const panCanvas = async delta => {
+        const world = page.locator(".canvas-world");
+        const previous = await world.getAttribute("style");
+        const view = await viewport.boundingBox();
+        const pointer = { pointerId: 77, pointerType: "mouse", button: 1, buttons: 4,
+            clientX: view.x + 30, clientY: view.y + 30 };
+        await viewport.dispatchEvent("pointerdown", pointer);
+        await viewport.dispatchEvent("pointermove", { ...pointer, clientX: pointer.clientX + delta, clientY: pointer.clientY + delta });
+        await viewport.dispatchEvent("pointerup", { ...pointer, buttons: 0 });
+        await page.waitForFunction(old => document.querySelector(".canvas-world").getAttribute("style") !== old, previous);
+    };
+    const exerciseNote = async (revision, title) => {
+        const nodeCount = await articles.count();
+        const undoEnabled = await editButton(page, "Undo").isEnabled();
+        await addNode(page, "canvas.note");
+        const note = page.locator(".note-card");
+        await note.waitFor();
+        assert.equal(await articles.count(), nodeCount);
+        const dragNote = async (target, dx, dy) => {
+            const pointer = { pointerId: 78, pointerType: "mouse", button: 0, buttons: 1, clientX: 100, clientY: 100 };
+            await target.dispatchEvent("pointerdown", pointer);
+            await viewport.dispatchEvent("pointermove", { ...pointer, clientX: 100 + dx, clientY: 100 + dy });
+            await viewport.dispatchEvent("pointerup", { ...pointer, buttons: 0, clientX: 100 + dx, clientY: 100 + dy });
+        };
+        const originalBounds = await note.getAttribute("style");
+        await dragNote(note.locator(".note-header"), 5, 5);
+        const movedBounds = await note.getAttribute("style");
+        assert.notEqual(movedBounds, originalBounds);
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        assert.equal(await note.getAttribute("style"), originalBounds);
+        await dragNote(note.getByRole("button", { name: "Resize note" }), 5, 5);
+        assert.notEqual(await note.getAttribute("style"), originalBounds);
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        assert.equal(await note.getAttribute("style"), originalBounds);
+        await note.getByRole("button", { name: "Edit", exact: true }).click();
+        const editor = page.getByRole("region", { name: "Edit canvas note" });
+        const visibility = page.getByLabel("Annotations", { exact: true });
+        await editor.waitFor();
+        assert.equal(await visibility.isEnabled(), false, "Protect an open annotation draft");
+        await editor.getByLabel("Title").fill(title);
+        await editor.getByLabel("Body").fill("A minor\nOpen fifth");
+        await editor.getByLabel("Accent").selectOption("Idea");
+        await editor.getByRole("button", { name: "Apply", exact: true }).click();
+        assert.equal(await note.locator(".note-title").innerText(), title);
+        assert.equal(await note.locator(".note-body").textContent(), "A minor\nOpen fifth");
+        await note.getByRole("button", { name: "Edit", exact: true }).click();
+        await editor.getByLabel("Title").fill("Uncommitted");
+        await editor.getByLabel("Title").press("Escape");
+        assert.equal(await note.locator(".note-title").innerText(), title);
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        assert.equal(await note.locator(".note-title").innerText(), "Note");
+        await clickWorkspaceTool(page, "edit", "Redo annotation");
+        assert.equal(await note.locator(".note-title").innerText(), title);
+        const badgeCount = await viewport.locator(".connection-amount-badge").count();
+        await selectView(page, visibility, "TitlesOnly");
+        await note.getByRole("button", { name: `Reveal note: ${title}`, exact: true }).waitFor();
+        assert.equal(await note.locator(".note-body").count(), 0);
+        const compactNote = note.getByRole("button", { name: `Reveal note: ${title}`, exact: true });
+        await compactNote.focus();
+        assert.equal(await compactNote.evaluate(button => document.activeElement === button), true, "Compact note accepts keyboard focus");
+        await compactNote.press("Enter");
+        await note.and(page.locator(".note-selected")).waitFor();
+        await note.locator(".note-body").waitFor();
+        assert.equal(await note.locator(".note-body").textContent(), "A minor\nOpen fifth");
+        await selectView(page, visibility, "Hide");
+        await note.waitFor({ state: "detached" });
+        assert.equal(await viewport.locator(".connection-amount-badge").count(), badgeCount);
+        await clickWorkspaceTool(page, "view", "Find annotation", false);
+        await viewport.getByRole("region", { name: "Find annotation" }).getByRole("option", { name: `Note: ${title}`, exact: true }).waitFor({ state: "attached" });
+        await clickWorkspaceTool(page, "view", "Find annotation", false);
+        await selectView(page, visibility, "Show");
+        await note.waitFor();
+        if (await note.locator(".annotation-marker").count())
+            await note.locator(".annotation-marker").press("Enter");
+        assert.equal(await visibility.inputValue(), "Show");
+        await note.getByTitle("Collapse note").click();
+        assert.equal(await note.locator(".note-body").count(), 0);
+        await note.getByTitle("Expand note").click();
+        await note.getByRole("button", { name: "Duplicate", exact: true }).click();
+        assert.equal(await note.count(), 2);
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        assert.equal(await note.count(), 1);
+        if (await note.locator(".annotation-marker").count())
+            await note.locator(".annotation-marker").press("Enter");
+        await note.getByRole("button", { name: "Delete", exact: true }).click();
+        assert.equal(await note.count(), 0);
+        assert.equal(await editButton(page, "Undo").isEnabled(), undoEnabled);
+        assert.equal(await status.innerText(), `Playing revision ${revision}`);
+    };
+    const exerciseAlias = async (node, revision) => {
+        const canonical = await node.locator(".node-alias").innerText();
+        await node.locator(".node-display-name").click();
+        await clickWorkspaceTool(page, "edit", "Describe selected");
+        const editor = page.getByRole("region", { name: "Edit canvas description" });
+        await editor.getByLabel("Alias").fill("Harmonic layer");
+        await editor.getByLabel("Description").fill("A minor\nOpen fifth");
+        await editor.getByRole("button", { name: "Apply", exact: true }).click();
+        assert.equal(await node.locator(".node-alias").innerText(), "Harmonic layer");
+        assert.equal(await node.locator(".node-canonical-name").innerText(), canonical);
+        await node.getByRole("button", { name: "Read node description" }).click();
+        assert.equal(await editor.getByLabel("Description").inputValue(), "A minor\nOpen fifth");
+        await editor.getByLabel("Alias").fill("Discard me");
+        await editor.getByLabel("Alias").press("Escape");
+        assert.equal(await node.locator(".node-alias").innerText(), "Harmonic layer");
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        assert.equal(await node.locator(".node-alias").innerText(), canonical);
+        await clickWorkspaceTool(page, "edit", "Redo annotation");
+        assert.equal(await node.locator(".node-alias").innerText(), "Harmonic layer");
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        assert.equal(await status.innerText(), `Playing revision ${revision}`);
+    };
+    const exerciseGroup = async (node, revision) => {
+        const nodeCount = await articles.count();
+        const undoEnabled = await editButton(page, "Undo").isEnabled();
+        await node.locator(".node-display-name").click();
+        await clickWorkspaceTool(page, "edit", "Create visual group");
+        const group = page.locator(".visual-group");
+        await group.waitFor();
+        assert.equal(await group.locator(".visual-group-count").innerText(), "1 member");
+        const frame = await group.getAttribute("style");
+        const position = await node.getAttribute("style");
+        const drag = async (target) => {
+            const pointer = { pointerId: 79, pointerType: "mouse", button: 0, buttons: 1, clientX: 100, clientY: 100 };
+            await target.dispatchEvent("pointerdown", pointer);
+            await viewport.dispatchEvent("pointermove", { ...pointer, clientX: 108, clientY: 105 });
+            await viewport.dispatchEvent("pointerup", { ...pointer, buttons: 0, clientX: 108, clientY: 105 });
+        };
+        await drag(group.locator(".visual-group-header"));
+        assert.notEqual(await group.getAttribute("style"), frame);
+        assert.notEqual(await node.getAttribute("style"), position);
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        assert.equal(await group.getAttribute("style"), frame);
+        assert.equal(await node.getAttribute("style"), position);
+        await drag(group.getByRole("button", { name: "Resize visual group" }));
+        assert.notEqual(await group.getAttribute("style"), frame);
+        assert.equal(await node.getAttribute("style"), position);
+        await clickWorkspaceTool(page, "edit", "Undo annotation");
+        await group.getByRole("button", { name: "Edit visual group" }).press("Enter");
+        const editor = page.getByRole("region", { name: "Edit visual group" });
+        await editor.getByLabel("Title").fill("Harmonic voices");
+        await editor.getByLabel("Description").fill("Arrangement layer");
+        await editor.getByLabel("Accent").selectOption("Idea");
+        await editor.getByRole("button", { name: "Apply", exact: true }).click();
+        assert.equal(await group.locator(".visual-group-title").innerText(), "Harmonic voices");
+        await group.getByRole("button", { name: "Delete visual group" }).press("Enter");
+        assert.equal(await group.count(), 0);
+        assert.equal(await articles.count(), nodeCount);
+        assert.equal(await editButton(page, "Undo").isEnabled(), undoEnabled);
+        assert.equal(await status.innerText(), `Playing revision ${revision}`);
+    };
+    await viewport.locator(".canvas-count").filter({ hasText: /^4 nodes · 3 connections$/ }).waitFor();
+    await viewport.locator(".canvas-patch-value").filter({ hasText: /^4 nodes · 3 connections$/ }).waitFor();
+    const canvasBounds = await viewport.boundingBox();
+    assert.ok(canvasBounds.height >= page.viewportSize().height * 0.75, "Canvas must fill most of the viewport");
+    const countBounds = await viewport.locator(".canvas-count").boundingBox();
+    assert.ok(countBounds.x > canvasBounds.x + canvasBounds.width / 2 && countBounds.y < canvasBounds.y + 40,
+        "Node and connection count must remain in the upper right of the canvas");
+    assert.equal(await marker.count(), 0);
+    // Bulk selection does not move the canvas or enter graph history. Keyboard
+    // users can toggle a particular eligible node from the shared selection panel.
+    const selectionToggle = { click: () => clickWorkspaceTool(page, "edit", "Selection actions", false) };
+    const originalSelectionViewport = await viewport.locator(".canvas-world").getAttribute("style");
+    const selectionUndo = await editButton(page, "Undo").isEnabled();
+    await selectionToggle.click();
+    const selectionPanel = viewport.getByRole("region", { name: "Node selection" });
+    await selectionPanel.getByRole("button", { name: "Select all module nodes" }).press("Enter");
+    await selectionPanel.getByRole("status").filter({ hasText: "3 nodes selected · 3 eligible" }).waitFor();
+    assert.equal(await viewport.locator(".node-selected").count(), 3);
+    await selectionPanel.getByLabel("Individual module node").selectOption({ index: 1 });
+    await selectionPanel.getByRole("button", { name: "Toggle node selection" }).press("Enter");
+    await selectionPanel.getByRole("status").filter({ hasText: "2 nodes selected · 2 eligible" }).waitFor();
+    await selectionPanel.getByRole("button", { name: "Clear selection" }).click();
+    await selectionPanel.getByRole("button", { name: "Marquee mode" }).click();
+    await selectionPanel.waitFor({ state: "detached" });
+    const targetNode = await articles.nth(1).boundingBox();
+    const region = { left: targetNode.x + targetNode.width / 4, top: targetNode.y + targetNode.height / 4,
+        right: targetNode.x + targetNode.width * 3 / 4, bottom: targetNode.y + targetNode.height * 3 / 4 };
+    const pointer = { pointerId: 87, pointerType: "mouse", button: 0, buttons: 1 };
+    await viewport.dispatchEvent("pointerdown", { ...pointer, clientX: region.right, clientY: region.bottom });
+    await viewport.locator(".canvas-marquee").waitFor({ state: "attached" });
+    await viewport.dispatchEvent("pointermove", { ...pointer, clientX: region.left, clientY: region.top });
+    await viewport.dispatchEvent("pointerup", { ...pointer, buttons: 0, clientX: region.left, clientY: region.top });
+    await viewport.locator(`.node-selected[data-node-id="${await articles.nth(1).getAttribute("data-node-id")}"]`).waitFor();
+    assert.equal(await viewport.locator(".canvas-world").getAttribute("style"), originalSelectionViewport);
+    assert.equal(await editButton(page, "Undo").isEnabled(), selectionUndo);
+    await viewport.press("Escape"); // leave marquee mode; selection remains until explicitly cleared
+    await viewport.press("Escape");
+    assert.equal(await viewport.locator(".node-selected").count(), 0);
+    // A real range drag commits multiple input events but exactly one undo step.
+    const range = amplitude.getByRole("slider");
+    const amplitudeInput = amplitude.getByRole("spinbutton");
+    const originalAmplitude = await amplitudeInput.inputValue();
+    await range.scrollIntoViewIfNeeded();
+    await range.evaluate(element => {
+        element.dataset.gestureInputs = "0";
+        element.addEventListener("input", () => element.dataset.gestureInputs = String(Number(element.dataset.gestureInputs) + 1));
+    });
+    const rangeBounds = await range.boundingBox();
+    const rangeY = rangeBounds.y + rangeBounds.height / 2;
+    await page.mouse.move(rangeBounds.x + rangeBounds.width * 0.35, rangeY);
+    await page.mouse.down();
+    await page.mouse.move(rangeBounds.x + rangeBounds.width * 0.8, rangeY, { steps: 12 });
+    await page.mouse.up();
+    assert.ok(Number(await range.getAttribute("data-gesture-inputs")) > 2, "Drag must produce multiple live values");
+    const changedAmplitude = await amplitudeInput.inputValue();
+    assert.notEqual(changedAmplitude, originalAmplitude);
+    const undoButton = editButton(page, "Undo");
+    const redoButton = editButton(page, "Redo");
+    await undoButton.click();
+    assert.equal(await amplitudeInput.inputValue(), originalAmplitude);
+    await redoButton.click();
+    assert.equal(await amplitudeInput.inputValue(), changedAmplitude);
+    await undoButton.click();
+    assert.equal(await amplitudeInput.inputValue(), originalAmplitude);
+    assert.equal(await undoButton.isEnabled(), false);
+    const periodInput = frequency.getByRole("spinbutton", { name: "Period (s)" });
+    await periodInput.fill("5");
+    await frequency.getByRole("button", { name: "Apply period" }).click();
+    await frequency.getByLabel("Cycle duration", { exact: true }).filter({ hasText: /^5 s$/ }).waitFor();
+    assert.equal(await frequencyInput.inputValue(), "0.2");
+    await undoButton.click();
+    assert.equal(await frequencyInput.inputValue(), "440");
+    // Inverse mapping commits physical values and preserves ordinary history.
+    await frequencyRange.fill("0.2");
+    assert.equal(await frequencyInput.inputValue(), "40");
+    assert.equal(await frequencyRange.getAttribute("aria-valuetext"), "40 Hz");
+    await undoButton.click();
+    assert.equal(await frequencyInput.inputValue(), "440");
+    await frequencyRange.fill("0.85");
+    assert.equal(await frequencyInput.inputValue(), "1000");
+    await undoButton.click();
+    assert.equal(await frequencyInput.inputValue(), "440");
+    assert.equal(await undoButton.isEnabled(), false);
+    // The shared catalog selector applies an entire configuration in one undo step.
+    const rootPreset = articles.nth(1).getByRole("combobox", { name: "Preset for Oscillator" });
+    const assertPresetControlsFit = async () => {
+        const rows = await page.locator(".node-preset-heading").evaluateAll(headings => headings.map(heading => {
+            const bounds = element => {
+                const { left, right, width } = element.getBoundingClientRect();
+                return { left, right, width };
+            };
+            return { node: bounds(heading.closest("article")), heading: bounds(heading),
+                label: bounds(heading.querySelector("label")), select: bounds(heading.querySelector("select")),
+                manage: bounds(heading.querySelector(".node-preset-manage")) };
+        }));
+        assert.ok(rows.length > 0, "Expected preset controls on this canvas");
+        for (const { node, heading, label, select, manage } of rows) {
+            assert.ok(heading.left >= node.left && heading.right <= node.right + 1, "Preset row must fit the node");
+            assert.ok(label.right <= select.left + 1 && select.width > 0 && select.right <= manage.left + 1,
+                "Preset selector must fit between the label and management button");
+            assert.ok(manage.width > 0 && manage.right <= heading.right + 1, "Preset management button must stay inside the node");
+        }
+    };
+    await assertPresetControlsFit();
+    assert.equal(await rootPreset.inputValue(), "");
+    assert.ok(await rootPreset.locator("optgroup[label='Drones'] option").count() >= 3);
+    assert.equal(await rootPreset.locator("optgroup[label='Bass'] option[value='oscillator-sub-bass']").count(), 1);
+    assert.equal(await rootPreset.locator("optgroup[label='Rhythmic modulation'] option[value='oscillator-bar-swell']").count(), 1);
+    assert.equal(await rootPreset.locator("optgroup[label='Custom']").evaluate(group => group.disabled), true);
+    assert.equal(await articles.last().locator(".node-preset-selector").count(), 0);
+    const rootPresetPosition = await articles.nth(1).getAttribute("style");
+    await rootPreset.selectOption("oscillator-deep-sine");
+    assert.equal(await rootPreset.inputValue(), "oscillator-deep-sine");
+    assert.equal(await frequencyInput.inputValue(), "110");
+    assert.ok(Math.abs(Number(await frequencyRange.inputValue()) - frequencyPosition(110)) < 0.0001);
+    assert.equal(await amplitudeInput.inputValue(), "0.2");
+    assert.notEqual(await articles.nth(1).locator(".node-preset-description").innerText(), "No matching preset. Choose one to load.");
+    assert.equal(await articles.nth(1).getAttribute("style"), rootPresetPosition);
+    await amplitudeInput.fill("0.3");
+    assert.equal(await rootPreset.inputValue(), "");
+    await undoButton.click();
+    assert.equal(await rootPreset.inputValue(), "oscillator-deep-sine");
+    await undoButton.click();
+    assert.equal(await rootPreset.inputValue(), "");
+    assert.equal(await frequencyInput.inputValue(), "440");
+    assert.equal(await amplitudeInput.inputValue(), originalAmplitude);
+    assert.equal(await undoButton.isEnabled(), false);
+    // Custom library edits are independent of the graph, with explicit management actions.
+    const presetManager = page.getByRole("region", { name: "Custom preset manager" });
+    const manageRootPresets = articles.nth(1).getByRole("button", { name: "Manage presets for Oscillator" });
+    await manageRootPresets.click();
+    const longPresetName = "My carrier with a very long descriptive name for layered atmospheric drones";
+    await presetManager.getByLabel("Preset name").fill(longPresetName);
+    await presetManager.getByLabel("Description (optional, for new presets)").fill("A reusable test configuration");
+    await presetManager.getByRole("button", { name: "Save as" }).click();
+    await presetManager.getByText(`Saved ${longPresetName}.`, { exact: true }).waitFor({ timeout: 10000 }).catch(async error => {
+        console.error("Custom preset save panel:", await presetManager.innerText());
+        console.error("Custom preset controls:", await presetManager.locator("input, select, button").evaluateAll(controls =>
+            controls.map(control => ({ tag: control.tagName, text: control.textContent, value: control.value, disabled: control.disabled }))));
+        throw error;
+    });
+    const customId = await presetManager.getByLabel("Saved custom preset").inputValue();
+    assert.ok(customId);
+    assert.equal(await rootPreset.inputValue(), customId);
+    assert.equal(await articles.nth(0).locator(`optgroup[label='Custom'] option[value='${customId}']`).count(), 1);
+    await assertPresetControlsFit();
+    assert.equal(await undoButton.isEnabled(), false);
+    await presetManager.getByLabel("Preset name").fill(longPresetName.toUpperCase());
+    await presetManager.getByRole("button", { name: "Save as" }).click();
+    await presetManager.getByRole("alert").waitFor();
+    await presetManager.getByLabel("Preset name").fill("My renamed carrier");
+    await presetManager.getByRole("button", { name: "Rename to preset name" }).click();
+    await presetManager.getByText("Renamed to My renamed carrier.", { exact: true }).waitFor();
+    assert.equal(await rootPreset.locator(`option[value='${customId}']`).innerText(), "My renamed carrier");
+    await presetManager.getByRole("button", { name: "Close" }).click();
+    await frequencyInput.fill("333");
+    await manageRootPresets.click();
+    await presetManager.getByLabel("Saved custom preset").selectOption(customId);
+    await presetManager.getByRole("button", { name: "Overwrite with current settings" }).click();
+    await presetManager.getByText("Updated My renamed carrier.", { exact: true }).waitFor();
+    // Portable JSON is an independent, single-preset file, not a patch or catalog array.
+    const presetDownloadPromise = page.waitForEvent("download");
+    await presetManager.getByRole("button", { name: "Export selected JSON" }).click();
+    const presetDownload = await presetDownloadPromise;
+    const presetFile = await readFile(await presetDownload.path());
+    const portablePreset = JSON.parse(presetFile.toString());
+    assert.equal(portablePreset.id, customId);
+    assert.equal(portablePreset.schemaVersion, 1);
+    assert.equal(portablePreset.nodeType, "generator.oscillator");
+    assert.equal(portablePreset.parameters.frequency, 333);
+    assert.equal(portablePreset.group, "Custom");
+    const importPresetFile = buffer => presetManager.getByLabel("Import preset JSON").setInputFiles({
+        name: "preset.json", mimeType: "application/json", buffer
+    });
+    await importPresetFile(Buffer.from("{}"));
+    await presetManager.getByRole("alert").waitFor();
+    assert.equal(await presetManager.getByRole("button", { name: "Import preset", exact: true }).count(), 0);
+    await importPresetFile(presetFile);
+    await presetManager.getByText("Ready to import: My renamed carrier", { exact: false }).waitFor();
+    await presetManager.getByRole("button", { name: "Import preset", exact: true }).click();
+    await presetManager.getByRole("alert").filter({ hasText: "already exists" }).waitFor();
+    await presetManager.getByLabel("Name for imported copy").fill("Portable copy");
+    await presetManager.getByRole("button", { name: "Import as copy" }).click();
+    await presetManager.getByText("Imported Portable copy.", { exact: true }).waitFor();
+    const copyId = await presetManager.getByLabel("Saved custom preset").inputValue();
+    assert.notEqual(copyId, customId);
+    assert.equal(await rootPreset.locator(`option[value='${copyId}']`).count(), 1);
+    await presetManager.getByRole("button", { name: "Delete selected preset" }).click();
+    await presetManager.getByText("Custom preset deleted; current node unchanged.", { exact: true }).waitFor();
+    assert.equal(await rootPreset.locator(`option[value='${copyId}']`).count(), 0);
+    await importPresetFile(Buffer.from(JSON.stringify({ ...portablePreset, parameters: { ...portablePreset.parameters, frequency: 334 } })));
+    await presetManager.getByRole("button", { name: "Replace My renamed carrier", exact: true }).click();
+    await presetManager.getByText("Imported My renamed carrier.", { exact: true }).waitFor();
+    assert.equal(await frequencyInput.inputValue(), "333");
+    // Removing the library entry and importing the original file restores the original ID.
+    await presetManager.getByRole("button", { name: "Delete selected preset" }).click();
+    await presetManager.getByText("Custom preset deleted; current node unchanged.", { exact: true }).waitFor();
+    await importPresetFile(presetFile);
+    await presetManager.getByRole("button", { name: "Import preset", exact: true }).click();
+    await presetManager.getByText("Imported My renamed carrier.", { exact: true }).waitFor();
+    assert.equal(await presetManager.getByLabel("Saved custom preset").inputValue(), customId);
+    assert.equal(await rootPreset.inputValue(), customId);
+    await presetManager.getByRole("button", { name: "Close" }).click();
+    await undoButton.click();
+    assert.equal(await frequencyInput.inputValue(), "440");
+    await rootPreset.selectOption(customId);
+    assert.equal(await frequencyInput.inputValue(), "333");
+    await undoButton.click();
+    assert.equal(await frequencyInput.inputValue(), "440");
+    assert.equal(await undoButton.isEnabled(), false);
+    const muteSource = articles.nth(0).getByRole("button", { name: /^Mute / });
+    const beforeMuteTransform = await articles.nth(0).getAttribute("style");
+    await muteSource.click();
+    assert.equal(await muteSource.getAttribute("aria-pressed"), "true");
+    assert.equal(await articles.nth(0).getAttribute("style"), beforeMuteTransform);
+    await predictedFrequency.filter({ hasText: "440–440 Hz" }).waitFor();
+    await undoButton.click();
+    assert.equal(await muteSource.getAttribute("aria-pressed"), "false");
+    await predictedFrequency.filter({ hasText: "340–540 Hz" }).waitFor();
+    assert.equal(await articles.last().getByRole("button", { name: /^Mute / }).count(), 0);
+    const bypassGain = articles.nth(2).getByRole("button", { name: "Bypass Gain" });
+    const muteGain = articles.nth(2).getByRole("button", { name: "Mute Gain" });
+    const gainPosition = await articles.nth(2).getAttribute("style");
+    await bypassGain.click();
+    assert.equal(await bypassGain.getAttribute("aria-pressed"), "true");
+    assert.equal(await articles.nth(2).getAttribute("style"), gainPosition);
+    await muteGain.click();
+    assert.equal(await muteGain.getAttribute("aria-pressed"), "true");
+    assert.equal(await bypassGain.getAttribute("aria-pressed"), "true");
+    await undoButton.click();
+    assert.equal(await muteGain.getAttribute("aria-pressed"), "false");
+    assert.equal(await bypassGain.getAttribute("aria-pressed"), "true");
+    await undoButton.click();
+    assert.equal(await bypassGain.getAttribute("aria-pressed"), "false");
+    assert.equal(await articles.nth(0).getByRole("button", { name: /^Bypass / }).count(), 0);
+    assert.equal(await articles.last().getByRole("button", { name: /^Bypass / }).count(), 0);
+    const transport = page.locator(".transport-controls");
+    const tempo = transport.getByLabel("Tempo (BPM)");
+    const beat = transport.getByTestId("transport-beat");
+    const transportState = transport.getByTestId("transport-state");
+    const applyTempo = transport.getByRole("button", { name: "Apply tempo" });
+    assert.equal(await tempo.inputValue(), "120");
+    await openWorkspacePanel(page, "transport");
+    await tempo.fill("0");
+    await applyTempo.click();
+    await transport.getByText("Enter a tempo from 20 to 300 BPM.").waitFor();
+    await openWorkspacePanel(page, "transport");
+    await tempo.fill("60");
+    await applyTempo.click();
+    await transport.getByText("Synchronized rates: 1/4 note = 1 Hz · 1 bar (4/4) = 0.25 Hz").waitFor();
+    assert.equal(await beat.innerText(), "0");
+    assert.equal(await transport.getByTestId("transport-sample-rate").count(), 0);
+    const performanceToggle = page.getByRole("button", { name: /^Performance ·/ });
+    await openWorkspacePanel(page, "more");
+    assert.equal(await performanceToggle.innerText(), "Performance · Off");
+    await performanceToggle.click();
+    const performancePanel = page.getByRole("region", { name: "Audio performance diagnostics" });
+    await performancePanel.locator("[data-performance-session]").filter({ hasText: "idle" }).waitFor({ timeout: 10000 });
+    assert.match(await performancePanel.innerText(), /not-created/);
+    await performancePanel.locator("[data-performance-editor-fps]").filter({ hasText: /[0-9]+(?:[.,][0-9]+)? FPS/ }).waitFor({ timeout: 15000 });
+    await performancePanel.locator("[data-performance-editor-history]").filter({ hasText: /[1-9][0-9]* \/ 120/ }).waitFor({ timeout: 10000 });
+    assert.match(await performanceToggle.innerText(), /UI [0-9]+ FPS/);
+    await performancePanel.getByRole("button", { name: "Close" }).click();
+    assert.equal(await performanceToggle.innerText(), "Performance · Off");
+    await closeWorkspacePanel(page, "more");
+    await play.click({ timeout: 30000 });
+    await status.filter({ hasText: /Playing revision/ }).waitFor({ timeout: 30000 });
+    let initialRevision = Number((await status.innerText()).match(/Playing revision (\d+)/)[1]);
+    await openWorkspacePanel(page, "more");
+    await performanceToggle.click();
+    await performancePanel.locator("[data-performance-session]").filter({ hasText: "active" }).waitFor({ timeout: 10000 });
+    assert.match(await performancePanel.innerText(), /\d+ Hz/);
+    await performancePanel.locator("[data-performance-worklets]").filter({ hasText: "1 / 0" }).waitFor({ timeout: 10000 });
+    await performancePanel.locator("[data-performance-source-builds]").filter({ hasText: /^0$/ }).waitFor({ timeout: 10000 });
+    assert.doesNotMatch(await performancePanel.innerText(), /Compiler worker round trip/);
+    await performancePanel.getByRole("button", { name: "Reset session counters" }).click();
+    await performancePanel.getByRole("button", { name: "Reset session counters" }).waitFor({ state: "visible" });
+    await page.waitForFunction(() => !document.querySelector("#audio-performance-details button:last-child")?.disabled);
+    assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
+    await performancePanel.getByRole("button", { name: "Close" }).click();
+    await closeWorkspacePanel(page, "more");
+    await exerciseNote(initialRevision, "Root harmony");
+    await exerciseAlias(articles.nth(1), initialRevision);
+    await exerciseGroup(articles.nth(1), initialRevision);
+    scenarioTimer.enter("live-metadata-transport-and-telemetry");
+    // Patch-wide metadata is a committed presentation edit, even during playback.
+    await clickWorkspaceTool(page, "more", "Patches", false);
+    const liveManager = page.getByRole("region", { name: "Patch manager" });
+    const undoBeforeOverview = await editButton(page, "Undo").isEnabled();
+    await liveManager.getByRole("button", { name: "Edit patch overview" }).click();
+    const overviewEditor = liveManager.getByRole("region", { name: "Edit patch overview" });
+    await overviewEditor.getByLabel("Title", { exact: true }).fill("Distant horizon");
+    await overviewEditor.getByLabel("Description", { exact: true }).fill("Dark evolving space");
+    await overviewEditor.getByLabel("Usage instructions").fill("Change the timbre slowly.");
+    await overviewEditor.getByLabel("Tags (comma-separated)").fill("Ambient, space, ambient");
+    await overviewEditor.getByRole("button", { name: "Apply", exact: true }).click();
+    await liveManager.getByRole("region", { name: "Current patch overview" }).getByText("Distant horizon", { exact: true }).waitFor();
+    await liveManager.getByRole("button", { name: "Edit patch overview" }).click();
+    await overviewEditor.getByLabel("Title", { exact: true }).fill("Discard this draft");
+    await overviewEditor.getByLabel("Title", { exact: true }).press("Escape");
+    await liveManager.getByRole("region", { name: "Current patch overview" }).getByText("Distant horizon", { exact: true }).waitFor();
+    await liveManager.getByRole("button", { name: "Close", exact: true }).click();
+    await closeWorkspacePanel(page, "more");
+    assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
+    assert.equal(await editButton(page, "Undo").isEnabled(), undoBeforeOverview);
+    await transportState.filter({ hasText: "Running" }).waitFor({ state: "attached" });
+    await transport.getByTestId("transport-sample-rate").waitFor({ state: "attached" });
+    const firstBeat = Number(await beat.innerText());
+    await page.waitForFunction(previous => Number(document.querySelector('[data-testid="transport-beat"]').textContent) > previous, firstBeat);
+    await openWorkspacePanel(page, "transport");
+    await tempo.fill("90");
+    await applyTempo.click();
+    await transport.getByText("Synchronized rates: 1/4 note = 1.5 Hz · 1 bar (4/4) = 0.375 Hz").waitFor();
+    await closeWorkspacePanel(page, "transport");
+    assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
+    assert.ok(Number(await beat.innerText()) >= firstBeat);
+    await marker.waitFor({ timeout: 10000 });
+    const liveReading = await frequency.evaluate(element => ({
+        live: parseFloat(element.querySelector('[aria-label="Live effective value"]').textContent),
+        left: parseFloat(element.querySelector(".parameter-effective-marker").style.left)
+    }));
+    assert.ok(Number.isFinite(liveReading.live));
+    assert.ok(Math.abs(liveReading.left - frequencyPosition(liveReading.live) * 100) < 0.03,
+        "Live marker must share the frequency display mapping");
+    const firstPosition = await marker.getAttribute("style");
+    const readoutHeight = await frequency.locator(".parameter-modulation").evaluate(element => element.offsetHeight);
+    const nodeHeight = await articles.nth(1).evaluate(element => element.offsetHeight);
+    let moved = false;
+    for (let i = 0; i < 10 || (i < 20 && !moved); i++) {
+        await page.waitForTimeout(100);
+        moved ||= (await marker.getAttribute("style")) !== firstPosition;
+        assert.equal(await frequency.locator(".parameter-modulation").evaluate(element => element.offsetHeight), readoutHeight);
+        assert.equal(await articles.nth(1).evaluate(element => element.offsetHeight), nodeHeight, "Live telemetry must not resize a node");
+    }
+    assert.ok(moved, "Live frequency marker did not move");
+    scenarioTimer.enter("live-scope-wiring-and-nested-graph");
+    // The shared scope renders actual browser capture without changing graph revision.
+    const assertCompactPlotFits = async panel => {
+        const result = await panel.evaluate(section => {
+            const node = section.closest("article").getBoundingClientRect();
+            const overflow = [section, ...section.querySelectorAll(".scope-header, button, .scope-source, select, .signal-scope, canvas, .scope-readouts, .scope-levels, meter, output")]
+                .filter(element => element.getClientRects().length > 0)
+                .map(element => ({ name: element.getAttribute("aria-label") || element.className || element.tagName, rect: element.getBoundingClientRect() }))
+                .filter(({ rect }) => rect.left < node.left - 1 || rect.right > node.right + 1)
+                .map(({ name, rect }) => ({ name, left: rect.left, right: rect.right }));
+            const canvas = section.querySelector("canvas");
+            return { overflow, cssWidth: canvas?.clientWidth, bitmapWidth: canvas?.width, pixelRatio: devicePixelRatio };
+        });
+        assert.deepEqual(result.overflow, [], "Compact scope controls and plot must fit inside the node");
+        if (result.cssWidth > 0) {
+            assert.ok(result.bitmapWidth <= result.cssWidth * Math.min(2, result.pixelRatio) + 1,
+                "Canvas bitmap cannot cause CSS layout to grow");
+        }
+    };
+    await articles.nth(1).locator(".node-header > span").click();
+    const compact = articles.nth(1).locator(".node-visualization-panel");
+    await compact.getByRole("button", { name: "Show plot" }).click();
+    await fitCanvas(page);
+    await compact.locator("[data-scope-status]").filter({ hasText: /Live/ }).waitFor({ timeout: 15000 });
+    await assertCompactPlotFits(compact);
+    await panCanvas(4000);
+    await compact.locator("[data-scope-status]").filter({ hasText: "Paused" }).waitFor();
+    await panCanvas(-4000);
+    await compact.locator("[data-scope-status]").filter({ hasText: /Live/ }).waitFor({ timeout: 15000 });
+    await compact.getByRole("combobox", { name: "Analysis view" }).selectOption("spectrum");
+    await compact.locator('.signal-scope[data-configured-mode="spectrum"]').waitFor();
+    await compact.locator("[data-scope-status]").filter({ hasText: /Spectrum · peak bin/ }).waitFor();
+    await assertCompactPlotFits(compact);
+    await compact.getByRole("button", { name: "Expand plot" }).click();
+    const scope = page.getByRole("region", { name: "Signal scope", exact: true });
+    await scope.waitFor();
+    await scope.locator('.signal-scope[data-configured-mode="spectrum"]').waitFor();
+    await scope.locator('[data-view-mode="spectrum"]').waitFor();
+    assert.equal(await compact.locator("canvas").count(), 0, "Expanded plot must replace its compact renderer");
+    assert.equal(await scope.getByRole("combobox", { name: "Analysis view" }).inputValue(), "spectrum");
+    await scope.getByRole("combobox", { name: "Analysis view" }).selectOption("waveform");
+    await scope.locator("[data-scope-status]").filter({ hasText: /Live/ }).waitFor({ timeout: 15000 });
+    const peakText = await scope.locator("[data-peak]").innerText();
+    assert.match(peakText, /-?\d+\.\d dBFS/);
+    const rms = Number.parseFloat(await scope.locator("[data-rms]").innerText());
+    assert.ok(Number.isFinite(rms) && rms <= Number.parseFloat(peakText));
+    await scope.getByRole("combobox", { name: "Scope timebase" }).selectOption("cycle");
+    await scope.locator("[data-scale]").filter({ hasText: /cycle/ }).waitFor();
+    await scope.getByRole("combobox", { name: "Scope timebase" }).selectOption("5");
+    await scope.locator("[data-scope-status]").filter({ hasText: "History" }).waitFor();
+    assert.equal(await scope.getByRole("combobox", { name: "Scope trigger" }).isDisabled(), true);
+    await scope.getByRole("combobox", { name: "Scope timebase" }).selectOption("0.005");
+    await scope.locator("[data-scope-status]").filter({ hasText: /Live/ }).waitFor();
+    await scope.getByRole("combobox", { name: "Scope trigger" }).selectOption("falling");
+    await scope.getByRole("combobox", { name: "Analysis view" }).selectOption("spectrum");
+    await scope.locator("[data-scope-status]").filter({ hasText: /Spectrum · peak bin/ }).waitFor();
+    const spectrumText = await scope.locator("[data-scope-status]").innerText();
+    const peakFrequency = Number(spectrumText.match(/peak bin ([\d.]+) Hz/)[1]);
+    assert.ok(peakFrequency > 250 && peakFrequency < 700, "Spectrum must measure the modulated carrier");
+    // Ensure the actual spectrum renderer painted the themed trace, not just a text readout.
+    const tracePixels = await scope.locator("canvas").evaluate(canvas => {
+        const probe = document.createElement("canvas");
+        probe.width = probe.height = 1;
+        const context = probe.getContext("2d");
+        context.fillStyle = getComputedStyle(canvas).getPropertyValue("--semantic-color-modulation").trim();
+        context.fillRect(0, 0, 1, 1);
+        const target = context.getImageData(0, 0, 1, 1).data;
+        const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+        let count = 0;
+        for (let i = 0; i < pixels.length; i += 4)
+            if (Math.abs(pixels[i] - target[0]) + Math.abs(pixels[i+1] - target[1]) + Math.abs(pixels[i+2] - target[2]) < 90) count++;
+        return count;
+    });
+    assert.ok(tracePixels > 10, "Spectrum trace was not drawn");
+    assert.equal(await scope.getByRole("combobox", { name: "Scope timebase" }).isVisible(), false);
+    const originalResolution = await scope.locator("[data-scale]").innerText();
+    await scope.getByRole("combobox", { name: "FFT resolution" }).selectOption("1024");
+    await scope.getByRole("combobox", { name: "FFT window" }).selectOption("rectangular");
+    await scope.getByRole("combobox", { name: "Spectrum smoothing" }).selectOption("0");
+    await page.waitForFunction(previous => {
+        const value = document.querySelector("[data-scale]")?.textContent;
+        return value?.includes("Hz/bin") && value !== previous;
+    }, originalResolution);
+    await scope.getByRole("combobox", { name: "Analysis view" }).selectOption("waveform");
+    await scope.locator("[data-scope-status]").filter({ hasText: /Live/ }).waitFor();
+    assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
+    await scope.getByRole("button", { name: "Close scope" }).click();
+    await scope.waitFor({ state: "detached" });
+    await compact.locator("[data-scope-status]").filter({ hasText: /Live/ }).waitFor({ timeout: 15000 });
+    await compact.getByRole("combobox", { name: "Analysis view" }).selectOption("level");
+    await compact.locator("[data-scope-status]").filter({ hasText: "Live · level meter" }).waitFor();
+    await assertCompactPlotFits(compact);
+    assert.equal(await compact.locator("canvas").isVisible(), false);
+    const compactSource = compact.getByRole("combobox", { name: "Scope signal" });
+    await compactSource.selectOption({ label: "Input: Frequency" });
+    await assertCompactPlotFits(compact);
+    const savedScopeSource = await compactSource.inputValue();
+    assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
+    await compact.getByRole("button", { name: "Hide plot" }).click();
+    await compact.locator("canvas").waitFor({ state: "detached" });
+    await fitCanvas(page);
+    // Use the compact amount badge without selecting the cable or opening the inspector.
+    // The focusable wire remains the entry point for exact inspector edits.
+    const wire = page.locator(".connection-modulation .connection-hit");
+    const labelMode = page.locator("#connection-label-mode");
+    const badges = page.locator(".connection-amount-badge");
+    assert.equal(await labelMode.inputValue(), "All");
+    const amountLabel = value => badges.filter({ has: page.locator(`button[data-amount-text="${value}"]`) });
+) }).waitFor({ timeout: 15000 });
     await rail.focus();
     await page.keyboard.down("ArrowRight");
     await page.keyboard.down("ArrowRight");
-    await page.locator('.connection-amount-slider input[aria-valuetext="+104 Hz"]').waitFor();
+    await page.locator('.connection-amount-slider button[data-amount-text="+104 Hz"]').waitFor();
     assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
     assert.equal(await page.locator(".connection-amount-editor").count(), 0);
     await page.keyboard.press("Escape");
