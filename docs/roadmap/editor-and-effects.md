@@ -6,6 +6,8 @@ Related: [audition](../editor/audition.md) · [node presets](../editor/node-pres
 
 #### Cross-cutting follow-up items
 
+- Compact node controls (in review): independent reusable indexed-item toolbar, alternating bordered parameter group and opt-in horizontal slider layout. See [approved EQ redesign](../editor/design-system.md#compact-parameter-blocks-and-multiband-eq-redesign-approved-design-implementation-pending). Next: EQ integration after PR #233 is reconciled, shared popup and width fit verification, then audio-only port contract and final browser/DSP checks.
+
 - Deferred: deployment-version detection and safe workspace-save/reload prompt for long-lived tabs whose versioned lazy modules have been removed by a later Pages deployment.
 - Partial: independent composite and individual preset reuse implemented; general graph/subgraph copies and linked/versioned template reuse remain planned.
 - Implemented: [recursive canvas counts](../editor/canvas.md#the-canvases) preserve local counts while showing all root and nested nodes/connections across the entire patch, updated on committed graph changes and history. Implementation: [PR #36](https://github.com/wgabel/orbit2/pull/36).

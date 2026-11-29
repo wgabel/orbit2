@@ -1,0 +1,33 @@
+@namespace Orbit.UI.Components.Parameters
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+@using Orbit.Presentation.Controls
+
+<div class="indexed-item-toolbar" role="group" aria-label="@($"{ItemName} controls")"
+     @onpointerdown:stopPropagation="true" @onclick:stopPropagation="true" @onkeydown:stopPropagation="true">
+    <button type="button" class="secondary" aria-label="@($"Previous {ItemName}")" title="@($"Previous {ItemName}")"
+            disabled="@(!Selection.PreviousIndex.HasValue)" @onclick="PreviousAsync">‹</button>
+    <output class="indexed-item-number" aria-label="@($"Selected {ItemName} number")" aria-live="polite">@Number</output>
+    <button type="button" class="secondary" aria-label="@($"Next {ItemName}")" title="@($"Next {ItemName}")"
+            disabled="@(!Selection.NextIndex.HasValue)" @onclick="NextAsync">›</button>
+    <button type="button" class="secondary" aria-label="@($"Add {ItemName}")" title="@($"Add {ItemName}")"
+            disabled="@(!CanAdd)" @onclick="Add">+</button>
+    <button type="button" class="secondary indexed-item-remove" aria-label="@($"Remove {ItemName}")" title="@($"Remove {ItemName}")"
+            disabled="@(!CanRemove || !Selection.HasSelection)" @onclick="Remove">×</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string ItemName { get; set; } = "";
+    [Parameter] public IndexedItemSelection Selection { get; set; }
+    [Parameter] public bool CanAdd { get; set; }
+    [Parameter] public bool CanRemove { get; set; }
+    [Parameter] public EventCallback<int> SelectedIndexChanged { get; set; }
+    [Parameter] public EventCallback Add { get; set; }
+    [Parameter] public EventCallback Remove { get; set; }
+
+    private string Number => Selection.DisplayNumber?.ToString() ?? "—";
+    private Task PreviousAsync() => Selection.PreviousIndex is int index
+        ? SelectedIndexChanged.InvokeAsync(index) : Task.CompletedTask;
+    private Task NextAsync() => Selection.NextIndex is int index
+        ? SelectedIndexChanged.InvokeAsync(index) : Task.CompletedTask;
+}
