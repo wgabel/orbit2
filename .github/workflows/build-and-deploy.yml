@@ -463,7 +463,9 @@ jobs:
 
   # Deploy consumes the build artifact, not the C# source files.
   deploy:
-    if: needs.build.outputs.runtime == 'true' && needs.build.outputs.publication == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # An intentionally skipped editor job must not propagate an implicit success() check.
+    # The aggregate build explicitly validates every required result, including expected skips.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.runtime == 'true' && needs.build.outputs.publication == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     needs: build
     runs-on: ubuntu-latest
     permissions:

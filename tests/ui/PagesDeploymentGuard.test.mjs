@@ -15,7 +15,10 @@ const classifier = fileURLToPath(new URL("../../scripts/ci-change-scope.mjs", im
 
 test("Pages deploy and configuration are gated by the serialized current-main check", () => {
     assert.match(deployJob, /concurrency:\s+group: github-pages\s+cancel-in-progress: false/);
-    assert.match(deployJob, /if: needs\.build\.outputs\.runtime == 'true'/);
+    const condition = deployJob.match(/^    if: (.+)$/m)?.[1];
+    assert.ok(condition, "deployment condition is required");
+    for (const required of ["!cancelled()", "needs.build.result == 'success'", "needs.build.outputs.runtime == 'true'", "needs.build.outputs.publication == 'true'", "github.ref == 'refs/heads/main'", "github.event_name != 'pull_request'"])
+        assert.ok(condition.includes(required), "Missing deployment prerequisite: " + required);
     assert.match(deployJob, /- uses: actions\/configure-pages@v5\s+if: steps\.current-main\.outputs\.deploy == 'true'/);
     assert.match(deployJob, /- name: Deploy to GitHub Pages\s+if: steps\.current-main\.outputs\.deploy == 'true'/);
 });
