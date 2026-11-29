@@ -6,7 +6,7 @@
 
 Connect a sound source to the EQ's Audio input and its Audio output to the next processor or Master. Add a band with + or by tapping the response plot; use the previous/next buttons to select an enabled band, and × to remove it. Select Bell, Low shelf, High shelf, Low cut, High cut or Notch. Drag the plot point or edit F (frequency), G (gain) and Q (quality factor) using the sliders or numeric fields; tap the short labels for full names and descriptions. Gain is disabled for cut/notch modes. Use gentle cuts and leave headroom for boosts.
 
-The compact layout is merged ([PR #233](https://github.com/wgabel/orbit2/pull/233)). S3d (in review) removes all native modulation sockets from this node; the separate Parametric EQ retains modulation. See the [effects contract](../audio/effects.md#multiband-eq-phase-6121).
+The compact layout is merged ([PR #233](https://github.com/wgabel/orbit2/pull/233)). S3d (merged; CI verified, [PR #240](https://github.com/wgabel/orbit2/pull/240)) removes all native modulation sockets from this node; the separate Parametric EQ retains modulation. See the [effects contract](../audio/effects.md#multiband-eq-phase-6121).
 
 ## 1. Pitch versus articulation
 
