@@ -143,12 +143,12 @@
 /* Measured peak dBFS uses its own axis; the configured gain remains on the left. */
 .eq-spectrum-chart { grid-template-columns: var(--component-scope-response-axis-width) minmax(0, 1fr) max-content; }
 .eq-spectrum-side { min-width: 0; }
-.eq-spectrum-db-axis { min-width: 4.2em; }
+.eq-spectrum-db-axis { min-width: calc(var(--component-scope-response-axis-width) * 2); }
 .eq-spectrum-db-axis span { inset-inline-start: 0; inset-inline-end: auto; white-space: nowrap; }
 .eq-spectrum-area { position: relative; }
 .eq-spectrum-input, .eq-spectrum-output { pointer-events: none; vector-effect: non-scaling-stroke; }
-.eq-spectrum-input { fill: var(--semantic-color-muted); fill-opacity: .22; stroke: var(--semantic-color-muted); stroke-width: 1; }
-.eq-spectrum-output { fill: none; stroke: var(--semantic-color-modulation); stroke-width: 1; stroke-dasharray: 3 2; }
+.eq-spectrum-input { fill: var(--semantic-color-muted); fill-opacity: .22; stroke: var(--semantic-color-muted); stroke-width: var(--semantic-border-width); }
+.eq-spectrum-output { fill: none; stroke: var(--semantic-color-modulation); stroke-width: var(--semantic-border-width); stroke-dasharray: var(--component-scope-response-line-dash); }
 .eq-spectrum-status {
     position: absolute; inset-block-start: var(--semantic-space-tight); inset-inline-start: var(--semantic-space-tight);
     display: grid; pointer-events: none; color: var(--semantic-color-text);
