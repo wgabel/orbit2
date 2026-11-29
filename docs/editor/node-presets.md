@@ -144,3 +144,5 @@ flowchart TD
 - Implemented (6.17.4): expanded data-only catalog of 65 built-in configurations across all eight eligible node types.
 - Implemented (6.17.5): custom preset library with stable IDs, explicit management, independent IndexedDB persistence and stale-write protection.
 - Implemented (6.17.6): portable individual JSON presets with preview, compatibility validation and explicit conflict choices; signal observation next.
+
+Multiband EQ S3a (in review; [PR #232](https://github.com/wgabel/orbit2/pull/232)) migrates complete legacy bell-only node presets by adding eight default Bell filter choices. Partial new presets still fail exact-key validation. Existing values and preset identities remain unchanged.

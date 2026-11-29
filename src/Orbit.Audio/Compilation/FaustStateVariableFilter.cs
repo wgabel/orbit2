@@ -27,14 +27,47 @@ internal static class FaustStateVariableFilter
         EmitCore(input, frequency, $"1.0 / (({quality}) * peakGain)",
             "x + k * (peakGain * peakGain - 1.0) * band", $"peakGain = pow(10.0, ({gain}) / 40.0);");
 
-    private static string EmitCore(string input, string cutoff, string damping, string output, string additionalDefinitions)
+    // Shelves use the same two integrator states and a weighted sum of
+    // high, band and low responses. A is the midpoint amplitude gain.
+    // Cut/notch modes blend the complex wet response with dry when disabled.
+    public static string EmitEqBand(MultibandEqMode mode, string input, string frequency,
+        string gain, string quality, string enabled)
+    {
+        var effectiveGain = $"({gain}) * ({enabled})";
+        if (mode == MultibandEqMode.Bell)
+            return EmitPeak(input, frequency, effectiveGain, quality);
+        var damping = $"1.0 / ({quality})";
+        if (mode is MultibandEqMode.LowShelf or MultibandEqMode.HighShelf)
+        {
+            var output = mode == MultibandEqMode.LowShelf
+                ? "high + k * shelfGain * band + shelfGain * shelfGain * low"
+                : "shelfGain * shelfGain * high + k * shelfGain * band + low";
+            // Shift the prewarped integrator coefficient, not the Hz value.
+            // At the nominal center the numerator magnitude is A times the
+            // denominator magnitude, independently of Q.
+            var integratorScale = mode == MultibandEqMode.LowShelf
+                ? " / sqrt(shelfGain)" : " * sqrt(shelfGain)";
+            return EmitCore(input, frequency, damping, output,
+                $"shelfGain = pow(10.0, ({effectiveGain}) / 40.0);", integratorScale);
+        }
+        var wet = mode switch
+        {
+            MultibandEqMode.LowCut => "high",
+            MultibandEqMode.HighCut => "low",
+            MultibandEqMode.Notch => "high + low",
+            _ => throw new FaustCompilationException($"Unsupported EQ mode: {mode}.")
+        };
+        return EmitCore(input, frequency, damping, $"x + ({enabled}) * (({wet}) - x)", "");
+    }
+
+    private static string EmitCore(string input, string cutoff, string damping, string output, string additionalDefinitions, string integratorScale = "")
     {
         // Two delayed feedback signals hold the equivalent integrator states.
         // The third output is the selected response, not a feedback state.
         return $$"""
             ((step ~ (_, _)) : !, !, _) with {
                 x = {{input}};
-                g = tan(ma.PI * {{cutoff}} / ma.SR);
+                g = tan(ma.PI * {{cutoff}} / ma.SR){{integratorScale}};
                 {{additionalDefinitions}}
                 k = {{damping}};
                 a = 1.0 / (1.0 + g * (g + k));

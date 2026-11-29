@@ -19,7 +19,7 @@ public sealed class MultibandEqTests
         var registry = BuiltInNodes.CreateRegistry();
         var first = registry.Create(MultibandEqProcessor.NodeType);
         var second = registry.Create(MultibandEqProcessor.NodeType);
-        Assert.Equal(32, first.Parameters.Count);
+        Assert.Equal(40, first.Parameters.Count);
         Assert.Equal(25, first.Inputs.Count);
         Assert.Single(first.Outputs);
         Assert.Equal(first.Parameters.Select(p => p.Definition.Key), second.Parameters.Select(p => p.Definition.Key));
@@ -30,8 +30,39 @@ public sealed class MultibandEqTests
             Assert.Equal(0, enabled.BaseValue);
             Assert.False(enabled.Definition.CanModulate);
             Assert.False(enabled.Definition.RequiresRecompile);
+            var mode = first.Parameters.Single(p => p.Definition.Key == MultibandEqProcessor.BandKey(band, "mode"));
+            Assert.Equal(0, mode.BaseValue);
+            Assert.True(mode.Definition.RequiresRecompile);
+            Assert.False(mode.Definition.CanModulate);
+            Assert.Equal(6, mode.Definition.Choices!.Count);
         }
         Assert.Throws<ArgumentOutOfRangeException>(() => MultibandEqProcessor.BandKey(9, "gain"));
+    }
+
+    [Fact]
+    public void CutModesDeactivateGainWithoutReplacingPortsAndRecompileOnlyOnTypeChanges()
+    {
+        using var session = new PatchSession(BuiltInNodes.CreateRegistry());
+        var graphId = session.GraphId;
+        var source = session.Execute(new AddNodeCommand(graphId, OscillatorGenerator.NodeType)).ChangeSet!.Events.OfType<NodeAdded>().Single().Node;
+        var eq = session.Execute(new AddNodeCommand(graphId, MultibandEqProcessor.NodeType)).ChangeSet!.Events.OfType<NodeAdded>().Single().Node;
+        var master = session.Execute(new AddNodeCommand(graphId, MasterOutput.NodeType)).ChangeSet!.Events.OfType<NodeAdded>().Single().Node;
+        session.Execute(new ConnectNodesCommand(graphId, new(source.Id, source.Outputs[0].Id), new(eq.Id, eq.Inputs[0].Id)));
+        session.Execute(new ConnectNodesCommand(graphId, new(eq.Id, eq.Outputs[0].Id), new(master.Id, master.Inputs[0].Id)));
+        var gain = eq.Parameters.Single(p => p.Definition.Key == "band-1-gain");
+        var mode = eq.Parameters.Single(p => p.Definition.Key == "band-1-mode");
+        var compiler = FaustGraphCompiler.CreateBuiltIn();
+        var original = compiler.Compile(session.Snapshot);
+        session.Execute(new SetParameterValueCommand(graphId, new(eq.Id, mode.Id), (int)MultibandEqMode.LowCut));
+        var cut = session.Snapshot.GetNode(eq.Id);
+        Assert.False(cut.IsParameterActive(cut.Parameters.Single(p => p.Id == gain.Id)));
+        Assert.False(cut.IsInputActive(gain.ModulationPortId!.Value));
+        Assert.Equal(eq.Inputs.Select(p => p.Id), cut.Inputs.Select(p => p.Id));
+        var changed = compiler.Compile(session.Snapshot);
+        Assert.NotEqual(original.Source, changed.Source);
+        Assert.DoesNotContain(changed.Controls, c => c.Address.ParameterId == gain.Id);
+        session.Execute(new SetParameterValueCommand(graphId, new(eq.Id, mode.Id), (int)MultibandEqMode.Bell));
+        Assert.Equal(original.Source, compiler.Compile(session.Snapshot).Source);
     }
 
     [Fact]

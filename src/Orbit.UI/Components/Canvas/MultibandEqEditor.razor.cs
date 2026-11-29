@@ -29,7 +29,11 @@ public partial class MultibandEqEditor : IAsyncDisposable
     [Parameter] public IReadOnlyDictionary<ParameterAddress, double> EffectiveValues { get; set; } = new Dictionary<ParameterAddress, double>();
     [Parameter] public IReadOnlyList<MacroOwnership> MacroOwnerships { get; set; } = [];
 
-    private sealed record Band(int Number, double Enabled, double Frequency, double Gain, double Q);
+    private sealed record Band(int Number, double Enabled, double Frequency, double Gain, double Q, MultibandEqMode Mode)
+    {
+        public bool UsesGain => MultibandEqProcessor.UsesGain(Mode);
+        public double PlotGain => UsesGain ? Gain : 0;
+    }
     private static readonly int[] DbTicks = [18, 9, 0, -9, -18];
     private Band[] bands = [];
     private int selectedBand;
@@ -59,13 +63,14 @@ public partial class MultibandEqEditor : IAsyncDisposable
     {
         double Value(int number, string parameter) => Node.Parameters.Single(p => p.Definition.Key == Key(number, parameter)).BaseValue;
         var current = Enumerable.Range(1, MultibandEqProcessor.BandCount).Select(number => new Band(number,
-            Value(number, "enabled"), Value(number, "frequency"), Value(number, "gain"), Value(number, "q"))).ToArray();
+            Value(number, "enabled"), Value(number, "frequency"), Value(number, "gain"), Value(number, "q"),
+            (MultibandEqMode)Value(number, "mode"))).ToArray();
         if (previousRate != Rate || !bands.SequenceEqual(current))
         {
             bands = current;
             previousRate = Rate;
-            var settings = ActiveBands.Select(band => new ProcessorResponseParameters(ProcessorResponseKind.Peaking,
-                band.Frequency, band.Q, band.Gain * band.Enabled)).ToArray();
+            var settings = ActiveBands.Select(band => ProcessorResponseParameters.EqBand(band.Mode,
+                band.Frequency, band.Q, band.Gain, band.Enabled)).ToArray();
             Curve = string.Join(" ", Analyzer.CalculateCascade(settings, Rate)
                 .Select(point => $"{Number(X(point.Frequency))},{Number(Y(point.Decibels))}"));
         }
@@ -94,7 +99,7 @@ public partial class MultibandEqEditor : IAsyncDisposable
         selectedBand = number;
         if (moved || band.Enabled == 0)
             await EditAsync(band, true, Math.Round(MultibandEqPlotScale.FrequencyAt(x, Maximum), 2),
-                Math.Round(MultibandEqPlotScale.GainAt(y), 2));
+                band.UsesGain ? Math.Round(MultibandEqPlotScale.GainAt(y), 2) : band.Gain);
         if (!disposed) await InvokeAsync(StateHasChanged);
     }
 
@@ -112,8 +117,9 @@ public partial class MultibandEqEditor : IAsyncDisposable
             activeDrag = new Drag(gestureId, band, false);
         }
         if (activeDrag is not { } drag || drag.Id != gestureId || drag.Last.Number != number) return false;
+        if (bands.FirstOrDefault(band => band.Number == number)?.Mode != drag.Last.Mode) return false;
         var frequency = Math.Round(MultibandEqPlotScale.FrequencyAt(x, Maximum), 2);
-        var gain = Math.Round(MultibandEqPlotScale.GainAt(y), 2);
+        var gain = drag.Last.UsesGain ? Math.Round(MultibandEqPlotScale.GainAt(y), 2) : drag.Last.Gain;
         selectedBand = number;
         if (frequency == drag.Last.Frequency && gain == drag.Last.Gain) return true;
         var command = new MoveMultibandEqBandCommand(GraphId, Node.Id, number, drag.Last.Enabled,

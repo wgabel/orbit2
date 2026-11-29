@@ -111,8 +111,8 @@ public static class NodeHelpCatalog
                 ["Reduce a resonant or harsh band in an instrument.",
                  "Emphasize a narrow frequency region for a deliberate timbral effect."]),
             ["processor.multiband-eq"] = new(
-                "Shapes a signal with up to eight independent parametric EQ bands. Tap the logarithmic plot to add a point, drag to move it, and select a band to adjust frequency, gain or Q.",
-                ["Add a point and drag it down to reduce unwanted resonance. Remove deactivates the selected band.",
+                "Shape a signal with up to eight bell, shelf, cut or notch filters. Add or drag a point on the logarithmic plot; select the band to change its filter type, frequency, gain (bell/shelf) or Q.",
+                ["Use a bell for boosts or cuts, shelves for broad tone shaping, and low/high cut or notch for removing frequencies. Remove deactivates the selected band.",
                  "Combine broad low-frequency boosts and focused midrange cuts; use headroom when boosting several bands."]),
             ["processor.delay"] = new(
                 "Repeats an audio signal after a configurable time.",

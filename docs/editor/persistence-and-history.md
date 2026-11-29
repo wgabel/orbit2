@@ -70,3 +70,5 @@ flowchart TD
     P --> B[IPatchStorage]
     B --> I[(IndexedDB)]
 ~~~
+
+Multiband EQ S3a (in review; [PR #232](https://github.com/wgabel/orbit2/pull/232)) extends schema-1 EQ leaf parameters with eight structural filter type selectors. Only the complete original 32-key bell configuration is migrated; original port and parameter identities remain intact. Partial new configurations remain invalid.

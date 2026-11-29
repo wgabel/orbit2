@@ -400,7 +400,7 @@ export function mountEqPlot(plot, receiver) {
     const position = event => {
         const rect = plot.getBoundingClientRect();
         return { x: clamp((event.clientX - rect.left) / Math.max(1, rect.width)),
-            y: clamp((event.clientY - rect.top) / Math.max(1, rect.height)) };
+            y: drag?.frequencyOnly ? .5 : clamp((event.clientY - rect.top) / Math.max(1, rect.height)) };
     };
     const preview = point => {
         const marker = plot.querySelector('[data-eq-preview]');
@@ -451,6 +451,7 @@ export function mountEqPlot(plot, receiver) {
         drag = { id: event.pointerId, band, x: event.clientX, y: event.clientY,
             gestureId: crypto.randomUUID(), enabled: Number(target?.dataset.enabled ?? 0),
             frequency: Number(target?.dataset.frequency ?? 0), gain: Number(target?.dataset.gain ?? 0),
+            frequencyOnly: target?.dataset.eqFrequencyOnly === 'true',
             moved: false, pending: null, frame: null, sending: false, ended: false, cancelled: false, failed: false, finishing: false };
         try { plot.setPointerCapture(event.pointerId); }
         catch { drag = null; preview(null); return; }
