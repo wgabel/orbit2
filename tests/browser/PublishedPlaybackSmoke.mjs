@@ -923,9 +923,10 @@ try {
     assert.equal(await badges.locator('input[type="range"]').count(), 0);
     const dragBox = await rail.boundingBox();
     assert.ok(dragBox);
-    await page.mouse.move(dragBox.x + dragBox.width / 2, dragBox.y + dragBox.height / 2);
+    const dragX = dragBox.x + dragBox.width / 2, dragY = dragBox.y + dragBox.height / 2;
+    await page.mouse.move(dragX, dragY);
     await page.mouse.down();
-    await page.mouse.move(dragBox.x + dragBox.width / 2 + 8, dragBox.y + dragBox.height / 2);
+    await page.mouse.move(dragX + 8, dragY);
     await amountLabel("+104 Hz").waitFor();
     assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
     await page.mouse.up();
