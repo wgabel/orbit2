@@ -141,3 +141,29 @@ The registered pluck, marimba and organ tests now compile each fixed graph fixtu
 ### Representative sustained instrument matrix (CI-TEST-S6)
 
 The full 333 combinations per instrument and sample rate remain the default locally and for explicit extended verification. CI may use 165 combinations only on isolated changes under `src/Orbit.UI/`, `tests/ui/`, `tests/browser/` or `tools/agent-kit/` (plus known documentation). Audio, graph, compiler/probe, workflow, shared, mixed and unknown inputs retain full coverage. The mode is reported in the sustained instrument output; invalid modes fail. Representative coverage includes every semitone at nominal expression/character, both character extremes at the lowest tested expression, and the complete nine combinations at C3, C#3, A3, D4, A4, E5, A5, B5 and C6. The existing articulation, legato, velocity and release scenarios remain unchanged. The full matrix preserves the original 1,332 trials; the smaller matrix runs 660. Selection and coverage tests are included, but actual representative CI, known-negative mutant evidence and timing savings remain unverified.
+
+
+### Observed workflow results (CI-TEST-S8)
+
+The following successful PR runs use the first preparation/build log timestamp through the final required build job log timestamp (includes inter-job waits, excludes initial scheduling and deployment). They are observational comparisons across different revisions/runners, not paired benchmarks.
+
+| Run | Policy | Observed elapsed |
+| --- | --- | ---: |
+| [Original baseline](https://github.com/wgabel/orbit2/actions/runs/46132950294) | Mandatory extended suites | 14m 37s |
+| [PR #214](https://github.com/wgabel/orbit2/actions/runs/46161566934) | On-demand extended benchmarks | 6m 45s |
+| [PR #215](https://github.com/wgabel/orbit2/actions/runs/46189370706) | Short published smoke | 4m 41s |
+| [PR #216](https://github.com/wgabel/orbit2/actions/runs/46190842055) | Shared native preparation | 3m 06s |
+| [PR #217](https://github.com/wgabel/orbit2/actions/runs/46197286623) | Full instrument matrix on compiler changes | 4m 24s |
+| [PR #220](https://github.com/wgabel/orbit2/actions/runs/46198390859) | Ordinary mode | 3m 06s |
+| [PR #222](https://github.com/wgabel/orbit2/actions/runs/46239307760) | Ordinary mode | 3m 01s |
+| [PR #221](https://github.com/wgabel/orbit2/actions/runs/46200134207) | Full verification checkpoint | 11m 08s |
+
+Latest ordinary run: 16 tooling tests, 66 UI tests, 77 audio tests, 154 compiler tests and 28 benchmark-helper tests passed, with the exhaustive 1,332 wind-instrument combinations and quick published smoke (8.664s). Extended editor/DSP benchmarks intentionally omitted. Earlier short smoke was 17.063s vs 115.148s for the original 16-section published suite; Agent Kit step was 19.2s after build reuse vs 34.0s before (latest 13.75s). Do not attribute all wall-time changes to the code: runner variation is visible even among ordinary runs.
+
+Full checkpoints remain usable: [macro PR #201](https://github.com/wgabel/orbit2/actions/runs/46190852570) passed all 17 published scenarios, full offline/live DSP and editor verification; [Kick Drum PR #221](https://github.com/wgabel/orbit2/actions/runs/46200134207) passed the same categories with 17 published scenarios (134.328s), 18 offline profile/rate rows and eight editor reports (418.045s). The earlier full/regression parity evidence remains historical; these newer runs use full mode, not both.
+
+Cancellation evidence: five superseded runs of PR #217 were cancelled (for example [run 46197268268](https://github.com/wgabel/orbit2/actions/runs/46197268268)) while the final [run 46197286623](https://github.com/wgabel/orbit2/actions/runs/46197286623) succeeded. The cancellation policy is consistent with the observed sequence; direct scheduler reason not exposed.
+
+Deployment regression discovered in the final audit: [main run 46239578683](https://github.com/wgabel/orbit2/actions/runs/46239578683) required publication, uploaded the Pages artifact and passed the aggregate build, but deployment was skipped. Earlier main runs showed the same pattern. [PR #225](https://github.com/wgabel/orbit2/pull/225) explicitly requires successful aggregate verification without implicit skip propagation from the optional editor job. Verify actual main deployment after merge before relying on test-only publication exemptions.
+
+Remaining targeted evidence: restored ordinary main deployment, representative 660-trial instrument execution, regression-only three-render mode, an actual isolated test-only main push after the fix, and controlled runner-minute/coverage comparisons if needed. No new complex selector or reduction of distinct editor scenarios is justified by the current ordinary-run cost. The extended editor suite is already outside ordinary CI; keep it intact for checkpoints. Prefer a simple stable workflow over additional speculative optimization.
