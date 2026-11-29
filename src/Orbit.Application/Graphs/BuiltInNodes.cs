@@ -18,6 +18,7 @@ public static class BuiltInNodes
         registry.Register(PitchControlGenerator.NodeType, id => new PitchControlGenerator(id), "Pitch Control");
         registry.Register(NoteSequencerGenerator.NodeType, id => new NoteSequencerGenerator(id), "Note Sequencer");
         registry.Register(NoteSourceGenerator.NodeType, id => new NoteSourceGenerator(id), "Note Source");
+        registry.Register(TriggerHoldGenerator.NodeType, id => new TriggerHoldGenerator(id), "Trigger Hold");
         registry.Register(EnvelopeGenerator.NodeType, id => new EnvelopeGenerator(id), "Envelope");
         registry.Register(SignalToTriggerGenerator.NodeType, id => new SignalToTriggerGenerator(id), "Signal to Trigger");
         registry.Register(SignalToGateGenerator.NodeType, id => new SignalToGateGenerator(id), "Signal to Gate");
@@ -57,6 +58,7 @@ public static class BuiltInNodes
         registry.RegisterCompositePreset(ImpactTemplate.PresetKey, "Impact — AD percussion", ImpactTemplate.Create);
         InstrumentTemplates.Register(registry);
         ModalInstrumentTemplates.Register(registry);
+        registry.RegisterCompositePreset(KickDrumTemplate.PresetKey, "Kick Drum", KickDrumTemplate.Create);
         return registry;
     }
 }

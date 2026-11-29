@@ -14,7 +14,6 @@ internal static class KickDrumFixtures
     public static void Write(string directory)
     {
         var registry = BuiltInNodes.CreateEditorRegistry();
-        registry.RegisterCompositePreset(KickDrumTemplate.PresetKey, "Kick Drum", KickDrumTemplate.Create);
         using var session = new PatchSession(registry);
         var root = session.GraphId;
         var drum = Add(KickDrumTemplate.PresetKey);
@@ -57,9 +56,38 @@ internal static class KickDrumFixtures
             source, phaseChannels, actionCount, actionIndex, cases
         }));
 
+        WriteVelocity(directory);
+
         GraphNodeSnapshot Add(string key) => session.Execute(new AddNodeCommand(root, key))
             .ChangeSet!.Events.OfType<NodeAdded>().Single().Node;
         void Wire(GraphNodeSnapshot from, GraphNodeSnapshot to) =>
             session.Execute(new ConnectNodesCommand(root, new(from.Id, from.Outputs[0].Id), new(to.Id, to.Inputs[0].Id)));
+    }
+
+    private static void WriteVelocity(string directory)
+    {
+        using var session = new PatchSession(BuiltInNodes.CreateEditorRegistry());
+        var root = session.GraphId;
+        var drum = Add(KickDrumTemplate.PresetKey);
+        var sequence = Add(NoteSequencerGenerator.NodeType);
+        var master = Add(MasterOutput.NodeType);
+        session.Execute(new SetParameterValueCommand(root, new(sequence.Id,
+            sequence.Parameters.Single(p => p.Definition.Key == NoteSequencerGenerator.ArticulationKey).Id), 1));
+        session.Execute(new SetCompositeMacroValueCommand(root, drum.Id, drum.Composite!.Macros[0].Id, 0));
+        Wire(sequence, "trigger-out", drum, 0);
+        Wire(sequence, "velocity-out", drum, 1);
+        Wire(drum, drum.Outputs[0].Key, master, 0);
+        var program = FaustGraphCompiler.CreateBuiltIn().Compile(session.Snapshot, enableMacroModulation: true);
+        if (program.RhythmicInputs.Count != 1 || program.TransportInputChannels != 0)
+            throw new InvalidOperationException("Expected one sequence action lane and no transport inputs.");
+        File.WriteAllText(Path.Combine(directory, "kick-drum-velocity.json"), JsonSerializer.Serialize(new
+        {
+            source = program.Source, values = program.InitialControlValues()
+        }));
+        GraphNodeSnapshot Add(string key) => session.Execute(new AddNodeCommand(root, key))
+            .ChangeSet!.Events.OfType<NodeAdded>().Single().Node;
+        void Wire(GraphNodeSnapshot from, string key, GraphNodeSnapshot to, int index) =>
+            session.Execute(new ConnectNodesCommand(root, new(from.Id, from.Outputs.Single(p => p.Key == key).Id),
+                new(to.Id, to.Inputs[index].Id)));
     }
 }

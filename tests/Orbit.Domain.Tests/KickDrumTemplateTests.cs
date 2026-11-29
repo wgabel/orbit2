@@ -29,21 +29,28 @@ public sealed class KickDrumTemplateTests
         Assert.Equal(2, graph.Nodes.OfType<FilterProcessor>().Count());
         Assert.Equal(5, graph.Nodes.OfType<GainProcessor>().Count());
         Assert.Equal(8, graph.Nodes.OfType<EnvelopeGenerator>().Count());
-        Assert.Equal(8, graph.Connections.Count(c => c.Source.NodeId == drum.InputRack.Id &&
+        Assert.Equal(9, graph.Connections.Count(c => c.Source.NodeId == drum.InputRack.Id &&
             c.Source.PortId == drum.Inputs[0].Id));
         Assert.All(graph.Nodes.OfType<EnvelopeGenerator>(), envelope =>
         {
             Assert.Equal(1d, envelope.Parameters.Single(p => p.Definition.Key == EnvelopeGenerator.TriggerSourceKey).BaseValue);
-            Assert.Single(graph.Connections.Where(c => c.Destination.NodeId == envelope.Id));
+            Assert.Single(graph.Connections.Where(c => c.Destination.NodeId == envelope.Id &&
+                c.Destination.PortId == envelope.Inputs.Single(p => p.Key == EnvelopeGenerator.EventTriggerPortKey).Id));
         });
         Assert.Equal(new[] { "Power", "Size", "Damping" }, drum.Macros.Select(m => m.Name));
         Assert.Equal(drum.Inputs.Skip(1).Select(p => (Guid?)p.Id), drum.Macros.Select(m => m.ModulationInputId));
         var targets = drum.Macros.SelectMany(m => m.Mapping.Bindings).Select(b => b.Target).ToArray();
         Assert.Equal(targets.Length, targets.Distinct().Count());
-        var gains = drum.Macros[0].Mapping.Bindings.Where(b => graph.GetNode(b.Target.NodeId) is GainProcessor).ToArray();
+        var hold = Assert.Single(graph.Nodes.OfType<TriggerHoldGenerator>());
+        var power = Assert.Single(drum.Macros[0].Mapping.Bindings);
+        Assert.Equal(hold.Id, power.Target.NodeId);
+        Assert.Equal(0d, power.AtZero);
+        Assert.Equal(1d, power.AtOne);
+        var gains = graph.Connections.Where(c => c.Source.NodeId == hold.Id &&
+            graph.GetNode(c.Destination.NodeId) is GainProcessor).ToArray();
         Assert.Equal(5, gains.Length);
-        Assert.All(gains, b => Assert.Equal(0d, b.AtZero));
-        Assert.True(gains.Sum(b => b.AtOne) < 1);
+        Assert.True(gains.Sum(c => c.Amount) < 1);
+        Assert.All(graph.Nodes.OfType<GainProcessor>(), g => Assert.Equal(0d, g.Parameters.Single().BaseValue));
         var independent = KickDrumTemplate.Create(Guid.NewGuid());
         Assert.Empty(graph.Nodes.Select(n => n.Id).Intersect(independent.InternalGraph.Nodes.Select(n => n.Id)));
     }
@@ -52,7 +59,6 @@ public sealed class KickDrumTemplateTests
     public void ConnectedMacrosCompileAndSurviveNativeRoundTrip()
     {
         var registry = BuiltInNodes.CreateEditorRegistry();
-        registry.RegisterCompositePreset(KickDrumTemplate.PresetKey, "Kick Drum", KickDrumTemplate.Create);
         using var session = new PatchSession(registry);
         var drum = Add(KickDrumTemplate.PresetKey);
         var trigger = Add(ManualTriggerGenerator.NodeType);

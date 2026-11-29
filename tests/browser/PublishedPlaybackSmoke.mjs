@@ -2193,6 +2193,38 @@ try {
     });
     await instrumentPage.getByRole("button", { name: "Output: Pitch (st) (Modulation)" }).waitFor();
     assert.equal(await instrumentPage.getByRole("combobox", { name: "Pitch tracking (free)" }).count(), 3);
+    // Reuse the instrument page for the shipped Kick Drum: create via the
+    // real library, verify its front panel, play a manual strike, open internals.
+    await clickWorkspaceTool(instrumentPage, "more", "Patches", false);
+    const kickManager = instrumentPage.getByRole("region", { name: "Patch manager" });
+    await kickManager.getByRole("button", { name: "New patch" }).click();
+    await kickManager.getByText("New workspace created.", { exact: true }).waitFor();
+    await kickManager.getByRole("button", { name: "Close", exact: true }).click();
+    await closeWorkspacePanel(instrumentPage, "more");
+    await addNode(instrumentPage, "preset.percussion.kick");
+    await addNode(instrumentPage, "generator.manual-trigger");
+    await fitCanvas(instrumentPage);
+    const kick = instrumentPage.locator("article").filter({ has: instrumentPage.getByRole("button", { name: "Open Kick Drum", exact: true }) });
+    const kickControls = kick.getByRole("group", { name: "Composite macro controls" });
+    for (const [name, value] of [["Power", .7], ["Size", .5], ["Damping", .45]])
+        assert.equal(Number(await kickControls.getByRole("slider", { name, exact: true }).inputValue()), value);
+    const striker = instrumentPage.locator("article").filter({ has: instrumentPage.getByRole("button", { name: "Fire trigger", exact: true }) });
+    const kickMaster = instrumentPage.locator("article").first();
+    await striker.getByRole("button", { name: "Output: Trigger (Trigger)", exact: true }).press("Enter");
+    await kick.getByRole("button", { name: "Input: Trigger (Trigger)", exact: true }).press("Enter");
+    await kick.getByRole("button", { name: "Output: Audio (Audio)", exact: true }).press("Enter");
+    await kickMaster.getByRole("button", { name: "Input: Audio (Audio)", exact: true }).press("Enter");
+    const kickStatus = instrumentPage.locator(".playback-toolbar [role=status]");
+    await instrumentPage.getByRole("button", { name: "Play patch" }).click();
+    await kickStatus.filter({ hasText: /^Playing revision \d+$/ }).waitFor({ timeout: 30000 });
+    const kickRevision = await kickStatus.innerText();
+    await striker.getByRole("button", { name: "Fire trigger", exact: true }).press("Enter");
+    await striker.getByRole("status").waitFor({ state: "detached" });
+    assert.equal(await kickStatus.innerText(), kickRevision);
+    await kick.getByRole("button", { name: "Open Kick Drum", exact: true }).press("Enter");
+    await instrumentPage.getByRole("button", { name: "Output: Held value (Modulation)", exact: true }).waitFor();
+    await instrumentPage.getByRole("button", { name: "Stop", exact: true }).click();
+    await kickStatus.filter({ hasText: /Ready/ }).waitFor();
     await instrumentPage.close();
     scenarioTimer.enter("annotations-and-outline");
     // Exercise automatic detail and temporary reveal independently of the main playback viewport.

@@ -1,0 +1,57 @@
+[
+  {
+    "schemaVersion": 1,
+    "id": "trigger-hold-external-velocity",
+    "nodeType": "generator.trigger-hold",
+    "name": "External velocity",
+    "group": "Strike control",
+    "description": "Zero base for a normalized external velocity signal; captures only when triggered.",
+    "parameters": {
+      "value": 0
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "id": "trigger-hold-soft-strike",
+    "nodeType": "generator.trigger-hold",
+    "name": "Soft strike",
+    "group": "Strike control",
+    "description": "Capture a quiet fixed strike value of 0.25 when no modulation is connected.",
+    "parameters": {
+      "value": 0.25
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "id": "trigger-hold-medium-strike",
+    "nodeType": "generator.trigger-hold",
+    "name": "Medium strike",
+    "group": "Strike control",
+    "description": "Capture a medium fixed strike value of 0.5.",
+    "parameters": {
+      "value": 0.5
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "id": "trigger-hold-strong-strike",
+    "nodeType": "generator.trigger-hold",
+    "name": "Strong strike",
+    "group": "Strike control",
+    "description": "Capture a strong fixed strike value of 0.8.",
+    "parameters": {
+      "value": 0.8
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "id": "trigger-hold-unity",
+    "nodeType": "generator.trigger-hold",
+    "name": "Unity offset",
+    "group": "Modulation",
+    "description": "Capture full value at each trigger; negative modulation can reduce the captured value.",
+    "parameters": {
+      "value": 1
+    }
+  }
+]

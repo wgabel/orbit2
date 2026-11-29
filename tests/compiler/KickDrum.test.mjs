@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { PitchPatternScheduler } from '../../src/Orbit.Infrastructure/wwwroot/audio/Components/PitchPatternScheduler.js';
 
 const directory = process.env.ORBIT_GRAPH_PROBE_DIR;
 const fixture = JSON.parse(await readFile(join(directory, 'kick-drum.json'), 'utf8'));
@@ -95,5 +96,36 @@ for (const rate of [44100, 48000]) {
         await writeFile(join(directory, 'kick-drum-report-' + rate + '.json'), JSON.stringify(report, null, 2));
         for (const name of ['default', 'soft', 'hard', 'small', 'large', 'ringing', 'tight'])
             await writeFile(join(directory, 'kick-drum-' + name + '-' + rate + '.wav'), wav(results.get(name), rate));
+    });
+}
+
+const velocityFixture = JSON.parse(await readFile(join(directory, 'kick-drum-velocity.json'), 'utf8'));
+const velocityFactory = await compiler.createMonoDSPFactory('KickDrumVelocity', velocityFixture.source, '');
+assert.ok(velocityFactory);
+for (const rate of [44100, 48000]) {
+    test('Kick Drum retains sequencer strike velocity after short gates at ' + rate, async () => {
+        const length = Math.ceil(2.5 * rate / 128) * 128;
+        async function render(gateFraction) {
+            const dsp = await new FaustMonoDspGenerator().createOfflineProcessor(rate, 128, { ...velocityFactory, soundfiles: {} });
+            for (const [name, value] of Object.entries(velocityFixture.values)) {
+                const path = dsp.getParams().find(p => p.endsWith('/' + name));
+                assert.ok(path, name); dsp.setParamValue(path, value);
+            }
+            const clock = Array.from({length:7}, () => new Float32Array(length));
+            for (let i=0;i<length;i++) { clock[4][i]=Math.floor(i/rate); clock[5][i]=(i/rate)%1; }
+            const scheduler = new PitchPatternScheduler({loop:true,free:true,count:5,ticks:4,seconds:.5,notes:true,gateFraction,
+                steps:[129,70,129,70,129,...Array(59).fill(0)],velocityOverrides:[-1,.8,-1,0,-1,...Array(59).fill(-1)]});
+            const action = new Float32Array(length);
+            scheduler.render(action,clock);
+            return dsp.render([action], length)[0];
+        }
+        const short = await render(.05), long = await render(.8);
+        const first = short.subarray(Math.round(.55*rate), Math.round(.67*rate));
+        assert.ok(rms(first) > .005, 'Short gate cut off the natural decay');
+        assert.ok(peak(short.subarray(Math.round(1.5*rate), Math.round(2*rate))) < 1e-6, 'Zero velocity emitted a strike');
+        let difference = 0;
+        for (let i=0;i<short.length;i++) difference = Math.max(difference, Math.abs(short[i]-long[i]));
+        assert.ok(difference < 1e-6, 'Gate duration changed one-shot audio: ' + difference);
+        console.log('Kick Drum velocity ' + rate + ': tail RMS ' + rms(first) + ', short/long gate max delta ' + difference);
     });
 }

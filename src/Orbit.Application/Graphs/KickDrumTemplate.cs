@@ -22,17 +22,20 @@ public static class KickDrumTemplate
         var drum = new CompositeNode(id, "Kick Drum", [trigger, power, size, damping], [output]);
         var graph = drum.InternalGraph;
         var mix = Add(new MixerProcessor(Guid.NewGuid()));
-        var powerBindings = new List<CompositeMacroBinding>();
+        var strike = Add(new TriggerHoldGenerator(Guid.NewGuid()));
+        graph.Connect(new(drum.InputRack.Id, trigger.Id),
+            new(strike.Id, strike.Inputs.Single(p => p.Key == TriggerHoldGenerator.TriggerKey).Id));
+        var powerBindings = new List<CompositeMacroBinding> { Bind(strike, TriggerHoldGenerator.ValueKey, 0, 1) };
         var sizeBindings = new List<CompositeMacroBinding>();
         var dampingBindings = new List<CompositeMacroBinding>();
 
         // A clean low fundamental, a warmer body, a short falling punch,
         // and two separately filtered beater/shell noise bands.
-        Tone(OscillatorWaveform.Sine, 85, 38, 45, 420, 95, 2, 0.42, 0.8);
-        Tone(OscillatorWaveform.Triangle, 150, 65, 110, 230, 55, 2, 0.24, 1);
-        Tone(OscillatorWaveform.Sine, 260, 100, 360, 75, 12, 1, 0.12, 1.4);
-        Noise(4200, 1800, 6000, 14, 3, 0.065, 1.7);
-        Noise(1000, 350, 1600, 95, 15, 0.055, 1.3);
+        Tone(OscillatorWaveform.Sine, 85, 38, 45, 420, 95, 2, 0.42);
+        Tone(OscillatorWaveform.Triangle, 150, 65, 110, 230, 55, 2, 0.24);
+        Tone(OscillatorWaveform.Sine, 260, 100, 360, 75, 12, 1, 0.12);
+        Noise(1800, 6000, 14, 3, 0.065);
+        Noise(350, 1600, 95, 15, 0.055);
 
         graph.Connect(new(mix.Id, mix.Outputs.Single().Id), new(drum.OutputRack.Id, output.Id));
         var macros = new[]
@@ -49,7 +52,7 @@ public static class KickDrumTemplate
         return drum;
 
         void Tone(OscillatorWaveform waveform, double smallHz, double largeHz, double sweepHz,
-            double longMs, double shortMs, double attackMs, double maxGain, double powerCurve)
+            double longMs, double shortMs, double attackMs, double maxGain)
         {
             var voice = Add(new OscillatorGenerator(Guid.NewGuid()));
             Set(voice, "waveform", (int)waveform);
@@ -61,26 +64,26 @@ public static class KickDrumTemplate
             sizeBindings.Add(Bind(voice, "frequency", smallHz, largeHz));
             sizeBindings.Add(Bind(pitch, EnvelopeGenerator.DecayKey, 15, 55));
             // Higher force holds more of the initial pitch transient.
-            powerBindings.Add(Bind(pitch, EnvelopeGenerator.DecayCurveKey, 6, 2));
+            Set(pitch, EnvelopeGenerator.DecayCurveKey, 6);
+            Wire(strike, pitch, EnvelopeGenerator.DecayCurveKey + "-modulation-in", -4);
             dampingBindings.Add(Bind(amplitude, EnvelopeGenerator.DecayKey, longMs, shortMs));
-            Level(voice, maxGain, powerCurve);
+            Level(voice, maxGain);
         }
 
-        void Noise(double centerHz, double softHz, double hardHz, double longMs, double shortMs,
-            double maxGain, double powerCurve)
+        void Noise(double softHz, double hardHz, double longMs, double shortMs, double maxGain)
         {
             var noise = Add(new NoiseGenerator(Guid.NewGuid()));
             var filter = Add(new FilterProcessor(Guid.NewGuid()));
             Set(noise, "amplitude", 0);
             Set(filter, "mode", (int)FilterMode.BandPass);
-            Set(filter, "cutoff", centerHz);
+            Set(filter, "cutoff", softHz);
             Set(filter, "resonance", 0.707);
             var envelope = Envelope(1, longMs, 3);
             Wire(envelope, noise, "amplitude-modulation-in");
             Wire(noise, filter, "audio-in");
-            powerBindings.Add(Bind(filter, "cutoff", softHz, hardHz));
+            Wire(strike, filter, "cutoff-modulation-in", hardHz - softHz);
             dampingBindings.Add(Bind(envelope, EnvelopeGenerator.DecayKey, longMs, shortMs));
-            Level(filter, maxGain, powerCurve);
+            Level(filter, maxGain);
         }
 
         EnvelopeGenerator Envelope(double attackMs, double decayMs, double curve)
@@ -96,14 +99,15 @@ public static class KickDrumTemplate
             return node;
         }
 
-        void Level(ISignalNode source, double maxGain, double curve)
+        void Level(ISignalNode source, double maxGain)
         {
             // Gate the signal before independent level scaling so Power=0
             // silences even filter tails and never creates a sustained tone.
             var gain = Add(new GainProcessor(Guid.NewGuid()));
             Wire(source, gain, "audio-in");
             Wire(gain, mix, "audio-in");
-            powerBindings.Add(Bind(gain, "gain", 0, maxGain, curve));
+            Set(gain, "gain", 0);
+            Wire(strike, gain, "gain-modulation-in", maxGain);
         }
 
         T Add<T>(T node) where T : ISignalNode { graph.AddNode(node); return node; }

@@ -105,6 +105,10 @@ For held notes rather than drones, choose **Playable — Organ**, **Playable —
 
 If silent, check that both Gate and Velocity are connected and that the keyboard is armed. No Trigger cable is needed for these ADSR voices. The original **Instrument — …** entries still sound continuously. These are monophonic editable voices, not sample-based or polyphonic instruments. See [settings and technical recipe](../examples/instrument-recipes.md#phase-726a--playable-sustained-instruments-implemented).
 
+### Kick Drum
+
+Add **Kick Drum** from the Node Library (Composites & instruments). Connect Clock or Manual Trigger to Trigger, and Audio to Master output or a mixer. Play the patch. Power controls strike strength and brightness, Size changes tuning, and Damping shortens the tail. For note sequencing, choose Notes mode, connect Trigger and Velocity to Trigger and Power respectively, set the Power base to 0 and use amount 1 for Velocity. Each hit captures Power at its onset; gate length does not truncate its natural decay. Explicit zero velocity is silent. The drum is monophonic, with free-running oscillators. Open its internals to edit the five layers, including the shared Trigger Hold (captures a normalized Value on a Trigger, starts at zero). See [design and verification](../editor/reusable-modules.md#unified-percussion-composites).
+
 ### Impact — AD percussion
 
 Add **Impact — AD percussion**, connect Audio to a mixer or Master, then Play. Its internal 1 Hz square oscillator triggers independent pitch and amplitude AD envelopes. The attack makes a short falling pitch transient and amplitude shapes the impact; the voice oscillator base frequency is 55 Hz, base amplitude zero, frequency modulation +300 Hz, amplitude depth 0.8. Open it to tune the voice, change envelope times or trigger oscillator rate. It has an Audio output (internally wired to Output Rack), and no exposed Trigger input by default. To drive it with your own Clock you must edit the graph and expose an appropriate typed input. [PR #7](https://github.com/wgabel/orbit2/pull/7); annotated example [PR #32](https://github.com/wgabel/orbit2/pull/32).
