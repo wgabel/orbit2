@@ -7,6 +7,11 @@ public readonly record struct ParameterDisplayAnchor(double Position, double Val
 /// segments; neither modulation nor stored parameter values use these coordinates.</summary>
 public sealed class ParameterDisplayScale
 {
+    /// <summary>Audio filter controls reserve most of the rail for bass and midrange.
+    /// This changes presentation only; values and modulation remain in Hertz.</summary>
+    public static ParameterDisplayScale AudioFilterFrequency { get; } =
+        new(new(0, 20), new(0.15, 40), new(0.85, 1000), new(1, 20000));
+
     public ParameterDisplayScale(params ParameterDisplayAnchor[] anchors)
     {
         ArgumentNullException.ThrowIfNull(anchors);
