@@ -239,6 +239,19 @@ class Patch:
         graph, _ = find_graph(self.to_dict(), graph_id)
         return graph
 
+    def with_node(self, creation_key, *, graph_id=None, **parameters):
+        """Return (new patch, node ID) after inserting a leaf in one graph."""
+        from .composites import find_graph
+        document = self.to_dict()
+        graph, _ = find_graph(document, self._graph_id if graph_id is None else graph_id)
+        definition = self._catalog.describe(creation_key)
+        if definition["metadataStatus"] != "leaf-definition":
+            raise ValueError(f"Unsupported leaf creation: {creation_key}")
+        node = Node(self, definition)
+        node.set_parameters(parameters)
+        graph["nodes"].append(node._data)
+        return self._from_document(document, self._catalog, allow_composites=True), node.id
+
     def with_composite(self, creation_key, *, graph_id=None):
         """Return (new patch, instance ID); leave this patch and its handles unchanged."""
         from .composites import find_graph
