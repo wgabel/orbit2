@@ -86,6 +86,29 @@ def identities(value):
     return found
 
 
+def edited_macro_example(directory, catalog):
+    patch = Patch.load(directory / "deferred-macro-input.json", catalog=catalog,
+                       allow_composites=True)
+    root_id = patch.list_graph_ids()[0]
+    wrapper = patch.get_graph(root_id)["nodes"][0]
+    wrapper_id = wrapper["id"]
+    existing = wrapper["composite"]["macros"][0]
+    child_id = wrapper["composite"]["graph"]["id"]
+    edited = patch.with_macro_changes(root_id, wrapper_id, existing["id"],
+                                     name="  Size revised  ", base_value=0.75)
+    expanded, first_id = edited.with_node("generator.oscillator", graph_id=child_id, frequency=110)
+    expanded, second_id = expanded.with_node("generator.oscillator", graph_id=child_id, frequency=220)
+    bindings = []
+    for node in expanded.get_graph(child_id)["nodes"]:
+        if node["id"] in (first_id, second_id):
+            parameter = next(p for p in node["parameters"] if p["key"] == "frequency")
+            bindings.append({"target": {"nodeId": node["id"], "parameterId": parameter["id"]},
+                             "atZero": 110, "atOne": 440, "exponent": 2})
+    result, macro_id = expanded.with_macro(root_id, wrapper_id, name="Pitch",
+                                          bindings=bindings, default_value=0.25)
+    return patch, expanded, result, root_id, wrapper_id, macro_id, bindings
+
+
 class CompositeValidationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -182,6 +205,47 @@ class CompositeValidationTests(unittest.TestCase):
             patch.with_parameters(child["id"], child["nodes"][0]["id"], {"frequency": -1})
         self.assertEqual(before, patch.to_dict())
 
+    def test_static_macro_authoring_edit_and_atomic_rejection(self):
+        original, expanded, patch, root_id, wrapper_id, macro_id, bindings = edited_macro_example(
+            self.data, self.catalog)
+        old_macro = original.list_macros(root_id, wrapper_id)[0]
+        revised, created = patch.list_macros(root_id, wrapper_id)
+        self.assertEqual(old_macro["id"], revised["id"])
+        self.assertEqual(old_macro["modulationInputId"], revised["modulationInputId"])
+        self.assertEqual(old_macro["bindings"], revised["bindings"])
+        self.assertEqual("Size revised", revised["name"])
+        self.assertEqual(0.75, revised["baseValue"])
+        self.assertEqual(macro_id, created["id"])
+        self.assertEqual(0.25, created["defaultValue"])
+        self.assertEqual(0.25, created["baseValue"])
+        self.assertNotIn("modulationInputId", created)
+        self.assertEqual(bindings, created["bindings"])
+        self.assertEqual(1, len(expanded.list_macros(root_id, wrapper_id)))
+        self.assertEqual("Size", old_macro["name"])
+        before = patch.to_dict()
+        reversed_bindings = deepcopy(bindings)
+        reversed_bindings[0].update(atZero=440, atOne=110, exponent=1)
+        updated = patch.with_macro_changes(root_id, wrapper_id, macro_id,
+                                           bindings=reversed_bindings, default_value=0.5,
+                                           base_value=0.9)
+        self.assertEqual(reversed_bindings, updated.list_macros(root_id, wrapper_id)[1]["bindings"])
+        self.assertEqual(0.9, updated.list_macros(root_id, wrapper_id)[1]["baseValue"])
+        self.assertEqual(before["rootGraph"]["nodes"][0]["composite"]["graph"],
+                         updated.to_dict()["rootGraph"]["nodes"][0]["composite"]["graph"])
+        for changes in ({"base_value": 2}, {"name": "SIZE REVISED"},
+                        {"bindings": revised["bindings"]}, {"bindings": []}):
+            with self.subTest(changes=changes), self.assertRaises(PatchValidationError):
+                patch.with_macro_changes(root_id, wrapper_id, macro_id, **changes)
+        with self.assertRaises(ValueError):
+            patch.with_macro_changes(root_id, wrapper_id, macro_id,
+                                     modulation_input_id=old_macro["modulationInputId"])
+        with self.assertRaises(PatchValidationError):
+            patch.with_macro(root_id, wrapper_id, name="Duplicate", bindings=bindings)
+        created["bindings"].clear()
+        bindings.clear()
+        self.assertEqual(before, patch.to_dict())
+        self.assertTrue(updated.validate().is_valid)
+
     def test_graph_scope_mirrors_racks_and_layout_rejections(self):
         original = nested_example(self.data)
         broken = invalid_endpoint(original)
@@ -257,6 +321,12 @@ if __name__ == "__main__":
         catalog = Catalog.load(directory)
         _, _, instances, _, _ = instance_example(catalog)
         instances.save(directory / "composite-instances.json")
+        _, _, macro_patch, _, _, _, _ = edited_macro_example(directory, catalog)
+        macro_patch.save(directory / "macro-edited.json")
+        reloaded = Patch.load(directory / "macro-edited.json", catalog=catalog,
+                              allow_composites=True)
+        if reloaded.to_dict() != macro_patch.to_dict():
+            raise ValueError("Static macro edits failed lossless round trip")
         good = nested_example(directory)
         bad = invalid_endpoint(good)
         validate_patch(good, catalog, allow_composites=True).raise_for_errors()
