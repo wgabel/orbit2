@@ -28,6 +28,8 @@ The root and nested canvas share `GraphCanvas`, `NodeFrame`, `PortConnector` and
 
 ## Compact parameter label help (in review)
 
+Implementation: [PR #238](https://github.com/wgabel/orbit2/pull/238).
+
 The shared compact `ParameterSlider` renders its abbreviated name as a native help button. It reuses the existing unscaled, delegated connector hint surface; mouse hover and keyboard focus preview the full name and description, click/tap or Enter/Space toggles explicit help. Escape, outside pointer down, focus loss, wheel, pinch takeover, removal or a competing overlay dismiss it. The label is an explicit interactive target, not a numeric/range gesture, and does not mutate the graph. Existing connectors remain hover/focus only; their wiring gestures are unchanged. Regression: `tests/ui/PortHints.test.mjs`. Actual EQ integration and physical-device verification remain pending.
 
 ## Numeric value entry (in review, [PR #227](https://github.com/wgabel/orbit2/pull/227))
