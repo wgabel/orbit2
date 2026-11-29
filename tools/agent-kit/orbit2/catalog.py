@@ -26,7 +26,8 @@ class Catalog:
         self._contract = deepcopy(contract)
         self._templates = {}
         if templates is not None:
-            if (type(templates.get("compositeTemplatesFormatVersion")) is not int
+            if (not isinstance(templates, dict)
+                    or type(templates.get("compositeTemplatesFormatVersion")) is not int
                     or templates["compositeTemplatesFormatVersion"] != 1
                     or type(templates.get("patchSchemaVersion")) is not int
                     or templates["patchSchemaVersion"] != contract["patchSchemaVersion"]
@@ -34,7 +35,8 @@ class Catalog:
                 raise ValueError("Unsupported native composite template format")
             for key, entry in templates["templates"].items():
                 definition = self._nodes.get(key)
-                if (definition is None or definition["metadataStatus"] != "deferred-composite"
+                if (not isinstance(entry, dict) or definition is None
+                        or definition["metadataStatus"] != "deferred-composite"
                         or entry.get("creationKey") != key
                         or entry.get("persistedTypeKey") != definition["persistedTypeKey"]
                         or not isinstance(entry.get("node"), dict)
