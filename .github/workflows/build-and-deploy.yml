@@ -93,6 +93,8 @@ jobs:
           fi
           dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/macro-preview-valid.json"
           dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/macro-edited.json"
+          python -m orbit2 patch layout "$ORBIT_AGENT_KIT_DATA/macro-edited.json" --composites --output "$ORBIT_AGENT_KIT_DATA/cli-layout.json"
+          dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/cli-layout.json"
           if dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/macro-preview-invalid.json"; then
             echo "Native import unexpectedly accepted out-of-range macro"; exit 1
           fi
