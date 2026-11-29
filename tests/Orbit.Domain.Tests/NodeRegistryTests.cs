@@ -18,7 +18,13 @@ public sealed class NodeRegistryTests
     {
         var registry = BuiltInNodes.CreateRegistry();
 
-        Assert.Equal(33, registry.RegisteredTypes.Count);
+        Assert.Equal(34, registry.RegisteredTypes.Count);
+        var limiter = Assert.IsType<LimiterProcessor>(registry.Create(LimiterProcessor.NodeType));
+        Assert.Equal("audio-in", Assert.Single(limiter.Inputs).Key);
+        Assert.Equal("audio-out", Assert.Single(limiter.Outputs).Key);
+        Assert.Equal("audio-in", limiter.BypassInputKey);
+        Assert.Equal(new[] { "ceiling", "release" }, limiter.Parameters.Select(p => p.Definition.Key));
+        Assert.All(limiter.Parameters, p => Assert.Null(p.ModulationPortId));
         Assert.IsType<KickDrumGenerator>(registry.Create(KickDrumGenerator.NodeType));
         Assert.IsType<TriggerHoldGenerator>(registry.Create(TriggerHoldGenerator.NodeType));
         foreach (var kind in Enum.GetValues<PhysicalSustainedKind>())

@@ -1,0 +1,62 @@
+[
+  {
+    "schemaVersion": 1,
+    "id": "limiter-master-headroom",
+    "nodeType": "processor.limiter",
+    "name": "Master Headroom",
+    "group": "Output protection",
+    "description": "Sample ceiling with moderate recovery for the final mix.",
+    "parameters": {
+      "ceiling": -1,
+      "release": 80
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "id": "limiter-extra-headroom",
+    "nodeType": "processor.limiter",
+    "name": "Extra Headroom",
+    "group": "Output protection",
+    "description": "More conservative sample ceiling before final output.",
+    "parameters": {
+      "ceiling": -3,
+      "release": 120
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "id": "limiter-transient-control",
+    "nodeType": "processor.limiter",
+    "name": "Transient Control",
+    "group": "Dynamics",
+    "description": "Quick recovery for isolated transient peaks.",
+    "parameters": {
+      "ceiling": -1,
+      "release": 25
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "id": "limiter-slow-recovery",
+    "nodeType": "processor.limiter",
+    "name": "Slow Recovery",
+    "group": "Dynamics",
+    "description": "Longer recovery for sustained sources.",
+    "parameters": {
+      "ceiling": -2,
+      "release": 250
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "id": "limiter-conservative-bus",
+    "nodeType": "processor.limiter",
+    "name": "Conservative Bus",
+    "group": "Dynamics",
+    "description": "Lower ceiling and gradual gain recovery for a busy bus.",
+    "parameters": {
+      "ceiling": -6,
+      "release": 400
+    }
+  }
+]
