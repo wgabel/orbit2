@@ -568,14 +568,15 @@ try {
                 return { left, right, width };
             };
             return { node: bounds(heading.closest("article")), heading: bounds(heading),
-                label: bounds(heading.querySelector("label")), select: bounds(heading.querySelector("select")),
+                hasLabel: Boolean(heading.querySelector("label")), select: bounds(heading.querySelector("select")),
                 manage: bounds(heading.querySelector(".node-preset-manage")) };
         }));
         assert.ok(rows.length > 0, "Expected preset controls on this canvas");
-        for (const { node, heading, label, select, manage } of rows) {
+        for (const { node, heading, hasLabel, select, manage } of rows) {
             assert.ok(heading.left >= node.left && heading.right <= node.right + 1, "Preset row must fit the node");
-            assert.ok(label.right <= select.left + 1 && select.width > 0 && select.right <= manage.left + 1,
-                "Preset selector must fit between the label and management button");
+            assert.equal(hasLabel, false, "Shared preset selector must not render a redundant visible label");
+            assert.ok(select.left >= heading.left - 1 && select.width > 0 && select.right <= manage.left + 1,
+                "Preset selector must use the available width before the management button");
             assert.ok(manage.width > 0 && manage.right <= heading.right + 1, "Preset management button must stay inside the node");
         }
     };

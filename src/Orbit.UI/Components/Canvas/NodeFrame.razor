@@ -65,7 +65,7 @@
     }
     @if (ShowFullControls)
     {
-        <NodePresetSelector Node="@Node" Appearance="@Appearance" OnApply="OnPresetApply" OnManage="OnManagePresets" CatalogRevision="@PresetCatalogRevision" />
+        <NodePresetSelector Node="@Node" OnApply="OnPresetApply" OnManage="OnManagePresets" CatalogRevision="@PresetCatalogRevision" />
         @if (Node.TypeKey == NoteSequencerGenerator.NodeType)
         {
             <NoteSequencerNodeSummary Node="@Node" />
