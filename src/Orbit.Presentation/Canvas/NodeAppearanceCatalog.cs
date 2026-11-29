@@ -37,6 +37,7 @@ public static class NodeAppearanceCatalog
         ["processor.mixer"] = new(NodeCategory.Processing, "M5 3V21 M12 3V21 M19 3V21 M2 8H8 M9 16H15 M16 11H22", "Combine signals", "mix balance"),
         ["processor.filter"] = new(NodeCategory.Effects, "M2 5H22L15 13V20L9 17V13Z", "Shape frequency content", "lowpass highpass cutoff"),
         ["processor.parametric-eq"] = new(NodeCategory.Effects, "M2 17 C6 17 6 5 11 5S16 17 22 12 M2 21H22", "Equalize frequency bands", "EQ frequency"),
+        ["processor.multiband-eq"] = new(NodeCategory.Effects, "M2 12 C5 12 5 5 8 5 S11 19 14 19 S18 8 22 12 M2 22H22", "Shape up to eight frequency bands", "EQ equalizer frequency bell filter"),
         ["processor.delay"] = new(NodeCategory.Effects, "M3 5V19 M9 8V16 M15 10V14 M21 11V13", "Repeat a signal over time", "echo feedback"),
         ["processor.reverb"] = new(NodeCategory.Effects, "M2 12H5 M7 5V19 M11 8V16 M15 10V14 M19 11V13 M22 12H23", "Add space and reverberation", "room decay"),
         ["processor.resonator"] = new(NodeCategory.Effects, "M2 12 5 4 8 20 11 8 14 16 17 10 20 14 22 12", "Resonate at tuned frequencies", "modal ring"),

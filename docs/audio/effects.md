@@ -26,6 +26,16 @@ flowchart TD
 
 The filter and EQ share `FaustStateVariableFilter.EmitCore`, which implements a two-state trapezoidal integrator. With `A = 10^(gain/40)` and damping `k = 1/(Q*A)`, the bell response is `x + k*(A*A-1)*band`. This gives unity at zero gain, reciprocal static boost/cut and audio-rate coefficient updates without resetting DSP state. Output range remains unknown for time-varying EQ; use gain stages for headroom. Offline tests measure gain and width at 44.1/48 kHz and stress all modulation inputs.
 
+<a id="multiband-eq-phase-6121"></a>
+
+#### Multiband EQ (Phase 6.12.1 — staged delivery)
+
+A separate mono leaf processor, not a composite. Keep exactly eight stable band slots; all initially disabled. Each slot has a normalized enable control (the intended point editor writes 0 or 1), frequency 20–20,000 Hz, gain −18 to +18 dB and Q 0.2–10. Frequency, gain and Q reuse the existing bell EQ parameter metadata and each has a stable modulation input. Disable multiplies the effective gain after modulation by a smoothed enable value; a settled disabled bell has unity response even when gain is modulated. All eight filter states are allocated; no claim of zero idle CPU cost. The compiler emits a serial cascade of the existing state-variable bell core, without internal graph nodes. Band changes are live parameter changes, not topology changes; patch persistence and presets use normal stable parameter keys.
+
+S1 introduces the processor, catalog, help and generic controls ([PR #229](https://github.com/wgabel/orbit2/pull/229), in review). The dedicated plot is planned in S2: standard logarithmic 20 Hz–20 kHz axis (sample-rate-aware clamp), linear dB axis, actual cumulative response computed from the existing transfer function, one selected band, click/tap to create a point, drag to update frequency and gain, precise numeric controls for frequency/gain/Q, remove/deactivate, explicit capacity feedback and accessible alternatives. Use graph commands with one atomic undo entry for point creation and each completed drag; support pointer capture/cancel and shared pinch precedence. Do not mount live visualization when folded. S3 adds shelf/cut/notch types with response parity; S4 adds optional spectrum through existing capture infrastructure, clearly distinguishing dBFS spectrum from relative response gain. No new plot or gesture is claimed implemented in S1.
+
+See [delivery status](../roadmap/foundation.md#multiband-eq-delivery-6121) and [existing processor response](../editor/visualizations.md).
+
 <a id="feedback-delay-phase-613"></a>
 
 #### Feedback delay (Phase 6.13 — implemented)

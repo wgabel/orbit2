@@ -110,6 +110,10 @@ public static class NodeHelpCatalog
                 "Adjusts selected frequency bands to balance or shape a sound.",
                 ["Reduce a resonant or harsh band in an instrument.",
                  "Emphasize a narrow frequency region for a deliberate timbral effect."]),
+            ["processor.multiband-eq"] = new(
+                "Shapes a signal with up to eight independent parametric EQ bands in series. Disabled bands are neutral.",
+                ["Enable a band and reduce its gain to remove unwanted resonance.",
+                 "Combine broad low-frequency boosts and focused midrange cuts; use headroom when boosting several bands."]),
             ["processor.delay"] = new(
                 "Repeats an audio signal after a configurable time.",
                 ["Place Delay after a melodic voice to create echoes between notes.",

@@ -102,11 +102,23 @@ Deliverable: open a drone node's internal canvas, connect external LFO to a name
 ##### Audio effects
 
 - Implemented (6.12): single-band parametric EQ with continuously modulatable frequency, gain in dB and Q, sharing the state-variable filter core.
+- Staged delivery (6.12.1): [Multiband EQ](#multiband-eq-delivery-6121), eight fixed slots with an interactive response plot.
 - Implemented (6.13): mono feedback delay with free and synchronized timing, fractional delay, audio-rate modulation and live shared BPM.
 - Implemented (6.14): mono algorithmic reverb with audio-rate decay, damping and wet mix, bounded feedback combs and all-pass diffusion.
 - Implemented (6.15): two-voice mono chorus with modulatable rate, depth, base delay and wet mix; shared millisecond parameter unit and conservative output bounds.
 
 Deliverable: several independently configurable drones from one reusable modular architecture.
+
+<a id="multiband-eq-delivery-6121"></a>
+
+##### Multiband EQ delivery (6.12.1)
+
+- S1 — Eight-band bell processor, registry, stable controls, built-in presets and node help (in review; verification pending). [PR #229](https://github.com/wgabel/orbit2/pull/229).
+- S2 — Interactive logarithmic response plot and atomic point editing, numeric/Q controls, mobile gestures and collapsed lifecycle (planned).
+- S3 — Additional filter types with measured response parity (planned).
+- S4 — Optional live spectrum overlay and focused runtime/browser verification (planned).
+
+[Design and DSP contract](../audio/effects.md#multiband-eq-phase-6121).
 
 ## Agent documentation discovery and compliance (AGENT-DOCS)
 
