@@ -23,7 +23,7 @@ The example script is [generate_examples.py](../../tools/agent-kit/examples/gene
 
 - Read the applicable [music instructions](../agents/music-instructions.md), [instrument selection table](../examples/instrument-recipes.md), and genre/score guides from the [music index](../examples/README.md). For a whole piece, define the role-by-section matrix, actual notes and gestures, timing, transitions and ending before constructing the graph.
 - Use small, musically meaningful checkpoints. Test the main voice, then the central musical relationships early. A successful solo is not proof of a successful combined arrangement. Follow [whole-piece gates](../examples/musical-composition-validation.md) and the incremental workflow.
-- Discover actual instrument parameters, types, units, bounds, choices and active ports from the catalog. For pitch use native semitone tracking and correct reference tuning; for articulation use Gate or Trigger according to the instrument. A sequencer in pitch-only mode will not strike a pluck. A velocity cable does not create dynamics if the destination base saturates.
+- Discover actual instrument parameters, types, units, bounds, choices and active ports from the catalog. For pitch use native semitone tracking and correct reference tuning; for articulation use Gate or Trigger according to the instrument. A sequencer in pitch-only mode will not strike a pluck. A velocity cable does not create dynamics if the destination base saturates. The Master Output accepts only one incoming Audio connection; route multiple voices through `processor.mixer` (summed `audio-in`, single `audio-out` to Master). Use incoming connection amounts for relative levels.
 - Design complementary layers, not a mandatory number of nodes. Prefer useful register, rhythmic and timbral differences; retain silence and headroom. Do not copy a positive listener rating to a new variation.
 
 ## 3. Example artifacts
@@ -34,10 +34,10 @@ The executable examples are deliberately short teaching sketches, not a finished
 | --- | --- | --- |
 | lead-checkpoint.orbit2.json | Native pluck, Notes-mode sequencer, pitch/trigger/velocity routing | 32 eighth-note slots at 96 BPM; 10-second loop |
 | two-voice-phrase.orbit2.json | Preserve the lead; add a separate lower marimba response and a second phrase variation | Same loop and tempo; both lines have intentional rests |
-| composite-study.orbit2.json | Instantiate a native drone template twice, wire both to the root master, lay out the child graphs | Continuous sound sketch; manual stop |
+| composite-study.orbit2.json | Instantiate a native drone template twice, sum both through a Mixer into the root master, lay out the child graphs | Continuous sound sketch; manual stop |
 | evidence.json | Exact patch and catalog hashes, offline validation and explicit missing evidence | No measured or listening claims |
 
-The A-minor phrase example uses separate sequencers so the lower response is not a copy of the melody. The pluck and marimba are monophonic; repeated strikes can retune existing tails. Both roles use conservative initial output trims, not measured headroom guarantees. The drone example teaches identity remapping and graph access, not layer balance. Import on stopped transport, start with low listening level, and stop manually. Native import in CI is distinct from actual playback.
+The A-minor phrase example uses separate sequencers so the lower response is not a copy of the melody. The pluck and marimba are monophonic; repeated strikes can retune existing tails. Both roles enter a shared Mixer with conservative initial connection trims; the Mixer is the only source feeding Master Output. These trims are not measured headroom guarantees. The drone example teaches identity remapping and graph access, not layer balance. Import on stopped transport, start with low listening level, and stop manually. Native import in CI is distinct from actual playback.
 
 ## 4. API at a glance
 
