@@ -1635,6 +1635,9 @@ try {
     const multibandToggle = multiband.locator(".node-expand-toggle[aria-expanded=false]");
     if (await multibandToggle.count()) await multibandToggle.click();
     await fitCanvas(responsePage);
+    assert.equal(await multiband.locator(".port-connector").count(), 2, "Multiband EQ exposes only audio input and output");
+    assert.equal(await multiband.getByRole("button", { name: "Input: Audio (Audio)", exact: true }).count(), 1);
+    assert.equal(await multiband.getByRole("button", { name: "Output: Audio (Audio)", exact: true }).count(), 1);
     const multiPlot = multiband.locator(".multiband-eq-plot");
     await multiPlot.waitFor();
     const eqToolbar = multiband.getByRole("group", { name: "EQ band controls" });

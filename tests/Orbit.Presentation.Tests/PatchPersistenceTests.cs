@@ -97,6 +97,16 @@ public sealed class PatchPersistenceTests
         var serializer = new PatchDocumentSerializer();
         var document = serializer.Capture(session, 120, session.GraphId, []);
         var saved = document.RootGraph.Nodes.Single();
+        // The current patch shape must round-trip exactly two real audio sockets.
+        using (var current = serializer.Restore(document, registry))
+        {
+            var currentNode = current.Snapshot.GetNode(node.Id);
+            Assert.Single(currentNode.Inputs);
+            Assert.Single(currentNode.Outputs);
+            Assert.All(currentNode.Parameters, parameter => Assert.Null(parameter.ModulationPortId));
+            Assert.Equal(80, currentNode.Parameters.Single(p => p.Definition.Key == "band-1-frequency").BaseValue);
+            Assert.Equal(6, currentNode.Parameters.Single(p => p.Definition.Key == "band-1-gain").BaseValue);
+        }
         var oldParameters = saved.Parameters.Where(parameter => !parameter.Key.EndsWith("-mode", StringComparison.Ordinal)).ToArray();
         var legacy = document with { RootGraph = document.RootGraph with
         { Nodes = [saved with { Parameters = oldParameters }] } };

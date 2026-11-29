@@ -7,6 +7,7 @@ using Orbit.Domain.Nodes.Generators;
 using Orbit.Domain.Nodes.Outputs;
 using Orbit.Domain.Nodes.Processors;
 using Orbit.Domain.Parameters;
+using Orbit.Domain.Ports;
 using Xunit;
 
 namespace Orbit.Domain.Tests;
@@ -20,8 +21,14 @@ public sealed class MultibandEqTests
         var first = registry.Create(MultibandEqProcessor.NodeType);
         var second = registry.Create(MultibandEqProcessor.NodeType);
         Assert.Equal(40, first.Parameters.Count);
-        Assert.Equal(25, first.Inputs.Count);
-        Assert.Single(first.Outputs);
+        Assert.Equal("audio-in", Assert.Single(first.Inputs).Key);
+        Assert.Equal("audio-out", Assert.Single(first.Outputs).Key);
+        Assert.All(first.Inputs.Concat(first.Outputs), port => Assert.Equal(SignalType.Audio, port.SignalType));
+        Assert.All(first.Parameters, parameter =>
+        {
+            Assert.False(parameter.Definition.CanModulate);
+            Assert.Null(parameter.ModulationPortId);
+        });
         Assert.Equal(first.Parameters.Select(p => p.Definition.Key), second.Parameters.Select(p => p.Definition.Key));
         Assert.Empty(first.Parameters.Select(p => p.Id).Intersect(second.Parameters.Select(p => p.Id)));
         for (var band = 1; band <= MultibandEqProcessor.BandCount; band++)
@@ -56,7 +63,9 @@ public sealed class MultibandEqTests
         session.Execute(new SetParameterValueCommand(graphId, new(eq.Id, mode.Id), (int)MultibandEqMode.LowCut));
         var cut = session.Snapshot.GetNode(eq.Id);
         Assert.False(cut.IsParameterActive(cut.Parameters.Single(p => p.Id == gain.Id)));
-        Assert.False(cut.IsInputActive(gain.ModulationPortId!.Value));
+        Assert.Null(gain.ModulationPortId);
+        Assert.Single(cut.Inputs);
+        Assert.Single(cut.Outputs);
         Assert.Equal(eq.Inputs.Select(p => p.Id), cut.Inputs.Select(p => p.Id));
         var changed = compiler.Compile(session.Snapshot);
         Assert.NotEqual(original.Source, changed.Source);
@@ -86,6 +95,8 @@ public sealed class MultibandEqTests
         Assert.Equal(before.Source, after.Source);
         Assert.Equal(before.Controls.Select(c => c.Name), after.Controls.Select(c => c.Name));
         Assert.Contains("eq_band_8", after.Source);
+        Assert.All(after.Controls.Where(c => c.Address.NodeId == eq.Id), control => Assert.Null(control.MeterName));
+        Assert.Equal(32, after.Controls.Count(c => c.Address.NodeId == eq.Id));
         Assert.NotEqual(before.InitialControlValues().Values.ToArray(), after.InitialControlValues().Values.ToArray());
     }
 }

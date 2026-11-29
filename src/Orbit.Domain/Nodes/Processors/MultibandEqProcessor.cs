@@ -3,7 +3,7 @@ using Orbit.Domain.Ports;
 
 namespace Orbit.Domain.Nodes.Processors;
 
-/// <summary>Eight independently enabled mono EQ filters with stable band parameter and port keys.</summary>
+/// <summary>Eight independently enabled mono EQ filters with stable band parameter keys and audio-only routing.</summary>
 public sealed class MultibandEqProcessor : AudioEffectProcessor
 {
     public const string NodeType = "processor.multiband-eq";
@@ -12,7 +12,8 @@ public sealed class MultibandEqProcessor : AudioEffectProcessor
     public MultibandEqProcessor(Guid id) : this(id, CreateParameters()) { }
 
     private MultibandEqProcessor(Guid id, Parameter[] parameters)
-        : base(id, NodeType, "Multiband EQ", parameters, CreateInputs(parameters),
+        : base(id, NodeType, "Multiband EQ", parameters,
+            [new PortDefinition(Guid.NewGuid(), "audio-in", "Audio", PortDirection.Input, SignalType.Audio)],
             [new PortDefinition(Guid.NewGuid(), "audio-out", "Audio", PortDirection.Output, SignalType.Audio)]) { }
 
     public static string BandKey(int band, string parameter)
@@ -65,27 +66,17 @@ public sealed class MultibandEqProcessor : AudioEffectProcessor
                 var definition = template with
                 {
                     Key = BandKey(band, template.Key), Name = $"Band {band} {template.Name}",
+                    CanModulate = false,
                     ActiveWhen = template.Key == "gain"
                         ? new ParameterActivation(BandKey(band, "mode"), (int)MultibandEqMode.Bell,
                             Or: new(BandKey(band, "mode"), (int)MultibandEqMode.LowShelf,
                                 Or: new(BandKey(band, "mode"), (int)MultibandEqMode.HighShelf)))
                         : template.ActiveWhen
                 };
-                parameters.Add(new Parameter(Guid.NewGuid(), definition, Guid.NewGuid()));
+                parameters.Add(new Parameter(Guid.NewGuid(), definition));
             }
         }
         return parameters.ToArray();
     }
 
-    private static IEnumerable<PortDefinition> CreateInputs(IEnumerable<Parameter> parameters)
-    {
-        yield return new PortDefinition(Guid.NewGuid(), "audio-in", "Audio", PortDirection.Input, SignalType.Audio);
-        foreach (var parameter in parameters)
-        {
-            if (parameter.ModulationPortId is Guid id)
-                yield return new PortDefinition(id, parameter.Definition.Key + "-modulation-in",
-                    parameter.Definition.Name, PortDirection.Input, SignalType.Modulation, FanIn: FanInPolicy.Sum)
-                { ActiveWhen = parameter.Definition.ActiveWhen };
-        }
-    }
 }
