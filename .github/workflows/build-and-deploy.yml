@@ -90,6 +90,10 @@ jobs:
           if dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/composite-preview-invalid.json"; then
             echo "Native import unexpectedly accepted cross-scope endpoint"; exit 1
           fi
+          dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/macro-preview-valid.json"
+          if dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/macro-preview-invalid.json"; then
+            echo "Native import unexpectedly accepted out-of-range macro"; exit 1
+          fi
       # Rebuild the tracked stylesheet and reject stale output or invalid tokens.
       - name: Generate and test design tokens
         if: steps.changes.outputs.runtime == 'true'
