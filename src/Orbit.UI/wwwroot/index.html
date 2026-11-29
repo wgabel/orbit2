@@ -22,6 +22,32 @@
 
     <!-- Framework-provided script loads .NET WASM and invokes the C# entry point. -->
     <script src="_framework/blazor.webassembly#[.{fingerprint}].js" autostart="false"></script>
+    <script id="orbit-numeric-input-selection">
+        // One delegated handler also covers dynamically rendered and nested editors.
+        // Select on focus, then restore selection after the initial native pointer click
+        // (which may otherwise place a caret). Subsequent clicks remain native.
+        (() => {
+            const numericField = target => target instanceof HTMLInputElement &&
+                !target.disabled && !target.readOnly &&
+                target.matches('input[type="number"], input[type="text"][inputmode="decimal"], input[type="text"][inputmode="numeric"]');
+            let initialPointerField = null;
+            document.addEventListener("pointerdown", event => {
+                initialPointerField = event.isPrimary && event.button === 0 &&
+                    numericField(event.target) && document.activeElement !== event.target
+                    ? event.target : null;
+            }, true);
+            document.addEventListener("pointercancel", () => { initialPointerField = null; }, true);
+            document.addEventListener("focusin", event => {
+                if (numericField(event.target)) event.target.select();
+            });
+            document.addEventListener("click", event => {
+                const field = initialPointerField;
+                initialPointerField = null;
+                if (event.detail > 0 && field === event.target && document.activeElement === field &&
+                    numericField(field)) field.select();
+            });
+        })();
+    </script>
     <script id="orbit-startup">
         // Revalidate only before an editor session starts. Never interrupt playback or edit state.
         (async () => {
