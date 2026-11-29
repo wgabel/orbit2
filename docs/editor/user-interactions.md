@@ -117,3 +117,8 @@ The existing melody editor tab bar opens Humanize. Native select/number inputs c
 ### Direct canvas connection amount slider
 
 The native horizontal rail previews the amount locally. Release the pointer or finish the keyboard edit to commit once. Escape, pinch takeover, pointer cancellation and unexpected capture loss discard the draft. The rail owns its gestures without opening the inspector. Use the wire outside the rail to select the connection or open its context menu. Typed event badges still select the connection. Activate the value above the rail to enter an exact number on the canvas. Enter or valid blur commits once; invalid Enter shows validation, invalid blur discards, and Escape or pinch cancels. Native input focus and the value button exclude performance keyboard capture. See the [slider design](connection-amount-slider.md) for the commit contract.
+
+
+### Compact connection amount badge (6.19.5-S5)
+
+Drag the numerical badge horizontally with one finger or mouse to preview relative amount changes (four screen pixels per step); release commits one change. Click/tap without horizontal movement beyond the threshold, or activate with Enter/Space, for exact inline entry. Arrow/Page/Home/End adjust with one commit per completed keyboard gesture. Escape, pointer cancellation and two-finger navigation cancel unfinished edits. The wire outside the badge still selects the inspector. This replaces permanent connection rails; event badges and label visibility modes are unchanged.
