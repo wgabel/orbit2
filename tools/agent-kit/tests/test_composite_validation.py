@@ -7,7 +7,7 @@ import sys
 import unittest
 from uuid import uuid4
 
-from orbit2 import Catalog, Patch, validate_patch
+from orbit2 import Catalog, Patch, PatchValidationError, validate_patch
 
 
 def load_templates(directory):
@@ -52,6 +52,40 @@ def invalid_endpoint(document):
     return document
 
 
+def instance_example(catalog):
+    patch = Patch.create("Independent composite instruments", catalog=catalog)
+    master = patch.add_node("output.master")
+    root_id = patch.list_graph_ids()[0]
+    master_port = next(port["id"] for node in patch.get_graph(root_id)["nodes"]
+                       if node["id"] == master.id for port in node["ports"]
+                       if port["key"] == "audio-in")
+    first, first_id = patch.with_composite("preset.drone.layered-fifth")
+    second, second_id = first.with_composite("preset.drone.layered-fifth")
+    node = next(n for n in second.get_graph(root_id)["nodes"] if n["id"] == first_id)
+    output_id = node["composite"]["outputs"][0]["id"]
+    connected, _ = second.with_connection(root_id, first_id, output_id,
+                                          master.id, master_port, amount=0.2)
+    return patch, first, connected, first_id, second_id
+
+
+def identities(value):
+    """Native identity/reference values, excluding derived boundary keys."""
+    from uuid import UUID
+    found = set()
+    if isinstance(value, dict):
+        for item in value.values():
+            found.update(identities(item))
+    elif isinstance(value, list):
+        for item in value:
+            found.update(identities(item))
+    elif isinstance(value, str):
+        try:
+            found.add(UUID(value))
+        except ValueError:
+            pass
+    return found
+
+
 class CompositeValidationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -72,6 +106,75 @@ class CompositeValidationTests(unittest.TestCase):
                 self.assertFalse(validate_patch(document, self.catalog).is_valid)
         document = nested_example(self.data)
         self.assertTrue(validate_patch(document, self.catalog, allow_composites=True).is_valid)
+
+    def test_independent_composite_instances_and_scoped_operations(self):
+        templates = load_templates(self.data)
+        self.assertEqual(set(templates), set(self.catalog.list_composite_templates()))
+        for key, entry in templates.items():
+            with self.subTest(key=key):
+                a = self.catalog.instantiate_composite(key)
+                b = self.catalog.instantiate_composite(key)
+                self.assertFalse(identities(a) & identities(b))
+                self.assertFalse(identities(a) & identities(entry["node"]))
+                self.assertTrue(validate_patch(wrap(a), self.catalog, allow_composites=True).is_valid)
+
+        original, first, connected, first_id, second_id = instance_example(self.catalog)
+        root_id = original.list_graph_ids()[0]
+        self.assertEqual(1, len(original.get_graph(root_id)["nodes"]))
+        self.assertEqual(2, len(first.get_graph(root_id)["nodes"]))
+        self.assertEqual([], first.get_graph(root_id)["connections"])
+        root = connected.get_graph(root_id)
+        self.assertEqual(3, len(root["nodes"]))
+        self.assertEqual(1, len(root["connections"]))
+        a, b = [next(n for n in root["nodes"] if n["id"] == identity)
+                for identity in (first_id, second_id)]
+        self.assertFalse(identities(a) & identities(b))
+        child = a["composite"]["graph"]
+        self.assertIn(child["id"], connected.list_graph_ids())
+        snapshot = connected.get_graph(child["id"])
+        snapshot["nodes"].clear()
+        self.assertEqual(child, connected.get_graph(child["id"]))
+        before = connected.to_dict()
+        with self.assertRaises(PatchValidationError):
+            connected.with_connection(root_id, child["nodes"][0]["id"],
+                                      child["nodes"][0]["ports"][0]["id"], first_id,
+                                      a["composite"]["inputs"][0]["id"])
+        self.assertEqual(before, connected.to_dict())
+        with self.assertRaises(KeyError):
+            connected.with_composite("preset.drone.layered-fifth", graph_id=str(uuid4()))
+        nested, nested_id = connected.with_composite("preset.drone.layered-fifth",
+                                                      graph_id=child["id"])
+        self.assertIn(nested_id, {n["id"] for n in nested.get_graph(child["id"])["nodes"]})
+        self.assertEqual(before, connected.to_dict())
+        self.assertTrue(nested.validate().is_valid)
+
+    def test_macro_reference_remapping_and_scoped_leaf_edit(self):
+        from orbit2.composites import clone_template
+        original = json.loads((self.data / "deferred-macro-input.json").read_text())
+        node = original["rootGraph"]["nodes"][0]
+        clone = clone_template(node)
+        self.assertFalse(identities(node) & identities(clone))
+        self.assertTrue(validate_patch(wrap(clone), self.catalog, allow_composites=True).is_valid)
+        composite = clone["composite"]
+        self.assertEqual(composite["inputs"][0]["id"], composite["macros"][0]["modulationInputId"])
+        graph = composite["graph"]
+        oscillator = graph["nodes"][0]
+        target = composite["macros"][0]["bindings"][0]["target"]
+        self.assertEqual(oscillator["id"], target["nodeId"])
+        self.assertIn(target["parameterId"], {p["id"] for p in oscillator["parameters"]})
+        patch = Patch.load(self.data / "deferred-macro-input.json", catalog=self.catalog,
+                           allow_composites=True)
+        child = node["composite"]["graph"]
+        before = patch.to_dict()
+        edited = patch.with_parameters(child["id"], child["nodes"][0]["id"], {"frequency": 330})
+        saved = edited.get_graph(child["id"])["nodes"][0]
+        self.assertEqual(330, next(p["baseValue"] for p in saved["parameters"] if p["key"] == "frequency"))
+        self.assertEqual(node["composite"]["macros"],
+                         edited.to_dict()["rootGraph"]["nodes"][0]["composite"]["macros"])
+        self.assertEqual(before, patch.to_dict())
+        with self.assertRaises(ValueError):
+            patch.with_parameters(child["id"], child["nodes"][0]["id"], {"frequency": -1})
+        self.assertEqual(before, patch.to_dict())
 
     def test_graph_scope_mirrors_racks_and_layout_rejections(self):
         original = nested_example(self.data)
@@ -146,6 +249,8 @@ if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--fixtures":
         directory = Path(sys.argv[2])
         catalog = Catalog.load(directory)
+        _, _, instances, _, _ = instance_example(catalog)
+        instances.save(directory / "composite-instances.json")
         good = nested_example(directory)
         bad = invalid_endpoint(good)
         validate_patch(good, catalog, allow_composites=True).raise_for_errors()
