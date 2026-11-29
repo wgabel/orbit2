@@ -144,6 +144,6 @@ On the expanded EQ node's plot, primary mouse/touch/pen down captures a point or
 
 S3a (merged; [PR #232](https://github.com/wgabel/orbit2/pull/232)): the selected band's filter type uses the ordinary accessible choice editor. Bell and shelf points retain two-axis dragging; cut and notch points use the frequency axis only, anchored at 0 dB. Q remains editable. No new gestures are introduced; shared cancellation and history rules are unchanged.
 
-### Multiband EQ spectrum comparison (6.12.1-S4, verification pending)
+### Multiband EQ spectrum comparison (6.12.1-S4, verification pending, [PR #243](https://github.com/wgabel/orbit2/pull/243))
 
 The expanded EQ plot automatically observes its input during playback. The native Out button in the spectrum-axis footer toggles measured output comparison with click/tap or Enter/Space and exposes its state with `aria-pressed`. It is presentation-only; it neither creates a point nor changes graph/history/playback. Spectrum paths and status text are pointer-transparent, and the existing plot drag, cancellation and pinch precedence are unchanged. Collapsing the node releases both observations; expanding starts with input only.
