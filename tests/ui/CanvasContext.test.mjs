@@ -117,3 +117,26 @@ test('connection exact input is not captured as a mouse range rail', () => {
         assert.equal(captures, 0);
     } finally { controller.dispose(); }
 });
+
+test('connection badge captures mouse drag and cancels on two-finger takeover', () => {
+    const { viewport, receiver, emit, make, calls } = fixture();
+    const savedPointer = globalThis.PointerEvent;
+    globalThis.PointerEvent = class { constructor(type, options) { Object.assign(this, options, { type }); } };
+    const badge = make('connection', true);
+    const closest = badge.closest.bind(badge);
+    badge.closest = selector => ['.connection-amount-value', '.connection-amount-slider'].includes(selector) ? badge : closest(selector);
+    let captured, canceled;
+    badge.setPointerCapture = id => { captured = id; };
+    badge.dispatchEvent = event => { canceled = event; };
+    const controller = mountContextInput(viewport, receiver);
+    try {
+        emit('pointerdown', { target: badge, pointerType: 'mouse', isPrimary: true });
+        assert.equal(captured, 1);
+        assert.ok(emit('keydown', { target: badge, key: 'ArrowRight' }).prevented);
+        emit('pointerdown', { target: badge, isPrimary: true });
+        assert.ok(emit('pointerdown', { pointerId: 2, target: make('node', true) }).stopped);
+        assert.equal(canceled.type, 'pointercancel');
+        assert.equal(canceled.pointerId, 1);
+        assert.equal(calls[0].method, 'BeginUniversalPinchAsync');
+    } finally { controller.dispose(); globalThis.PointerEvent = savedPointer; }
+});

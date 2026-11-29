@@ -912,18 +912,34 @@ try {
     await compact.getByRole("button", { name: "Hide plot" }).click();
     await compact.locator("canvas").waitFor({ state: "detached" });
     await fitCanvas(page);
-    // Use the direct rail without selecting the cable or opening the inspector.
+    // Use the compact amount badge without selecting the cable or opening the inspector.
     // The focusable wire remains the entry point for exact inspector edits.
     const wire = page.locator(".connection-modulation .connection-hit");
     const labelMode = page.locator("#connection-label-mode");
     const badges = page.locator(".connection-amount-badge");
     assert.equal(await labelMode.inputValue(), "All");
-    const amountLabel = value => badges.filter({ has: page.locator(`input[aria-valuetext="${value}"]`) });
-    const rail = amountLabel("+100 Hz").getByRole("slider");
+    const amountLabel = value => badges.filter({ has: page.locator(`button[data-amount-text="${value}"]`) });
+    const rail = amountLabel("+100 Hz").getByRole("button", { name: "Edit exact connection amount" });
+    assert.equal(await badges.locator('input[type="range"]').count(), 0);
+    const dragBox = await rail.boundingBox();
+    assert.ok(dragBox);
+    const dragX = dragBox.x + dragBox.width / 2, dragY = dragBox.y + dragBox.height / 2;
+    await page.mouse.move(dragX, dragY);
+    await page.mouse.down();
+    await page.mouse.move(dragX + 8, dragY);
+    await amountLabel("+104 Hz").waitFor();
+    assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
+    await page.mouse.up();
+    initialRevision++;
+    await status.filter({ hasText: new RegExp(`^Playing revision ${initialRevision}$`) }).waitFor({ timeout: 15000 });
+    assert.equal(await badges.locator(".connection-amount-exact").count(), 0);
+    await editButton(page, "Undo").click();
+    initialRevision++;
+    await status.filter({ hasText: new RegExp(`^Playing revision ${initialRevision}$`) }).waitFor({ timeout: 15000 });
     await rail.focus();
     await page.keyboard.down("ArrowRight");
     await page.keyboard.down("ArrowRight");
-    await page.locator('.connection-amount-slider input[aria-valuetext="+104 Hz"]').waitFor();
+    await page.locator('.connection-amount-slider button[data-amount-text="+104 Hz"]').waitFor();
     assert.equal(await status.innerText(), `Playing revision ${initialRevision}`);
     assert.equal(await page.locator(".connection-amount-editor").count(), 0);
     await page.keyboard.press("Escape");

@@ -1,5 +1,4 @@
 @namespace Orbit.UI.Components.Canvas
-@using System.Globalization
 @using Microsoft.AspNetCore.Components.Web
 @using Orbit.Application.Graphs.Snapshots
 @using Orbit.Presentation.Canvas
@@ -19,24 +18,15 @@
     else
     {
         <button type="button" class="connection-amount-value" aria-label="Edit exact connection amount"
-                title="@AmountText" disabled="@Disabled" @onclick="BeginExact"
-                @onkeydown:stopPropagation @onkeyup:stopPropagation>
+                title="Drag left/right to adjust; click to enter exact amount" disabled="@Disabled"
+                data-amount-text="@AmountText" @onclick="ActivateValue"
+                @onpointerdown="BeginPointer" @onpointermove="MovePointer" @onpointerup="EndPointer"
+                @onpointerup:stopPropagation @onpointercancel="CancelPointer" @onlostpointercapture="CancelPointer"
+                @onkeydown="KeyDown" @onkeydown:stopPropagation @onkeyup="KeyUp" @onkeyup:stopPropagation
+                @onblur="Blur">
             @AmountText@if (Wire.Dormant) { <span class="connection-badge-inactive"> inactive</span> }
         </button>
     }
-    <div class="parameter-track">
-        <span class="parameter-rail" aria-hidden="true"></span>
-        <input type="range" aria-label="@Wire.Description" aria-valuetext="@AmountText"
-               min="@Position(ConnectionAmountSliderRange.PositionMinimum)"
-               max="@Position(ConnectionAmountSliderRange.PositionMaximum)"
-               step="@Position(ConnectionAmountSliderRange.PositionStep)"
-               @bind:get="Position(range.ToPosition(Amount))" @bind:set="Preview" @bind:event="oninput"
-               disabled="@(Disabled || exactText is not null)"
-               @onpointerdown="BeginPointer" @onpointerup="EndPointer" @onpointerup:stopPropagation
-               @onpointercancel="CancelPointer" @onlostpointercapture="CancelPointer"
-               @onkeydown="KeyDown" @onkeydown:stopPropagation @onkeyup="KeyUp" @onkeyup:stopPropagation
-               @onblur="Blur" />
-    </div>
     @if (error is not null)
     {
         <span role="alert">@error</span>
@@ -58,6 +48,10 @@
     private GraphSnapshot? previousGraph;
     private long previousGeneration;
     private long? pointerId;
+    private double pointerStartX;
+    private double pointerStartAmount;
+    private bool dragged;
+    private const double PixelsPerStep = 4;
     private readonly HashSet<string> keys = [];
     private string? error;
     private string? exactText;
@@ -134,7 +128,6 @@
         Complete();
     }
 
-    private static string Position(double value) => value.ToString("R", CultureInfo.InvariantCulture);
     private static bool IsRangeKey(string key) => key is "ArrowLeft" or "ArrowRight" or "ArrowUp" or "ArrowDown"
         or "Home" or "End" or "PageUp" or "PageDown";
 
@@ -144,23 +137,47 @@
         draft ??= ConnectionAmountDraft.Begin(WorkspaceGeneration, Graph, Wire.Id, range);
     }
 
+    private void ActivateValue(MouseEventArgs args)
+    {
+        // Pointer activation is handled on release; keyboard/assistive clicks have no pointer detail.
+        if (args.Detail == 0) BeginExact();
+    }
+
     private void BeginPointer(PointerEventArgs args)
     {
         if (Disabled || exactText is not null || args.Button != 0 || !args.IsPrimary || pointerId is not null) return;
         if (keys.Count != 0) Cancel();
         pointerId = args.PointerId;
+        pointerStartX = args.ClientX;
+        pointerStartAmount = Wire.Amount;
+        dragged = false;
         Begin();
     }
 
-    private void Preview(string? value)
+    private void MovePointer(PointerEventArgs args)
     {
-        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var position))
-            draft?.Preview(position);
+        if (args.PointerId != pointerId || draft is null) return;
+        var delta = args.ClientX - pointerStartX;
+        if (!dragged && Math.Abs(delta) < PixelsPerStep) return;
+        dragged = true;
+        var steps = Math.Truncate(delta / PixelsPerStep);
+        PreviewRelative(pointerStartAmount, steps);
+    }
+
+    private void PreviewRelative(double origin, double steps)
+    {
+        if (draft is null) return;
+        if (steps == 0) { draft.PreviewExact(origin); return; }
+        var position = range.ToPosition(origin) + steps * ConnectionAmountSliderRange.PositionStep;
+        draft.PreviewExact(range.FromPosition(position));
     }
 
     private void EndPointer(PointerEventArgs args)
     {
-        if (args.PointerId == pointerId && args.Button == 0) Complete();
+        if (args.PointerId != pointerId || args.Button != 0) return;
+        MovePointer(args);
+        if (dragged) Complete();
+        else { Cancel(); BeginExact(); }
     }
 
     private void CancelPointer(PointerEventArgs args)
@@ -175,6 +192,16 @@
         {
             keys.Add(args.Key);
             Begin();
+            if (draft is null) return;
+            if (args.Key == "Home") draft.PreviewExact(range.Minimum);
+            else if (args.Key == "End") draft.PreviewExact(range.Maximum);
+            else PreviewRelative(Amount, args.Key switch
+            {
+                "ArrowLeft" or "ArrowDown" => -1,
+                "PageDown" => -10,
+                "PageUp" => 10,
+                _ => 1
+            });
         }
     }
 
@@ -202,6 +229,7 @@
         draft?.Cancel();
         draft = null;
         pointerId = null;
+        dragged = false;
         keys.Clear();
         exactText = null;
         focusExact = false;

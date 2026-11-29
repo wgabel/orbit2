@@ -47,11 +47,11 @@ export function mountContextInput(viewport, receiver) {
         if (!navigation) { suppressClick = false; blockedRange = null; }
         if (viewport.querySelector('.canvas-context-overlay') && !viewport.contains(event.target))
             receiver.invokeMethodAsync('DismissContextAsync').catch(() => {});
-        const rail = viewport.contains(event.target) && event.target.closest('.connection-amount-slider input[type="range"]');
+        const amountBadge = viewport.contains(event.target) && event.target.closest('.connection-amount-value');
         if (event.pointerType !== 'touch') {
             cancel();
-            if (rail && event.button === 0 && event.isPrimary && !rail.disabled)
-                rail.setPointerCapture(event.pointerId);
+            if (amountBadge && event.button === 0 && event.isPrimary && !amountBadge.disabled)
+                amountBadge.setPointerCapture(event.pointerId);
             return;
         }
         active.add(event.pointerId);
@@ -59,7 +59,7 @@ export function mountContextInput(viewport, receiver) {
         if (navigation) { consume(event); return; }
         if (!swallowed && event.button === 0 && !viewport.querySelector('.canvas-context-overlay') && isWorld(event.target)) {
             const range = event.target.closest('input[type="range"]');
-            contacts.set(event.pointerId, { ...point(event), target: event.target, range, value: range?.value });
+            contacts.set(event.pointerId, { ...point(event), target: event.target, range, value: range?.value, amountBadge });
             if (contacts.size === 2) {
                 const [first, second] = contacts.values();
                 navigation = new Set([first.id, second.id]);
@@ -75,6 +75,12 @@ export function mountContextInput(viewport, receiver) {
                     blockedRange.element.value = blockedRange.value;
                     syntheticCancel = true;
                     try { first.range.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true,
+                        pointerId: first.id, pointerType: 'touch' })); }
+                    finally { syntheticCancel = false; }
+                }
+                if (first.amountBadge) {
+                    syntheticCancel = true;
+                    try { first.amountBadge.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true,
                         pointerId: first.id, pointerType: 'touch' })); }
                     finally { syntheticCancel = false; }
                 }
@@ -148,6 +154,11 @@ export function mountContextInput(viewport, receiver) {
     };
     const key = event => {
         if (!navigation) blockedRange = null;
+        if (event.target.closest('.connection-amount-value') &&
+            ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+            event.preventDefault();
+            return;
+        }
         if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
         const target = contextTarget(viewport, event.target);
         if (!target) return;
