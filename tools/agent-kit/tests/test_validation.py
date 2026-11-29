@@ -18,6 +18,14 @@ class ValidationTests(unittest.TestCase):
         cls.contract = json.loads((cls.data / "patch-contract.json").read_text())
 
     def test_deferred_macro_contract_is_native_shape_not_offline_support(self):
+        support = self.contract["compositeSupport"]
+        for capability in ("optIn", "structuralValidation", "losslessLoadSave",
+                           "templateInstantiation", "scopedGraphEditing",
+                           "staticMacroAuthoring", "staticMacroEditing",
+                           "modulationInputPreservation"):
+            self.assertTrue(support[capability], capability)
+        self.assertFalse(support["modulationInputAuthoring"])
+        self.assertFalse(support["offlineDspExecution"])
         feature = self.contract["deferredFeatures"]["compositeMacroModulation"]
         self.assertEqual("modulationInputId", feature["field"])
         self.assertTrue(feature["nativePersistence"])
