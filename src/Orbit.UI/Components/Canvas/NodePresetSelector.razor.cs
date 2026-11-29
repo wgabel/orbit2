@@ -10,7 +10,6 @@ public partial class NodePresetSelector
 {
     [Inject] private NodePresetService Catalog { get; set; } = default!;
     [Parameter, EditorRequired] public GraphNodeSnapshot Node { get; set; } = default!;
-    [Parameter] public NodeAppearance? Appearance { get; set; }
     [Parameter] public EventCallback<NodePresetApplyRequest> OnApply { get; set; }
     [Parameter] public EventCallback<Guid> OnManage { get; set; }
     [Parameter] public long CatalogRevision { get; set; }
