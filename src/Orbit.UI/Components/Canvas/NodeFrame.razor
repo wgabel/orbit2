@@ -126,7 +126,7 @@
                            OnParameterGestureEnded="OnParameterGestureEnded" ModulationRanges="@ModulationRanges"
                            EffectiveValues="@EffectiveValues" MacroOwnerships="@MacroOwnerships" />
     }
-    else if (ShowFullControls && Node.Parameters.Count > 0 && Node.TypeKey != NoteSequencerGenerator.NodeType)
+    @if (ShowFullControls && Node.Parameters.Count > 0 && Node.TypeKey != NoteSequencerGenerator.NodeType && Node.TypeKey != MultibandEqProcessor.NodeType)
     {
         <div class="node-parameters">
             @foreach (var parameter in Node.Parameters.Where(Node.IsParameterActive).Where(p => Node.TypeKey != NoteSequencerGenerator.NodeType || !NoteSequencerGenerator.IsPatternParameter(p.Definition.Key)).OrderByDescending(parameter => parameter.Definition.Choices is not null))

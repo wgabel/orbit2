@@ -43,6 +43,15 @@ test("folded nodes mount no property editors; expanded nodes use the originals o
     assert.match(leafControls, /EffectiveValue="@GetEffective\(parameter\.Id\)"/);
 });
 
+test("Multiband EQ mounts only its dedicated expanded editor, not duplicate generic parameters", async () => {
+    assert.match(component, /@if \(ShowFullControls && Node\.TypeKey == MultibandEqProcessor\.NodeType\)\s*\{\s*<MultibandEqEditor\b/);
+    assert.match(component, /@if \(ShowFullControls && Node\.Parameters\.Count > 0[^\n]*&& Node\.TypeKey != MultibandEqProcessor\.NodeType\)\s*\{\s*<div class="node-parameters">/);
+    assert.equal((component.match(/<MultibandEqEditor\b/g) ?? []).length, 1);
+    const editor = await readFile(new URL("../../src/Orbit.UI/Components/Canvas/MultibandEqEditor.razor", import.meta.url), "utf8");
+    assert.match(editor, /^@using Microsoft\.AspNetCore\.Components\.Web$/m);
+    assert.match(editor, /<ParameterSlider\b/);
+});
+
 test("composite macros reuse the slider only on always-full composite wrappers", async () => {
     const start = component.indexOf("@if (Node.Composite is { } composite)");
     const end = component.indexOf("@if (Node.TypeKey is InputRack.NodeType or OutputRack.NodeType)", start);
