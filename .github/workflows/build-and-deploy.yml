@@ -169,6 +169,9 @@ jobs:
         env:
           ORBIT_FAUST_DIR: ${{ runner.temp }}/orbit-faust/node_modules/@grame/faustwasm
           ORBIT_BENCH_SECONDS: '1'
+          # Correctness-only runs need independent processors, not five timing samples.
+          # Keep equal repeat counts for full/both so report parity remains exact.
+          ORBIT_BENCH_REPEATS: ${{ steps.changes.outputs.benchmark == 'regression' && '3' || '5' }}
           ORBIT_BENCHMARK_MODE: ${{ steps.changes.outputs.benchmark }}
         run: |
           dotnet run --project tests/Orbit.Audio.Probe/Orbit.Audio.Probe.csproj --configuration Release --no-build -- --benchmark "$RUNNER_TEMP/orbit-benchmark"
