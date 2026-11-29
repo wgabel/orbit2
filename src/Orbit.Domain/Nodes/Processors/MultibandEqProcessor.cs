@@ -62,7 +62,15 @@ public sealed class MultibandEqProcessor : AudioEffectProcessor
             foreach (var template in new[] { ParametricEqProcessor.FrequencyDefinition,
                          ParametricEqProcessor.GainDefinition, ParametricEqProcessor.QualityDefinition })
             {
-                var definition = template with { Key = BandKey(band, template.Key), Name = $"Band {band} {template.Name}" };
+                var definition = template with
+                {
+                    Key = BandKey(band, template.Key), Name = $"Band {band} {template.Name}",
+                    ActiveWhen = template.Key == "gain"
+                        ? new ParameterActivation(BandKey(band, "mode"), (int)MultibandEqMode.Bell,
+                            Or: new(BandKey(band, "mode"), (int)MultibandEqMode.LowShelf,
+                                Or: new(BandKey(band, "mode"), (int)MultibandEqMode.HighShelf)))
+                        : template.ActiveWhen
+                };
                 parameters.Add(new Parameter(Guid.NewGuid(), definition, Guid.NewGuid()));
             }
         }
@@ -76,7 +84,8 @@ public sealed class MultibandEqProcessor : AudioEffectProcessor
         {
             if (parameter.ModulationPortId is Guid id)
                 yield return new PortDefinition(id, parameter.Definition.Key + "-modulation-in",
-                    parameter.Definition.Name, PortDirection.Input, SignalType.Modulation, FanIn: FanInPolicy.Sum);
+                    parameter.Definition.Name, PortDirection.Input, SignalType.Modulation, FanIn: FanInPolicy.Sum)
+                { ActiveWhen = parameter.Definition.ActiveWhen };
         }
     }
 }

@@ -18,8 +18,8 @@ public sealed class MultibandEqFaustEmitter : IFaustNodeEmitter
             var mode = (MultibandEqMode)context.ConstantParameter(Key("mode"));
             var gain = MultibandEqProcessor.UsesGain(mode) ? context.Parameter(Key("gain")) : "0.0";
             var quality = context.Parameter(Key("q"));
-            // Gate the effective gain after modulation; zero gain is exactly unity.
-            // Smoothing the enable control avoids an instantaneous gain jump.
+            // Bell/shelf modes gate gain; cut/notch modes blend dry and wet.
+            // Smoothing the enable control avoids an instantaneous transition.
             var enabled = context.Parameter(Key("enabled"), initializeAtTarget: true);
             var stage = FormattableString.Invariant($"eq_band_{band}");
             stages.Add($"{stage} = {FaustStateVariableFilter.EmitEqBand(mode, input, frequency, gain, quality, enabled)};");
