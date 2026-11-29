@@ -47,6 +47,8 @@ public partial class NodeFrame
     [Parameter] public EventCallback<PointerEventArgs> OnInputPointerDown { get; set; }
     [Parameter] public EventCallback<ParameterEditRequest> OnParameterEdit { get; set; }
     [Parameter] public EventCallback<Orbit.Application.Graphs.Commands.SetMultibandEqBandCommand> OnEqBandEdit { get; set; }
+    [Parameter] public Func<Orbit.Application.Graphs.Commands.MoveMultibandEqBandCommand, Guid, Task<bool>>? DispatchEqBandMove { get; set; }
+    [Parameter] public EventCallback<EqBandGestureEnd> OnEqGestureEnd { get; set; }
     [Parameter] public EventCallback<MacroEditRequest> OnMacroEdit { get; set; }
     [Parameter] public EventCallback<NodeAuditionRequest> OnAudition { get; set; }
     [Parameter] public EventCallback<NodePresetApplyRequest> OnPresetApply { get; set; }

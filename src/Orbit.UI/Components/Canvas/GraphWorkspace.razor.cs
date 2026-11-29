@@ -593,6 +593,37 @@ public partial class GraphWorkspace : IAsyncDisposable
 
     private (Guid GraphId, Guid GestureId)? canvasParameterGesture;
 
+    private async Task<bool> MoveEqBandAsync(MoveMultibandEqBandCommand command, Guid gestureId)
+    {
+        if (disposed || switchingWorkspace || command.GraphId != Canvas.Snapshot.GraphId) return false;
+        Error = null;
+        try
+        {
+            var result = session.Execute(command, gestureId);
+            if (result.SubscriberErrors.Count > 0)
+                Error = "The graph was committed, but a view failed to update: " + result.SubscriberErrors[0].Message;
+            await InvokeAsync(StateHasChanged);
+            return result.Changed;
+        }
+        catch (Exception exception)
+        {
+            Error = exception.Message;
+            await InvokeAsync(StateHasChanged);
+            return false;
+        }
+    }
+
+    private void FinishEqGesture(EqBandGestureEnd end)
+    {
+        if (disposed || switchingWorkspace) return;
+        try
+        {
+            if (end.Cancel) session.CancelParameterGesture(end.GestureId);
+            else session.CompleteHistoryGesture(end.GestureId);
+        }
+        catch (Exception exception) { Error = exception.Message; }
+    }
+
     private void EditEqBand(SetMultibandEqBandCommand command)
     {
         if (!switchingWorkspace && command.GraphId == Canvas.Snapshot.GraphId)

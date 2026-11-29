@@ -61,6 +61,11 @@ public sealed class PatchSession : IPatchSession
                 throw new InvalidOperationException("A graph edit cannot run from inside a change callback.");
             // Resolve from the owned graph tree under the same session lock.
             // Foreign or removed child graph IDs cannot receive commands.
+            // An intervening command or Undo finalizes the previous gesture. Never
+            // let a delayed pointer callback start a new one against that history.
+            if (command is MoveMultibandEqBandCommand { Continuation: true } move &&
+                (historyGestureId is not Guid activeId || !history.IsEqGesturePending(activeId, move)))
+                return new GraphCommandResult(null, Array.Empty<Exception>());
             var targetGraph = graph.GetGraph(command.GraphId);
 
             executing = true;
@@ -100,6 +105,8 @@ public sealed class PatchSession : IPatchSession
                 else if (command is SetCompositeMacroValueCommand && historyGestureId is Guid macroGestureId &&
                     events.Count == 1 && events[0] is CompositeMacroValueChanged macro)
                     history.RecordMacroGesture(macroGestureId, before, snapshot, macro);
+                else if (command is MoveMultibandEqBandCommand eqMove && historyGestureId is Guid eqGestureId)
+                    history.RecordEqGesture(eqGestureId, before, snapshot, eqMove);
                 else
                     history.Record(before, snapshot, events.Select(fact => fact.GraphId).Append(targetGraph.Id).Distinct().ToArray());
                 var changeSet = new GraphChangeSet(PatchId, targetGraph.Id, snapshot, Array.AsReadOnly(events.ToArray()));

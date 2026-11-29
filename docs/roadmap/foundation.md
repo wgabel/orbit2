@@ -114,8 +114,8 @@ Deliverable: several independently configurable drones from one reusable modular
 ##### Multiband EQ delivery (6.12.1)
 
 - S1 — Eight-band bell processor, registry, stable controls, built-in presets and node help (merged; CI verified). [PR #229](https://github.com/wgabel/orbit2/pull/229).
-- S2a — Interactive logarithmic response plot, atomic point add/move/remove, numeric/Q controls and pointer cancellation (in review; verification pending). [PR #230](https://github.com/wgabel/orbit2/pull/230).
-- S2b — Browser interaction verification, live drag response/audio and touch refinements (planned).
+- S2a — Interactive logarithmic response plot, atomic point add/move/remove, numeric/Q controls and pointer cancellation (merged; CI verified). [PR #230](https://github.com/wgabel/orbit2/pull/230).
+- S2b — Live response/audio during existing-point drags, atomic gesture history and focused interaction verification (in review; CI pending).
 - S3 — Additional filter types with measured response parity (planned).
 - S4 — Optional live spectrum overlay and focused runtime/browser verification (planned).
 

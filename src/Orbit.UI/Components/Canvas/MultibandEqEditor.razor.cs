@@ -21,6 +21,8 @@ public partial class MultibandEqEditor : IAsyncDisposable
     [Parameter] public Guid GraphId { get; set; }
     [Parameter] public int? SampleRate { get; set; }
     [Parameter] public EventCallback<SetMultibandEqBandCommand> OnBandEdit { get; set; }
+    [Parameter] public Func<Orbit.Application.Graphs.Commands.MoveMultibandEqBandCommand, Guid, Task<bool>>? DispatchEqBandMove { get; set; }
+    [Parameter] public EventCallback<EqBandGestureEnd> OnEqGestureEnd { get; set; }
     [Parameter] public EventCallback<ParameterEditRequest> OnParameterEdit { get; set; }
     [Parameter] public EventCallback<Guid> OnParameterGestureEnded { get; set; }
     [Parameter] public IReadOnlyDictionary<ParameterAddress, ParameterRange?> ModulationRanges { get; set; } = new Dictionary<ParameterAddress, ParameterRange?>();
@@ -39,6 +41,8 @@ public partial class MultibandEqEditor : IAsyncDisposable
     private DotNetObjectReference<MultibandEqEditor>? receiver;
     private Task? initialization;
     private bool disposed;
+    private sealed record Drag(Guid Id, Band Last, bool Started);
+    private Drag? activeDrag;
 
     private int Rate => SampleRate ?? ProcessorResponseCapabilities.ReferenceSampleRate;
     private double Maximum => Math.Min(MultibandEqPlotScale.MaximumFrequency, Rate / 2.0);
@@ -94,6 +98,47 @@ public partial class MultibandEqEditor : IAsyncDisposable
         if (!disposed) await InvokeAsync(StateHasChanged);
     }
 
+    [JSInvokable]
+    public async Task<bool> MovePointAsync(Guid gestureId, int number, double x, double y,
+        double expectedEnabled, double expectedFrequency, double expectedGain)
+    {
+        if (disposed || PointEditingBlocked || DispatchEqBandMove is null ||
+            !double.IsFinite(x) || !double.IsFinite(y)) return false;
+        if (activeDrag is null)
+        {
+            var band = bands.FirstOrDefault(candidate => candidate.Number == number);
+            if (band is null || band.Enabled <= 0 || band.Enabled != expectedEnabled ||
+                band.Frequency != expectedFrequency || band.Gain != expectedGain) return false;
+            activeDrag = new Drag(gestureId, band, false);
+        }
+        if (activeDrag is not { } drag || drag.Id != gestureId || drag.Last.Number != number) return false;
+        var frequency = Math.Round(MultibandEqPlotScale.FrequencyAt(x, Maximum), 2);
+        var gain = Math.Round(MultibandEqPlotScale.GainAt(y), 2);
+        selectedBand = number;
+        if (frequency == drag.Last.Frequency && gain == drag.Last.Gain) return true;
+        var command = new MoveMultibandEqBandCommand(GraphId, Node.Id, number, drag.Last.Enabled,
+            drag.Last.Frequency, drag.Last.Gain, frequency, gain, drag.Started);
+        if (!await DispatchEqBandMove(command, gestureId)) return false;
+        // A collapse/dispose may occur while the workspace callback is rendering.
+        // Do not resurrect a disposed or cancelled gesture.
+        if (disposed || activeDrag?.Id != gestureId)
+        {
+            await OnEqGestureEnd.InvokeAsync(new EqBandGestureEnd(gestureId, true));
+            return false;
+        }
+        activeDrag = new Drag(gestureId, drag.Last with { Frequency = frequency, Gain = gain }, true);
+        await InvokeAsync(StateHasChanged);
+        return true;
+    }
+
+    [JSInvokable]
+    public async Task FinishPointAsync(Guid gestureId, bool cancel)
+    {
+        if (activeDrag?.Id != gestureId) return;
+        activeDrag = null;
+        await OnEqGestureEnd.InvokeAsync(new EqBandGestureEnd(gestureId, cancel));
+    }
+
     private Task EditAsync(Band band, bool enabled, double frequency, double gain) =>
         OnBandEdit.InvokeAsync(new SetMultibandEqBandCommand(GraphId, Node.Id, band.Number,
             band.Enabled, band.Frequency, band.Gain, enabled, frequency, gain));
@@ -129,6 +174,7 @@ public partial class MultibandEqEditor : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         disposed = true;
+        if (activeDrag is { } drag) await FinishPointAsync(drag.Id, true);
         try
         {
             if (initialization is not null) await initialization;
