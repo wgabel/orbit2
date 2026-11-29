@@ -21,7 +21,7 @@ public sealed class KickDrumFaustEmitter : IFaustNodeEmitter
         var roomHigh = FaustStateVariableFilter.Emit(FilterMode.HighPass, "roomRaw", "75.0", "0.707");
         var roomMic = FaustStateVariableFilter.EmitPeak("roomHigh", "roomHz", "2.0", "1.2");
         return $$"""
-            (force * (0.48 * nearMic + 0.23 * roomDelayed)) with {
+            (force * tailWindow * (0.48 * nearMic + 0.23 * roomDelayed)) with {
                 hit = ({{trigger}}) > 0.5;
                 hold(v) = (step ~ _) with { step(previous) = select2(hit, previous, v); };
                 force = hold({{power}});
@@ -52,6 +52,11 @@ public sealed class KickDrumFaustEmitter : IFaustNodeEmitter
                 roomHigh = ({{roomHigh}});
                 roomMic = ({{roomMic}});
                 roomDelayed = roomMic : de.delay(2048, min(2048, int(ma.SR * 0.006)));
+                // Preserve the designed decay and allow 60 ms of filter ringing,
+                // then taper residual microphone state over 30 ms to exact silence.
+                ringEnd = max(0.0007 + nearDuration, 0.008 + roomDuration) + 0.060;
+                tailProgress = min(1.0, max(0.0, (age - ringEnd) / 0.030));
+                tailWindow = 0.5 * (1.0 + cos(ma.PI * tailProgress));
             }
             """;
     }
