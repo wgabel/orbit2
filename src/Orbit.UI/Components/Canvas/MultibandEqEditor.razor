@@ -26,7 +26,7 @@
                 @foreach (var band in ActiveBands)
                 {
                     <circle @key="band.Number" data-eq-band="@band.Number"
-                            data-enabled="@Number(band.Enabled)" data-frequency="@Exact(band.Frequency)" data-gain="@Exact(band.Gain)"
+                            data-enabled="@Exact(band.Enabled)" data-frequency="@Exact(band.Frequency)" data-gain="@Exact(band.Gain)"
                             class="@(selectedBand == band.Number ? "eq-point eq-point-selected" : "eq-point")"
                             cx="@Number(X(band.Frequency))" cy="@Number(Y(band.Gain))" r="7" />
                 }
