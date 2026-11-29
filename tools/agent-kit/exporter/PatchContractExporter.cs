@@ -84,12 +84,26 @@ public static class PatchContractExporter
                     annotationVisibility = Enum.GetValues<AnnotationVisibility>().Select(value => (int)value),
                     connectionLabels = Enum.GetValues<ConnectionLabelMode>().Select(value => (int)value)
                 },
+                compositeSupport = new
+                {
+                    optIn = true,
+                    structuralValidation = true,
+                    losslessLoadSave = true,
+                    templateInstantiation = true,
+                    scopedGraphEditing = true,
+                    staticMacroAuthoring = true,
+                    staticMacroEditing = true,
+                    modulationInputPreservation = true,
+                    modulationInputAuthoring = false,
+                    offlineDspExecution = false
+                },
                 deferredFeatures = new
                 {
                     compositeMacroModulation = new
                     {
                         field = "modulationInputId",
                         nativePersistence = true,
+                        // This flag describes the offline kit, not the native playback engine.
                         runtimeModulation = false,
                         offlineAuthoring = false,
                         offlineEditing = false,

@@ -187,8 +187,8 @@ class Patch:
     def load(cls, path, *, catalog, allow_composites=False):
         """Load a leaf patch or opt into read-only composite preservation.
 
-        Composite graph access and mutation are deliberately deferred. Inspect a
-        detached snapshot with to_dict(); validate and save retain all identities.
+        Inspect a detached snapshot with to_dict() or use the scoped with_*
+        operations; validate and save retain all existing identities.
         """
         def unique_object(pairs):
             obj = {}
@@ -297,6 +297,77 @@ class Patch:
         if definition is None:
             raise ValueError("Unknown leaf definition")
         Node(self, definition, saved=node).set_parameters(values)
+        return self._from_document(document, self._catalog, allow_composites=True)
+
+    def _macro_candidate(self, graph_id, node_id):
+        """Locate the composite in its owning graph in a detached document."""
+        from .composites import find_graph
+        document = self.to_dict()
+        graph, _ = find_graph(document, graph_id)
+        node = next((item for item in graph["nodes"]
+                     if isinstance(node_id, str) and item["id"].lower() == node_id.lower()), None)
+        if node is None or node.get("composite") is None:
+            raise ValueError("Expected a composite node in this graph")
+        return document, node["composite"]
+
+    def list_macros(self, graph_id, node_id):
+        """Return detached native macro definitions for one composite."""
+        _, composite = self._macro_candidate(graph_id, node_id)
+        return tuple(composite.get("macros", []))
+
+    def with_macro(self, graph_id, node_id, *, name, bindings, default_value=0,
+                   base_value=None):
+        """Return (new patch, macro ID) with a static native macro.
+
+        Bindings use native target nodeId/parameterId, atZero, atOne and
+        optional exponent. No modulation association is authored here.
+        """
+        document, composite = self._macro_candidate(graph_id, node_id)
+        macro = {"id": _id(), "name": name.strip() if isinstance(name, str) else name,
+                 "defaultValue": default_value,
+                 "baseValue": default_value if base_value is None else base_value,
+                 "bindings": self._static_bindings(bindings)}
+        composite.setdefault("macros", []).append(macro)
+        return self._from_document(document, self._catalog, allow_composites=True), macro["id"]
+
+    @staticmethod
+    def _static_bindings(bindings):
+        """Copy only known native mapping fields; reject invented behavior."""
+        if not isinstance(bindings, (list, tuple)):
+            raise ValueError("Macro bindings must be a sequence")
+        result = []
+        for binding in bindings:
+            if (not isinstance(binding, dict)
+                    or binding.keys() - {"target", "atZero", "atOne", "exponent"}
+                    or not isinstance(binding.get("target"), dict)
+                    or binding["target"].keys() - {"nodeId", "parameterId"}):
+                raise ValueError("Unsupported static macro binding fields")
+            item = deepcopy(binding)
+            item.setdefault("exponent", 1)
+            result.append(item)
+        return result
+
+    def with_macro_changes(self, graph_id, node_id, macro_id, **changes):
+        """Return a new patch after a static edit; retain persisted input association.
+
+        Supported changes: name, default_value, base_value, bindings.
+        The recursive validator checks all mappings and ownership atomically.
+        """
+        fields = {"name": "name", "default_value": "defaultValue",
+                  "base_value": "baseValue", "bindings": "bindings"}
+        if changes.keys() - fields.keys():
+            raise ValueError("Only static macro fields can be edited")
+        document, composite = self._macro_candidate(graph_id, node_id)
+        macro = next((item for item in composite.get("macros", [])
+                      if isinstance(macro_id, str) and item["id"].lower() == macro_id.lower()), None)
+        if macro is None:
+            raise KeyError(macro_id)
+        for key, value in changes.items():
+            if key == "bindings":
+                value = self._static_bindings(value)
+            elif key == "name" and isinstance(value, str):
+                value = value.strip()
+            macro[fields[key]] = value
         return self._from_document(document, self._catalog, allow_composites=True)
 
     @property
