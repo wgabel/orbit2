@@ -715,7 +715,8 @@
         "docs/core/parameters-and-modulation.md"
       ],
       "recommended": [
-        "docs/agents/music-instructions.md"
+        "docs/agents/music-instructions.md",
+        "docs/core/agent-kit-quickstart.md"
       ],
       "reference": [
         "docs/roadmap/advanced.md"
