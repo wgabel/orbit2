@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { isDocumentationPath, needsRuntimeBuild, canDeploy, benchmarkMode, editorSuiteDecision, instrumentMatrixMode } from '../../scripts/ci-change-scope.mjs';
+import { isDocumentationPath, needsRuntimeBuild, canDeploy, benchmarkMode, editorSuiteDecision, instrumentMatrixMode, needsPublication, isNonPublishingPath } from '../../scripts/ci-change-scope.mjs';
 
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'orbit-ci-scope-'));
@@ -176,4 +176,53 @@ test('representative instrument matrix is limited to isolated non-audio changes'
   assert.equal(instrumentMatrixMode('workflow_dispatch', {}, cwd), 'full');
   assert.equal(instrumentMatrixMode('pull_request', {}, cwd), 'full');
   assert.equal(instrumentMatrixMode('push', push(base, base), cwd), 'full');
+});
+
+test('audited test-only changes still build but do not publish on main', t => {
+  const { cwd, git, put, commit, base } = fixture(t);
+  for (const [path, publish] of [
+    ['tests/browser/PublishedQuickSmoke.mjs', false],
+    ['tests/ui/Canvas.test.mjs', false],
+    ['tests/tooling/CiChangeScope.test.mjs', false],
+    ['tests/benchmarks/BenchmarkMetrics.test.mjs', false],
+    ['tests/compiler/PhysicalInstruments.test.mjs', false],
+    ['tests/audio/Voice.test.mjs', false],
+    ['tools/agent-kit/tests/test_patch.py', false],
+    ['tests/Orbit.Audio.Probe/Program.cs', true],
+    ['tools/agent-kit/exporter/Program.cs', true],
+    ['scripts/version-published-editor.mjs', true],
+    ['.github/workflows/build-and-deploy.yml', true],
+    ['src/Orbit.UI/Components/Canvas/Editor.razor', true],
+    ['unknown.file', true]
+  ]) {
+    git('checkout', '-qB', 'publish-case', base);
+    put(path, 'changed');
+    put('docs/guide.md', 'updated');
+    const head = commit();
+    assert.equal(isNonPublishingPath(path), !publish, path);
+    assert.equal(needsRuntimeBuild('push', push(base, head), cwd), true, path);
+    assert.equal(needsPublication('push', push(base, head), cwd), publish, path);
+    assert.equal(canDeploy(base, head, cwd), !publish, path);
+    assert.equal(needsPublication('pull_request', labeledPr(base, head), cwd), false);
+  }
+  assert.equal(needsPublication('workflow_dispatch', {}, cwd), true);
+  assert.equal(needsPublication('push', push(base, base), cwd), true);
+  assert.equal(needsPublication('push', push('0'.repeat(40), base), cwd), true);
+  assert.equal(needsPublication('push', push(base, base, true), cwd), true);
+});
+test('publication and freshness reject mixed runtime changes and cross-boundary renames', t => {
+  const { cwd, put, commit, base } = fixture(t);
+  put('tests/browser/check.mjs', 'test');
+  const tests = commit();
+  assert.equal(needsPublication('push', push(base, tests), cwd), false);
+  assert.equal(canDeploy(base, tests, cwd), true);
+  put('src/editor.cs', 'runtime changed');
+  put('tests/browser/check.mjs', 'test changed');
+  const mixed = commit();
+  assert.equal(needsPublication('push', push(tests, mixed), cwd), true);
+  assert.equal(canDeploy(base, mixed, cwd), false);
+  renameSync(join(cwd, 'src/editor.cs'), join(cwd, 'tests/browser/editor.cs'));
+  const renamed = commit();
+  assert.equal(needsPublication('push', push(mixed, renamed), cwd), true);
+  assert.equal(canDeploy(mixed, renamed, cwd), false);
 });
