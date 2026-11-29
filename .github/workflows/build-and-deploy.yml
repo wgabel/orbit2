@@ -86,6 +86,7 @@ jobs:
           dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/python-envelope.json"
           dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/python-modulation.json"
           python tools/agent-kit/tests/test_composite_validation.py --fixtures "$ORBIT_AGENT_KIT_DATA"
+          dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/composite-instances.json"
           dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/composite-preview-valid.json"
           if dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/composite-preview-invalid.json"; then
             echo "Native import unexpectedly accepted cross-scope endpoint"; exit 1
