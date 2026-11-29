@@ -303,13 +303,15 @@
     },
     {
       "id": "music-theory",
-      "when": "Harmony, tuning, melody, timbre, loudness, spectral balance, depth or musical quality",
+      "when": "Harmony, tuning, melody, timbre, loudness, spectral balance, depth, musical structure/time slices or musical quality",
       "required": [
         "docs/agents/music-instructions.md",
         "docs/examples/music-theory-and-sound-design.md"
       ],
       "recommended": [],
-      "reference": []
+      "reference": [
+        "docs/examples/musical-structure-and-time-slices.md"
+      ]
     },
     {
       "id": "pitched-composition",
