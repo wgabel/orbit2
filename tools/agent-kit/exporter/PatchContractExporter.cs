@@ -142,7 +142,9 @@ public static class PatchContractExporter
         var macro = new SavedCompositeMacro(Id(1008), "Size", 0.5, 0.5,
             [new(new(oscillator.Id, frequency.Id), 220, 440, 2)])
         { ModulationInputId = associated ? input.Id : null };
-        var wrapper = new SavedNode(wrapperId, CompositeNode.NodeType, [], [],
+        var wrapper = new SavedNode(wrapperId, CompositeNode.NodeType, [],
+            [new SavedPort($"boundary-{input.Id:N}", input.Id),
+             new SavedPort($"boundary-{output.Id:N}", output.Id)],
             new SavedComposite("Macro reference", inputRack, outputRack, [input], [output], child)
             { Macros = [macro] });
         return leaf with
