@@ -241,6 +241,8 @@ export function portHelpPosition(anchor, bounds, size, gap) {
 
 const portHintInstances = new WeakMap();
 
+// One delegated, unscaled help surface for connectors and compact parameter labels.
+// Connector gestures remain untouched; only explicit parameter help buttons toggle.
 export function mountPortHints(viewport) {
     const existing = portHintInstances.get(viewport);
     if (existing) return existing;
@@ -252,23 +254,32 @@ export function mountPortHints(viewport) {
     tooltip.append(heading, description);
     tooltip.hidden = true;
     viewport.append(tooltip);
-    let active = null, originalTitle = null;
+    let active = null, originalTitle = null, pinned = false, observer = null;
+    const parameterHelp = button => Boolean(button?.dataset.parameterHelp);
+    const suppressed = () => viewport.dataset.portHintsSuppressed === "true" ||
+        viewport.dataset.pinching === "true" ||
+        Boolean(viewport.querySelector(".node-help-overlay, .canvas-context-overlay"));
     const hide = () => {
         if (active && originalTitle !== null) active.setAttribute("title", originalTitle);
+        if (parameterHelp(active)) active.setAttribute("aria-expanded", "false");
         active = null;
         originalTitle = null;
+        pinned = false;
+        observer?.disconnect();
+        observer = null;
         tooltip.hidden = true;
     };
     const show = button => {
-        if (button === active || !button?.isConnected || !button.dataset.portHelp ||
-            viewport.dataset.portHintsSuppressed === "true" ||
-            viewport.querySelector(".node-help-overlay, .canvas-context-overlay")) return;
+        if (button === active || !button?.isConnected || suppressed()) return;
+        const text = button.dataset.parameterHelp ?? button.dataset.portHelp;
+        if (!text) return;
         hide();
         active = button;
         originalTitle = button.getAttribute("title");
         if (originalTitle !== null) button.removeAttribute("title"); // prevent duplicate native tooltip
-        heading.textContent = button.dataset.portTitle ?? "Connector";
-        description.textContent = button.dataset.portHelp; // text only: no parsed HTML
+        heading.textContent = button.dataset.parameterTitle ?? button.dataset.portTitle ?? "Connector";
+        description.textContent = text; // text only: no parsed HTML
+        if (parameterHelp(button)) button.setAttribute("aria-expanded", "true");
         tooltip.hidden = false;
         const bounds = viewportBounds(viewport);
         const rect = button.getBoundingClientRect();
@@ -280,13 +291,24 @@ export function mountPortHints(viewport) {
         }, bounds, { width: tooltip.offsetWidth, height: tooltip.offsetHeight }, gap);
         tooltip.style.left = `${point.left}px`;
         tooltip.style.top = `${point.top}px`;
+        // Compact labels can disappear on collapse, deletion, or band selection.
+        // Observe only while visible, and do not subscribe to telemetry attributes.
+        const Observer = viewport.ownerDocument.defaultView?.MutationObserver;
+        if (parameterHelp(button) && Observer) {
+            observer = new Observer(() => {
+                if (!active?.isConnected || !viewport.contains(active) || suppressed() ||
+                    active.dataset.parameterHelp !== text || active.dataset.parameterTitle !== heading.textContent) hide();
+            });
+            observer.observe(viewport, { childList: true, subtree: true, attributes: true,
+                attributeFilter: ["data-port-hints-suppressed", "data-pinching", "data-parameter-help", "data-parameter-title"] });
+        }
     };
-    const buttonFor = element => element?.closest?.(".port-connector[data-port-help]") ?? null;
+    const buttonFor = element => element?.closest?.(".port-connector[data-port-help], .parameter-help-trigger[data-parameter-help]") ?? null;
     const over = event => {
-        if (event.pointerType !== "touch") show(buttonFor(event.target));
+        if (!pinned && event.pointerType !== "touch") show(buttonFor(event.target));
     };
     const out = event => {
-        if (active && active.contains(event.target) &&
+        if (!pinned && active && active.contains(event.target) &&
             (!event.relatedTarget || !active.contains(event.relatedTarget))) hide();
     };
     const focus = event => {
@@ -294,9 +316,25 @@ export function mountPortHints(viewport) {
         if (button?.matches(":focus-visible")) show(button);
     };
     const blur = event => { if (active?.contains(event.target)) hide(); };
+    const down = event => {
+        if (!pinned || event.isPrimary === false || buttonFor(event.target) !== active) hide();
+    };
+    const click = event => {
+        const button = buttonFor(event.target);
+        if (!parameterHelp(button)) return;
+        if (pinned && active === button) { hide(); return; }
+        show(button);
+        pinned = active === button;
+    };
+    const key = event => {
+        if (event.key !== "Escape" || !parameterHelp(active)) return;
+        hide();
+        event.preventDefault();
+        event.stopPropagation();
+    };
     const events = [
         ["pointerover", over], ["pointerout", out], ["focusin", focus], ["focusout", blur],
-        ["pointerdown", hide], ["wheel", hide]
+        ["pointerdown", down], ["pointercancel", hide], ["wheel", hide], ["click", click], ["keydown", key]
     ];
     for (const [name, handler] of events) viewport.addEventListener(name, handler, true);
     window.addEventListener("resize", hide);

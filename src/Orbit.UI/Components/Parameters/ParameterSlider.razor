@@ -5,16 +5,17 @@
    The passive band and marker display modulation without writing to the model. *@
 <div class="@(Compact ? "parameter-slider parameter-slider--compact" : "parameter-slider")">
     <div class="parameter-heading">
-        <label for="@InputId" title="@($"{Definition.Name} ({UnitLabel})")">
-            @if (Compact && !string.IsNullOrWhiteSpace(ShortLabel))
-            {
-                @ShortLabel
-            }
-            else
-            {
-                @Definition.Name <span class="parameter-unit">(@UnitLabel)</span>
-            }
-        </label>
+        @if (Compact && !string.IsNullOrWhiteSpace(ShortLabel))
+        {
+            <button type="button" class="parameter-help-trigger"
+                    title="@FullName" aria-label="@($"{FullName} help")" aria-description="@HelpText"
+                    aria-expanded="false" data-parameter-title="@FullName" data-parameter-help="@HelpText"
+                    @onpointerdown:stopPropagation="true" @onclick:stopPropagation="true" @onkeydown:stopPropagation="true">@ShortLabel</button>
+        }
+        else
+        {
+            <label for="@InputId" title="@FullName">@Definition.Name <span class="parameter-unit">(@UnitLabel)</span></label>
+        }
         <input id="@InputId" type="number" min="@Format(Definition.Minimum)"
                max="@Format(Definition.Maximum)" step="any"
                value="@Draft" aria-label="@($"{Definition.Name} ({UnitLabel})")" @oninput="EditNumberAsync" aria-invalid="@(Error is not null ? "true" : "false")"
