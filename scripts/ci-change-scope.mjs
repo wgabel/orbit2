@@ -11,6 +11,23 @@ const documentationFiles = new Set([
 export function isDocumentationPath(path) {
   return documentationFiles.has(path) || (path.startsWith('docs/') && path.endsWith('.md'));
 }
+// Deployment is independent of test selection. Only audited test-only paths
+// are exempt; shared build/probe/workflow files and unknown paths still publish.
+export function isNonPublishingPath(path) {
+  return isDocumentationPath(path) ||
+    ['tests/browser/', 'tests/ui/', 'tests/tooling/', 'tests/benchmarks/',
+      'tests/compiler/', 'tests/audio/', 'tools/agent-kit/tests/'].some(prefix => path.startsWith(prefix));
+}
+export function needsPublication(eventName, event, cwd = process.cwd()) {
+  if (eventName === 'pull_request') return false;
+  try {
+    if (eventName !== 'push' || event.forced || !isAncestor(cwd, event.before, event.after)) return true;
+    const paths = changedPaths(cwd, event.before, event.after);
+    return paths.length === 0 || paths.some(path => !isNonPublishingPath(path));
+  } catch {
+    return true;
+  }
+}
 function checkedSha(value) {
   if (typeof value !== 'string' || !/^[a-f0-9]{40}$/.test(value) || /^0+$/.test(value))
     throw new Error('Missing or invalid Git revision.');
@@ -95,25 +112,27 @@ export function editorSuiteDecision(eventName, event, cwd = process.cwd()) {
 export function canDeploy(built, latest, cwd = process.cwd()) {
   checkedSha(built); checkedSha(latest);
   if (!isAncestor(cwd, built, latest)) return false;
-  return changedPaths(cwd, built, latest).every(isDocumentationPath);
+  return changedPaths(cwd, built, latest).every(isNonPublishingPath);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [mode, built, latest] = process.argv.slice(2);
   if (mode === 'build') {
-    let runtime = true, benchmark = 'full', instrumentMatrix = 'full';
+    let runtime = true, publication = true, benchmark = 'full', instrumentMatrix = 'full';
     let editor = { required: true, reason: 'unavailable-change-data' };
     try {
       const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
       runtime = needsRuntimeBuild(process.env.GITHUB_EVENT_NAME, event);
+      publication = needsPublication(process.env.GITHUB_EVENT_NAME, event);
       benchmark = benchmarkMode(process.env.GITHUB_EVENT_NAME, event);
       editor = editorSuiteDecision(process.env.GITHUB_EVENT_NAME, event);
       instrumentMatrix = instrumentMatrixMode(process.env.GITHUB_EVENT_NAME, event);
     } catch { /* Conservative full build on an unavailable event. */ }
-    appendFileSync(process.env.GITHUB_OUTPUT, 'runtime=' + runtime + '\nbenchmark=' + benchmark +
+    appendFileSync(process.env.GITHUB_OUTPUT, 'runtime=' + runtime + '\npublication=' + publication + '\nbenchmark=' + benchmark +
       '\ninstrument_matrix=' + instrumentMatrix + '\neditor=' + editor.required + '\neditor_reason=' + editor.reason + '\n');
     console.log(runtime ? 'Full runtime build required; benchmark mode: ' + benchmark :
       'Documentation-only change: skip runtime build.');
+    console.log('Pages publication: ' + (publication ? 'required' : 'omitted') + '.');
     if (runtime) console.log('Editor benchmark suite: ' + (editor.required ? 'required' : 'omitted') + ' (' + editor.reason + ').');
   } else if (mode === 'deploy') {
     // Unexpected Git errors fail the deploy job rather than publishing an unverified artifact.

@@ -9,9 +9,11 @@ export function verifyManifest(manifest, revision, runNumber) {
   assert.equal(String(manifest.build), runNumber, 'Published build number mismatch');
 }
 
-export function requireVerification({ prepare, playback, editor, runtimeRequired, editorRequired, benchmarkMode }) {
+export function requireVerification({ prepare, playback, editor, runtimeRequired, publicationRequired, editorRequired, benchmarkMode }) {
   assert.equal(prepare, 'success', 'Preparation failed or did not run');
   assert.ok(['true', 'false'].includes(runtimeRequired), 'Missing or invalid runtime decision');
+  assert.ok(['true', 'false'].includes(publicationRequired), 'Missing or invalid publication decision');
+  assert.ok(publicationRequired !== 'true' || runtimeRequired === 'true', 'Publication requires runtime verification');
   assert.ok(['true', 'false'].includes(editorRequired), 'Missing or invalid editor decision');
   assert.ok(['none', 'full', 'regression', 'both'].includes(benchmarkMode), 'Missing or invalid benchmark mode');
   assert.equal(editorRequired, benchmarkMode === 'none' ? 'false' : 'true', 'Editor decision contradicts benchmark mode');
@@ -26,7 +28,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     verifyManifest(JSON.parse(readFileSync(file, 'utf8')), process.env.GITHUB_SHA, process.env.GITHUB_RUN_NUMBER);
   } else if (mode === 'gate') {
     requireVerification({ prepare: process.env.PREPARE_RESULT, playback: process.env.PLAYBACK_RESULT,
-      editor: process.env.EDITOR_RESULT, runtimeRequired: process.env.RUNTIME_REQUIRED, editorRequired: process.env.EDITOR_REQUIRED, benchmarkMode: process.env.BENCHMARK_MODE });
+      editor: process.env.EDITOR_RESULT, runtimeRequired: process.env.RUNTIME_REQUIRED, publicationRequired: process.env.PUBLICATION_REQUIRED, editorRequired: process.env.EDITOR_REQUIRED, benchmarkMode: process.env.BENCHMARK_MODE });
     console.log('All applicable verification jobs succeeded; intentional omissions confirmed.');
   } else throw new Error('Expected manifest or gate mode');
 }

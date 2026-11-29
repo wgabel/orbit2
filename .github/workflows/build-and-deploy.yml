@@ -32,6 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       runtime: ${{ steps.changes.outputs.runtime }}
+      publication: ${{ steps.changes.outputs.publication }}
       benchmark: ${{ steps.changes.outputs.benchmark }}
       editor: ${{ steps.changes.outputs.editor }}
       bundle_sha256: ${{ steps.bundle.outputs.sha256 }}
@@ -280,10 +281,10 @@ jobs:
           overwrite: true
       # The browser entry document must resolve runtime files under /orbit2/.
       - name: Set GitHub Pages base path
-        if: steps.changes.outputs.runtime == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: steps.changes.outputs.runtime == 'true' && steps.changes.outputs.publication == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: sed -i 's|<base href="/" />|<base href="/orbit2/" />|' publish/wwwroot/index.html
       - name: Upload Pages artifact
-        if: steps.changes.outputs.runtime == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: steps.changes.outputs.runtime == 'true' && steps.changes.outputs.publication == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
           path: publish/wwwroot
@@ -440,6 +441,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       runtime: ${{ needs.prepare.outputs.runtime }}
+      publication: ${{ needs.prepare.outputs.publication }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -454,13 +456,14 @@ jobs:
           PLAYBACK_RESULT: ${{ needs.playback.result }}
           EDITOR_RESULT: ${{ needs.editor.result }}
           RUNTIME_REQUIRED: ${{ needs.prepare.outputs.runtime }}
+          PUBLICATION_REQUIRED: ${{ needs.prepare.outputs.publication }}
           EDITOR_REQUIRED: ${{ needs.prepare.outputs.editor }}
           BENCHMARK_MODE: ${{ needs.prepare.outputs.benchmark }}
         run: node scripts/ci-verification.mjs gate
 
   # Deploy consumes the build artifact, not the C# source files.
   deploy:
-    if: needs.build.outputs.runtime == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: needs.build.outputs.runtime == 'true' && needs.build.outputs.publication == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -482,7 +485,7 @@ jobs:
         with:
           node-version: '24'
       # Check after acquiring the Pages lock. Documentation-only changes
-      # do not invalidate an already built runtime artifact.
+      # and audited test-only changes do not invalidate an already built runtime artifact.
       - name: Check current main runtime inputs
         id: current-main
         run: |
