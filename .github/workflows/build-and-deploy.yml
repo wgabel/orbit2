@@ -456,6 +456,7 @@ jobs:
           PLAYBACK_RESULT: ${{ needs.playback.result }}
           EDITOR_RESULT: ${{ needs.editor.result }}
           RUNTIME_REQUIRED: ${{ needs.prepare.outputs.runtime }}
+          PUBLICATION_REQUIRED: ${{ needs.prepare.outputs.publication }}
           EDITOR_REQUIRED: ${{ needs.prepare.outputs.editor }}
           BENCHMARK_MODE: ${{ needs.prepare.outputs.benchmark }}
         run: node scripts/ci-verification.mjs gate
