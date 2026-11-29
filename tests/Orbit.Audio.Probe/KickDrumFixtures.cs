@@ -4,6 +4,7 @@ using Orbit.Application.Graphs.Commands;
 using Orbit.Application.Graphs.Events;
 using Orbit.Application.Graphs.Sessions;
 using Orbit.Application.Graphs.Snapshots;
+using Orbit.Application.Persistence;
 using Orbit.Audio.Compilation;
 using Orbit.Domain.Nodes.Generators;
 using Orbit.Domain.Nodes.Outputs;
@@ -56,6 +57,12 @@ internal static class KickDrumFixtures
             source, phaseChannels, actionCount, actionIndex, cases
         }));
 
+        // Export the exact factory graph with its Manual Trigger and default controls.
+        foreach (var (macro, value) in macros.Zip(new[] { .7, .5, .45 }))
+            session.Execute(new SetCompositeMacroValueCommand(root, drum.Id, macro.Id, value));
+        var serializer = new PatchDocumentSerializer();
+        File.WriteAllText(Path.Combine(directory, "kick-drum-v2.orbit2.json"),
+            serializer.Serialize(serializer.Capture(session, 120, root, [])));
         WriteVelocity(directory);
 
         GraphNodeSnapshot Add(string key) => session.Execute(new AddNodeCommand(root, key))

@@ -7,7 +7,7 @@ using Orbit.Domain.Ports;
 
 namespace Orbit.Application.Graphs;
 
-/// <summary>Editable five-layer one-shot drum candidate using ordinary nodes and macro mappings.</summary>
+/// <summary>Editable close- and room-microphone inspired drum using enveloped noise excitation.</summary>
 public static class KickDrumTemplate
 {
     public const string PresetKey = "preset.percussion.kick";
@@ -29,13 +29,38 @@ public static class KickDrumTemplate
         var sizeBindings = new List<CompositeMacroBinding>();
         var dampingBindings = new List<CompositeMacroBinding>();
 
-        // A clean low fundamental, a warmer body, a short falling punch,
-        // and two separately filtered beater/shell noise bands.
-        Tone(OscillatorWaveform.Sine, 85, 38, 45, 420, 95, 2, 0.42);
-        Tone(OscillatorWaveform.Triangle, 150, 65, 110, 230, 55, 2, 0.24);
-        Tone(OscillatorWaveform.Sine, 260, 100, 360, 75, 12, 1, 0.12);
-        Noise(1800, 6000, 14, 3, 0.065);
-        Noise(350, 1600, 95, 15, 0.055);
+        // Near field: one short falling sine with a noise-excited beater transient.
+        // Noise is phase-modulation only, never mixed as a separate audible layer.
+        var near = Carrier(85, 38, 290, 75, 1, 3, 1.7);
+        var pitch = Envelope(1, 30, 3);
+        sizeBindings.Add(Bind(pitch, EnvelopeGenerator.DecayKey, 18, 38));
+        Wire(pitch, near, "frequency-modulation-in", 170);
+        Excite(near, 10, 3, 175, 2.5);
+        var head = Eq(near, 80, 2, 3);
+        sizeBindings.Add(Bind(head, "frequency", 80, 60));
+        var nearMid = Eq(head, 420, -5, 0.9);
+        var nearMic = Eq(nearMid, 3500, 5, 0.8);
+        Level(nearMic, 0.42);
+
+        // Far field: longer, noisy membrane resonance in the 100–200 Hz region.
+        // A quieter, delayed, high-passed room perspective adds weight without
+        // competing with the close-mic sub impulse.
+        var far = Carrier(200, 100, 330, 100, 3, 3, 1.7);
+        Excite(far, 95, 25, 155, 1.5);
+        var air = Add(new FilterProcessor(Guid.NewGuid()));
+        Set(air, "mode", (int)FilterMode.HighPass);
+        Set(air, "cutoff", 75);
+        Set(air, "resonance", 0.707);
+        Wire(far, air, "audio-in");
+        var room = Eq(air, 200, 2, 1.2);
+        sizeBindings.Add(Bind(room, "frequency", 200, 100));
+        var roomMid = Eq(room, 700, -3, 0.9);
+        var distance = Add(new DelayProcessor(Guid.NewGuid()));
+        Set(distance, "time", 0.01);
+        Set(distance, "feedback", 0);
+        Set(distance, "mix", 1);
+        Wire(roomMid, distance, "audio-in");
+        Level(distance, 0.23);
 
         graph.Connect(new(mix.Id, mix.Outputs.Single().Id), new(drum.OutputRack.Id, output.Id));
         var macros = new[]
@@ -51,39 +76,44 @@ public static class KickDrumTemplate
         drum.ReplaceMacros(macros);
         return drum;
 
-        void Tone(OscillatorWaveform waveform, double smallHz, double largeHz, double sweepHz,
-            double longMs, double shortMs, double attackMs, double maxGain)
+        OscillatorGenerator Carrier(double smallHz, double largeHz, double longMs, double shortMs,
+            double attackMs, double smallCurve, double largeCurve)
         {
             var voice = Add(new OscillatorGenerator(Guid.NewGuid()));
-            Set(voice, "waveform", (int)waveform);
+            Set(voice, "waveform", (int)OscillatorWaveform.Sine);
             Set(voice, "amplitude", 0);
-            var amplitude = Envelope(attackMs, longMs, 3);
+            Set(voice, "phase", 180);
+            var amplitude = Envelope(attackMs, longMs, smallCurve);
             Wire(amplitude, voice, "amplitude-modulation-in");
-            var pitch = Envelope(1, 35, 3);
-            Wire(pitch, voice, "frequency-modulation-in", sweepHz);
             sizeBindings.Add(Bind(voice, "frequency", smallHz, largeHz));
-            sizeBindings.Add(Bind(pitch, EnvelopeGenerator.DecayKey, 15, 55));
-            // Higher force holds more of the initial pitch transient.
-            Set(pitch, EnvelopeGenerator.DecayCurveKey, 6);
-            Wire(strike, pitch, EnvelopeGenerator.DecayCurveKey + "-modulation-in", -4);
+            sizeBindings.Add(Bind(amplitude, EnvelopeGenerator.DecayCurveKey, smallCurve, largeCurve));
             dampingBindings.Add(Bind(amplitude, EnvelopeGenerator.DecayKey, longMs, shortMs));
-            Level(voice, maxGain);
+            return voice;
         }
 
-        void Noise(double softHz, double hardHz, double longMs, double shortMs, double maxGain)
+        void Excite(OscillatorGenerator carrier, double longMs, double shortMs, double depthDegrees, double curve)
         {
             var noise = Add(new NoiseGenerator(Guid.NewGuid()));
-            var filter = Add(new FilterProcessor(Guid.NewGuid()));
             Set(noise, "amplitude", 0);
-            Set(filter, "mode", (int)FilterMode.BandPass);
-            Set(filter, "cutoff", softHz);
-            Set(filter, "resonance", 0.707);
-            var envelope = Envelope(1, longMs, 3);
+            var envelope = Envelope(1, longMs, curve);
             Wire(envelope, noise, "amplitude-modulation-in");
-            Wire(noise, filter, "audio-in");
-            Wire(strike, filter, "cutoff-modulation-in", hardHz - softHz);
             dampingBindings.Add(Bind(envelope, EnvelopeGenerator.DecayKey, longMs, shortMs));
-            Level(filter, maxGain);
+            var excitation = Add(new GainProcessor(Guid.NewGuid()));
+            Set(excitation, "gain", 0);
+            Wire(noise, excitation, "audio-in");
+            Wire(strike, excitation, "gain-modulation-in");
+            // Centered phase modulation keeps bipolar noise within 0–360 degrees.
+            Wire(excitation, carrier, "phase-modulation-in", depthDegrees);
+        }
+
+        ParametricEqProcessor Eq(ISignalNode source, double frequency, double gain, double q)
+        {
+            var eq = Add(new ParametricEqProcessor(Guid.NewGuid()));
+            Set(eq, "frequency", frequency);
+            Set(eq, "gain", gain);
+            Set(eq, "q", q);
+            Wire(source, eq, "audio-in");
+            return eq;
         }
 
         EnvelopeGenerator Envelope(double attackMs, double decayMs, double curve)

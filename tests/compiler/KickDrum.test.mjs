@@ -85,12 +85,16 @@ for (const rate of [44100, 48000]) {
 
         // Size affects the low fundamental itself, not just the transient brightness.
         for (const [name, expected, other] of [['small', 85, 38], ['large', 38, 85]]) {
-            const body = window(results.get(name), .62, .79);
+            const body = window(results.get(name), .60, .70);
             const expectedMagnitude = magnitude(body, rate, expected);
             const otherMagnitude = magnitude(body, rate, other);
             report[name].expectedFundamentalMagnitude = expectedMagnitude;
             report[name].oppositeFundamentalMagnitude = otherMagnitude;
             assert.ok(expectedMagnitude > otherMagnitude * 1.5, 'Size did not shift low fundamental: ' + name);
+            const roomFrequency = name === 'small' ? 200 : 100;
+            const otherRoom = name === 'small' ? 100 : 200;
+            report[name].roomFundamentalMagnitude = magnitude(body, rate, roomFrequency);
+            report[name].oppositeRoomFundamentalMagnitude = magnitude(body, rate, otherRoom);
         }
         console.log('KICK DRUM ' + rate + ' ' + JSON.stringify(report));
         await writeFile(join(directory, 'kick-drum-report-' + rate + '.json'), JSON.stringify(report, null, 2));

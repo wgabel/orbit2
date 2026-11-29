@@ -16,7 +16,7 @@ namespace Orbit.Domain.Tests;
 public sealed class KickDrumTemplateTests
 {
     [Fact]
-    public void FiveEditableLayersHaveIndependentTriggerEnvelopesAndNonOverlappingMacros()
+    public void TwoExcitedCarriersHaveIndependentTriggerEnvelopesAndNonOverlappingMacros()
     {
         var drum = KickDrumTemplate.Create(Guid.NewGuid());
         var graph = drum.InternalGraph;
@@ -24,12 +24,14 @@ public sealed class KickDrumTemplateTests
         Assert.Equal(SignalType.Trigger, drum.Inputs[0].SignalType);
         Assert.All(drum.Inputs.Skip(1), port => Assert.Equal(SignalType.Modulation, port.SignalType));
         Assert.Equal(SignalType.Audio, Assert.Single(drum.Outputs).SignalType);
-        Assert.Equal(3, graph.Nodes.OfType<OscillatorGenerator>().Count());
+        Assert.Equal(2, graph.Nodes.OfType<OscillatorGenerator>().Count());
         Assert.Equal(2, graph.Nodes.OfType<NoiseGenerator>().Count());
-        Assert.Equal(2, graph.Nodes.OfType<FilterProcessor>().Count());
-        Assert.Equal(5, graph.Nodes.OfType<GainProcessor>().Count());
-        Assert.Equal(8, graph.Nodes.OfType<EnvelopeGenerator>().Count());
-        Assert.Equal(9, graph.Connections.Count(c => c.Source.NodeId == drum.InputRack.Id &&
+        Assert.Single(graph.Nodes.OfType<FilterProcessor>());
+        Assert.Equal(5, graph.Nodes.OfType<ParametricEqProcessor>().Count());
+        Assert.Single(graph.Nodes.OfType<DelayProcessor>());
+        Assert.Equal(4, graph.Nodes.OfType<GainProcessor>().Count());
+        Assert.Equal(5, graph.Nodes.OfType<EnvelopeGenerator>().Count());
+        Assert.Equal(6, graph.Connections.Count(c => c.Source.NodeId == drum.InputRack.Id &&
             c.Source.PortId == drum.Inputs[0].Id));
         Assert.All(graph.Nodes.OfType<EnvelopeGenerator>(), envelope =>
         {
@@ -48,8 +50,24 @@ public sealed class KickDrumTemplateTests
         Assert.Equal(1d, power.AtOne);
         var gains = graph.Connections.Where(c => c.Source.NodeId == hold.Id &&
             graph.GetNode(c.Destination.NodeId) is GainProcessor).ToArray();
-        Assert.Equal(5, gains.Length);
-        Assert.True(gains.Sum(c => c.Amount) < 1);
+        Assert.Equal(4, gains.Length);
+        var mixer = Assert.Single(graph.Nodes.OfType<MixerProcessor>());
+        var levels = gains.Where(c => graph.Connections.Any(edge => edge.Source.NodeId == c.Destination.NodeId && edge.Destination.NodeId == mixer.Id)).ToArray();
+        Assert.Equal(2, levels.Length);
+        Assert.True(levels.Sum(c => c.Amount) < 1);
+        foreach (var voice in graph.Nodes.OfType<OscillatorGenerator>())
+        {
+            var phase = voice.Inputs.Single(p => p.Key == "phase-modulation-in");
+            var excitation = Assert.Single(graph.Connections.Where(c => c.Destination.NodeId == voice.Id && c.Destination.PortId == phase.Id));
+            Assert.InRange(excitation.Amount, 1, 180);
+            Assert.IsType<GainProcessor>(graph.GetNode(excitation.Source.NodeId));
+            Assert.Equal(180d, voice.Parameters.Single(p => p.Definition.Key == "phase").BaseValue);
+        }
+        Assert.All(graph.Nodes.OfType<NoiseGenerator>(), noise =>
+        {
+            var edge = Assert.Single(graph.Connections.Where(c => c.Source.NodeId == noise.Id));
+            Assert.IsType<GainProcessor>(graph.GetNode(edge.Destination.NodeId));
+        });
         Assert.All(graph.Nodes.OfType<GainProcessor>(), g => Assert.Equal(0d, g.Parameters.Single().BaseValue));
         var independent = KickDrumTemplate.Create(Guid.NewGuid());
         Assert.Empty(graph.Nodes.Select(n => n.Id).Intersect(independent.InternalGraph.Nodes.Select(n => n.Id)));

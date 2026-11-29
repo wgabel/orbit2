@@ -61,7 +61,7 @@ public static class NodeAppearanceCatalog
         ["gong"] = ("M2 3H22 M5 3V21 M19 3V21 M12 7A6 6 0 1 0 12 19A6 6 0 1 0 12 7 M12 12V14", "Sustained metallic gong"),
         ["wood"] = ("M3 14 5 6 21 10 19 18Z M7 11 17 14 M4 21 20 3", "Dry wooden percussion"),
         ["layered-fifth"] = ("M2 8Q7 1 12 8T22 8 M2 16Q7 9 12 16T22 16 M12 3V21", "Layered drone at a fifth"),
-        ["kick"] = ("M4 5H20V19H4Z M8 12A4 4 0 1 0 16 12A4 4 0 1 0 8 12", "Five-layer kick drum"),
+        ["kick"] = ("M4 5H20V19H4Z M8 12A4 4 0 1 0 16 12A4 4 0 1 0 8 12", "Noise-excited close and room kick drum"),
         ["ad-percussion"] = ("M2 20 7 3 9 20 M12 20 16 9 18 20 M20 20 22 15", "Attack-decay percussion")
     };
 
