@@ -188,9 +188,6 @@ class _Validator:
             self.error("definition-key", path + ".parameters", "Composite has no leaf parameters")
         if type(node.get("isMuted", False)) is not bool or node.get("isBypassed", False) is not False:
             self.error("node-state", path, "Invalid composite mute/bypass state")
-        if payload.get("macros", []) != []:
-            self.error("unsupported-composite-macro", where + ".macros",
-                       "Macro validation is a subsequent slice")
         enums = self.catalog._rules["boundaryEnumValues"]
         event = self.catalog._rules["eventPortConstraints"]
         event_types = {item["destination"] for item in self.catalog._rules["amounts"] if item["eventPort"]}
@@ -249,6 +246,90 @@ class _Validator:
             racks.append((identity, ports, where + "." + field))
         self.graph(payload.get("graph"), where + ".graph", depth + 1, racks)
         self.register_node(node_id, parent_ports, path)
+
+        self.macros(payload, parent_ports, where)
+
+    def macros(self, payload, ports, path):
+        """Check static mappings and persisted input associations, not DSP."""
+        where = path + ".macros"
+        macros = self.items(payload.get("macros", []), where)
+        if len(macros) > 64:
+            self.error("macro", where, "A composite supports at most 64 macros", 64, len(macros))
+        graph = payload.get("graph")
+        if not isinstance(graph, dict) or not isinstance(graph.get("nodes"), list):
+            return  # The graph validator reports the malformed child graph.
+        parameters = {}
+        for node in graph["nodes"]:
+            if not isinstance(node, dict) or node.get("composite") is not None:
+                continue
+            key = node.get("typeKey")
+            definition = self.definitions.get(key) if isinstance(key, str) else None
+            if definition is None or not isinstance(node.get("parameters"), list):
+                continue
+            node_id = node.get("id")
+            if not isinstance(node_id, str) or not _GUID.fullmatch(node_id):
+                continue
+            by_key = {p["key"]: p for p in definition["parameters"]}
+            for item in node["parameters"]:
+                if not isinstance(item, dict):
+                    continue
+                parameter_id, parameter_key = item.get("id"), item.get("key")
+                if (isinstance(parameter_id, str) and _GUID.fullmatch(parameter_id)
+                        and isinstance(parameter_key, str) and parameter_key in by_key):
+                    parameters[(str(UUID(node_id)), str(UUID(parameter_id)))] = by_key[parameter_key]
+
+        ids, names, targets, inputs = set(), set(), set(), set()
+        for i, macro in enumerate(macros):
+            loc = f"{where}[{i}]"
+            if not self.obj(macro, loc, ("id", "name", "defaultValue", "baseValue", "bindings")):
+                continue
+            self.unique(self.guid(macro.get("id"), loc + ".id", "macro"), ids, loc + ".id", "macro")
+            name = macro.get("name")
+            if (not isinstance(name, str) or not name.strip()
+                    or len(name.strip().encode("utf-16-le", errors="surrogatepass")) // 2 > 100):
+                self.error("macro", loc + ".name", "Macro needs a name of 1–100 characters")
+            else:
+                # Ordinal ignore-case does not expand a character into multiple characters.
+                normalized = "".join(ch.upper() if len(ch.upper()) == 1 else ch
+                                     for ch in name.strip())
+                self.unique(normalized, names, loc + ".name", "macro")
+            for field in ("defaultValue", "baseValue"):
+                self.numeric(macro.get(field), loc + "." + field, "macro-value",
+                             {"minimum": 0, "maximum": 1})
+            association = macro.get("modulationInputId")
+            if association is not None:
+                identity = self.guid(association, loc + ".modulationInputId", "macro-input")
+                port = ports.get(identity, {})
+                if (port.get("direction"), port.get("signalType"), port.get("channelCount")) != ("Input", "Modulation", 1):
+                    self.error("macro-input", loc + ".modulationInputId",
+                               "Macro requires an existing mono Modulation input")
+                self.unique(identity, inputs, loc + ".modulationInputId", "macro-input")
+            bindings = self.items(macro.get("bindings"), loc + ".bindings")
+            if not bindings:
+                self.error("macro-binding", loc + ".bindings", "Macro needs at least one binding")
+            for j, binding in enumerate(bindings):
+                at = f"{loc}.bindings[{j}]"
+                if not self.obj(binding, at, ("target", "atZero", "atOne")):
+                    continue
+                self.numeric(binding.get("exponent", 1), at + ".exponent", "macro-binding",
+                             {"minimum": 0.125, "maximum": 8})
+                target = binding.get("target")
+                if not self.obj(target, at + ".target", ("nodeId", "parameterId")):
+                    continue
+                node_id = self.guid(target.get("nodeId"), at + ".target.nodeId", "macro-target")
+                param_id = self.guid(target.get("parameterId"), at + ".target.parameterId", "macro-target")
+                if node_id is None or param_id is None:
+                    continue
+                address = (node_id, param_id)
+                self.unique(address, targets, at + ".target", "macro-target")
+                definition = parameters.get(address)
+                if (definition is None or definition["requiresRecompile"]
+                        or definition["choices"] is not None):
+                    self.error("macro-target", at + ".target",
+                               "Target must be a continuous direct-child parameter")
+                    continue
+                for field in ("atZero", "atOne"):
+                    self.numeric(binding.get(field), at + "." + field, "macro-binding", definition)
 
     def graph(self, graph, path, depth=0, racks=()):
         if depth > 64:
@@ -369,8 +450,8 @@ class _Validator:
 def validate_patch(document, catalog, *, allow_composites=False):
     """Return structured errors without modifying a native JSON-shaped dictionary.
 
-    By default validate the established leaf contract. Opt in to the S9b.1
-    macro-free composite structural preview; this does not enable Patch.load,
+    By default validate the established leaf contract. Opt in to the S9b
+    composite structural and static macro preview; this does not enable Patch.load,
     authoring, rich annotations, legacy migrations or audio validation.
     """
     if not isinstance(catalog, Catalog):
