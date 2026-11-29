@@ -191,3 +191,5 @@
 .parameter-slider--compact > :not(.parameter-heading):not(.parameter-track):not(.parameter-details) {
     grid-column: 1 / -1;
 }
+
+.parameter-heading input:disabled, .parameter-track input:disabled { opacity: var(--semantic-opacity-disabled); }

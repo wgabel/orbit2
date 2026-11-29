@@ -133,6 +133,7 @@
     --component-scope-response-line-dash: 4px;
     --component-scope-level-height: 0.5rem;
     --component-node-min-width: 240px;
+    --component-node-wide-width: 320px;
     --component-node-border-radius: 6px;
     --component-node-header-height: 32px;
     --component-node-padding: var(--semantic-space-compact);

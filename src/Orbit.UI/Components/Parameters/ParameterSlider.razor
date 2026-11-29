@@ -16,7 +16,7 @@
         {
             <label for="@InputId" title="@FullName">@Definition.Name <span class="parameter-unit">(@UnitLabel)</span></label>
         }
-        <input id="@InputId" type="number" min="@Format(Definition.Minimum)"
+        <input id="@InputId" type="number" disabled="@Disabled" min="@Format(Definition.Minimum)"
                max="@Format(Definition.Maximum)" step="any"
                value="@Draft" aria-label="@($"{Definition.Name} ({UnitLabel})")" @oninput="EditNumberAsync" aria-invalid="@(Error is not null ? "true" : "false")"
                aria-describedby="@($"{DescriptionId} {ErrorId}")" />
@@ -37,7 +37,7 @@
                 <span class="parameter-effective-marker" style="@MarkerStyle(effective)"></span>
             }
         </div>
-        <input type="range" min="@Format(RangeMinimum)" max="@Format(RangeMaximum)"
+        <input type="range" disabled="@Disabled" min="@Format(RangeMinimum)" max="@Format(RangeMaximum)"
                step="@Format(RangeStep)" value="@Format(RangeValue)" @oninput="EditRangeAsync"
                @onpointerdown="BeginPointer" @onpointerup="EndPointerAsync" @onpointercancel="EndPointerAsync"
                @onlostpointercapture="EndPointerAsync" @onchange="EndPointerAsync" @onblur="EndGestureAsync"

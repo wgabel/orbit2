@@ -13,7 +13,7 @@
         </div>
         <div class="response-plot-area">
             <svg @ref="plot" class="response-plot multiband-eq-plot" viewBox="0 0 300 160" preserveAspectRatio="none"
-                 tabindex="0" aria-label="EQ response. Add or move bands with the pointer, or use the controls below."
+                 tabindex="0" aria-label="@PlotHelp"
                  data-next-band="@NextBand" data-editable="@(!PointEditingBlocked ? "true" : "false")">
                 @foreach (var db in DbTicks)
                 {
@@ -42,40 +42,31 @@
             </div>
         </div>
     </div>
-    <small class="response-notice">Configured gain (dB) · @(SampleRate is null ? "48 kHz reference" : $"{Rate:N0} Hz") · curve clipped at ±18 dB</small>
-    @if (Node.IsMuted || Node.IsBypassed)
-    {
-        <small class="response-notice">@(Node.IsMuted ? "Muted · output silent" : "Bypassed · dry output")</small>
-    }
-    <div class="eq-band-toolbar">
-        <label>Band
-            <select aria-label="Select EQ band" value="@selectedBand" @onchange="SelectBand">
-                <option value="0">Select a point</option>
-                @foreach (var band in ActiveBands)
-                {
-                    <option value="@band.Number">Band @band.Number</option>
-                }
-            </select>
-        </label>
-        <button type="button" class="secondary" disabled="@(NextBand == 0 || PointEditingBlocked)" @onclick="AddBandAsync">Add</button>
-        <button type="button" class="secondary" disabled="@(Selected is null || PointEditingBlocked)" @onclick="RemoveBandAsync">Remove</button>
-    </div>
-    <small role="status">@Status</small>
+    <IndexedItemToolbar ItemName="EQ band" Selection="@BandSelection"
+                        CanAdd="@(NextBand != 0 && !PointEditingBlocked)"
+                        CanRemove="@(!PointEditingBlocked)"
+                        SelectedIndexChanged="SelectBand" Add="AddBandAsync" Remove="RemoveBandAsync" />
     @if (Selected is { } selected)
     {
         var mode = Node.Parameters.Single(p => p.Definition.Key == Key(selected.Number, "mode"));
         <ParameterChoiceEditor @key="mode.Id" Definition="@mode.Definition" Value="@mode.BaseValue"
                                ValueChanged="@(value => OnParameterEdit.InvokeAsync(new ParameterEditRequest(new ParameterAddress(Node.Id, mode.Id), value)))" />
-        @foreach (var parameter in Node.Parameters.Where(p => p.Definition.Key == Key(selected.Number, "frequency") ||
-                       (selected.UsesGain && p.Definition.Key == Key(selected.Number, "gain")) || p.Definition.Key == Key(selected.Number, "q")))
-        {
-            var address = new ParameterAddress(Node.Id, parameter.Id);
-            <ParameterSlider @key="parameter.Id" Definition="@parameter.Definition" Value="@parameter.BaseValue" Step="0.01"
-                             Ownership="@MacroOwnerships.FirstOrDefault(owner => owner.Address.ParameterId == parameter.Id)"
-                             IsModulated="@ModulationRanges.ContainsKey(address)" ModulationRange="@ModulationRanges.GetValueOrDefault(address)"
-                             EffectiveValue="@(EffectiveValues.TryGetValue(address, out var value) ? value : null)"
-                             ValueChanged="@(edit => OnParameterEdit.InvokeAsync(new ParameterEditRequest(address, edit.Value, edit.GestureId)))"
-                             GestureEnded="OnParameterGestureEnded" />
-        }
+        <ParameterBlockGroup>
+            @foreach (var control in BandControls)
+            {
+                var parameter = Node.Parameters.Single(p => p.Definition.Key == Key(selected.Number, control.Key));
+                var address = new ParameterAddress(Node.Id, parameter.Id);
+                var inactive = control.Key == "gain" && !selected.UsesGain;
+                <ParameterSlider @key="parameter.Id" Definition="@parameter.Definition" Value="@parameter.BaseValue" Step="0.01"
+                                 Compact="true" ShortLabel="@control.Label" Disabled="@inactive"
+                                 HelpDescription="@(inactive ? "Gain is not used by this filter type." : control.Help)"
+                                 Ownership="@MacroOwnerships.FirstOrDefault(owner => owner.Address.ParameterId == parameter.Id)"
+                                 IsModulated="@(!inactive && ModulationRanges.ContainsKey(address))"
+                                 ModulationRange="@(inactive ? null : ModulationRanges.GetValueOrDefault(address))"
+                                 EffectiveValue="@(!inactive && EffectiveValues.TryGetValue(address, out var value) ? value : null)"
+                                 ValueChanged="@(edit => OnParameterEdit.InvokeAsync(new ParameterEditRequest(address, edit.Value, edit.GestureId)))"
+                                 GestureEnded="OnParameterGestureEnded" />
+            }
+        </ParameterBlockGroup>
     }
 </div>

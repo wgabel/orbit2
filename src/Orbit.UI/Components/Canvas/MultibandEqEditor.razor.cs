@@ -8,6 +8,7 @@ using Orbit.Application.Services;
 using Orbit.Domain.Nodes.Processors;
 using Orbit.Domain.Parameters;
 using Orbit.Presentation.Canvas;
+using Orbit.Presentation.Controls;
 using Orbit.Presentation.Parameters;
 
 namespace Orbit.UI.Components.Canvas;
@@ -34,6 +35,12 @@ public partial class MultibandEqEditor : IAsyncDisposable
         public bool UsesGain => MultibandEqProcessor.UsesGain(Mode);
         public double PlotGain => UsesGain ? Gain : 0;
     }
+    private static readonly (string Key, string Label, string Help)[] BandControls =
+    [
+        ("frequency", "F", "Frequency: center or cutoff of this filter, in Hz."),
+        ("gain", "G", "Gain: boost or cut of the selected frequency region, in dB."),
+        ("q", "Q", "Quality factor (Q): controls the filter bandwidth or resonance.")
+    ];
     private static readonly int[] DbTicks = [18, 9, 0, -9, -18];
     private Band[] bands = [];
     private int selectedBand;
@@ -54,9 +61,18 @@ public partial class MultibandEqEditor : IAsyncDisposable
     private int NextBand => bands.FirstOrDefault(band => band.Enabled == 0)?.Number ?? 0;
     private Band? Selected => ActiveBands.FirstOrDefault(band => band.Number == selectedBand);
     private bool PointEditingBlocked => MacroOwnerships.Count != 0;
-    private string Status => PointEditingBlocked ? "Point editing unavailable while a macro owns band parameters."
-        : NextBand == 0 ? "8 / 8 bands used · select or remove a point."
-        : $"{ActiveBands.Count()} / 8 bands · tap to add, drag to move.";
+    private IndexedItemSelection BandSelection
+    {
+        get
+        {
+            var active = ActiveBands.ToArray();
+            var index = Array.FindIndex(active, band => band.Number == selectedBand);
+            return new(active.Length, index < 0 ? null : index);
+        }
+    }
+    private string PlotHelp => PointEditingBlocked
+        ? "Configured EQ response. Point editing is unavailable while a macro owns band parameters."
+        : "Configured EQ gain in dB, clipped at ±18 dB. Add or move bands with the pointer, or use the controls below.";
     private IEnumerable<double> FrequencyTicks => new[] { 20.0, 100, 1000, 10000, Maximum }.Where(frequency => frequency <= Maximum).Distinct().Order();
 
     protected override void OnParametersSet()
@@ -160,14 +176,16 @@ public partial class MultibandEqEditor : IAsyncDisposable
     private async Task RemoveBandAsync()
     {
         if (PointEditingBlocked || Selected is not { } band) return;
-        selectedBand = 0;
+        // Prefer the next enabled slot, then the previous one; never use frequency order.
+        selectedBand = ActiveBands.FirstOrDefault(candidate => candidate.Number > band.Number)?.Number
+            ?? ActiveBands.LastOrDefault(candidate => candidate.Number < band.Number)?.Number ?? 0;
         await EditAsync(band, false, band.Frequency, band.Gain);
     }
 
-    private void SelectBand(ChangeEventArgs args)
+    private void SelectBand(int index)
     {
-        if (int.TryParse(args.Value?.ToString(), out var number) && ActiveBands.Any(band => band.Number == number))
-            selectedBand = number;
+        var active = ActiveBands.ToArray();
+        if (index >= 0 && index < active.Length) selectedBand = active[index].Number;
     }
 
     private static string Key(int number, string parameter) => MultibandEqProcessor.BandKey(number, parameter);
