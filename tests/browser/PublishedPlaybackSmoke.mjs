@@ -1620,6 +1620,47 @@ try {
     await filterPlot.locator(".response-effective").waitFor({ state: "detached" });
     await filterCurve.waitFor();
 
+    scenarioTimer.enter("multiband-eq-live-drag");
+    const multiband = await addResponseNode("processor.multiband-eq");
+    const multibandToggle = multiband.locator(".node-expand-toggle[aria-expanded=false]");
+    if (await multibandToggle.count()) await multibandToggle.click();
+    await fitCanvas(responsePage);
+    const multiPlot = multiband.locator(".multiband-eq-plot");
+    await multiPlot.waitFor();
+    await multiband.getByRole("button", { name: "Add", exact: true }).click();
+    const point = multiPlot.locator("[data-eq-band='1']");
+    await point.waitFor();
+    await responseOsc.getByRole("button", { name: "Output: Signal (Audio)" }).press("Enter");
+    await multiband.getByRole("button", { name: "Input: Audio (Audio)" }).press("Enter");
+    await multiband.getByRole("button", { name: "Output: Audio (Audio)" }).press("Enter");
+    await master.getByRole("button", { name: "Input: Audio (Audio)" }).press("Enter");
+    await responsePage.getByRole("button", { name: "Play patch" }).click();
+    await responseStatus.filter({ hasText: /^Playing revision \d+$/ }).waitFor({ timeout: 30000 });
+    const beforeDragRevision = await responseStatus.innerText();
+    const beforeDragCurve = await multiPlot.locator(".response-configured").getAttribute("points");
+    const beforeGain = await point.getAttribute("data-gain");
+    const beforeFrequency = await point.getAttribute("data-frequency");
+    await fitCanvas(responsePage);
+    const pointBox = await point.boundingBox();
+    const plotBox = await multiPlot.boundingBox();
+    assert.ok(pointBox && plotBox);
+    await responsePage.mouse.move(pointBox.x + pointBox.width / 2, pointBox.y + pointBox.height / 2);
+    await responsePage.mouse.down();
+    await responsePage.mouse.move(plotBox.x + plotBox.width * .7, plotBox.y + plotBox.height * .25, { steps: 4 });
+    await responsePage.waitForFunction(old => document.querySelector(".multiband-eq-plot .response-configured")?.getAttribute("points") !== old, beforeDragCurve);
+    await responsePage.waitForFunction(old => document.querySelector(".playback-toolbar [role=status]")?.textContent?.trim() !== old &&
+        /^Playing revision \d+$/.test(document.querySelector(".playback-toolbar [role=status]")?.textContent?.trim() ?? ""), beforeDragRevision);
+    assert.notEqual(await point.getAttribute("data-gain"), beforeGain, "Gain changed before pointer release");
+    assert.notEqual(await point.getAttribute("data-frequency"), beforeFrequency, "Frequency changed before pointer release");
+    await responsePage.keyboard.press("Escape");
+    await responsePage.mouse.up();
+    await responsePage.waitForFunction(({ gain, frequency }) => {
+        const point = document.querySelector(".multiband-eq-plot [data-eq-band='1']");
+        return point?.dataset.gain === gain && point?.dataset.frequency === frequency;
+    }, { gain: beforeGain, frequency: beforeFrequency });
+    await responsePage.getByRole("button", { name: "Stop", exact: true }).click();
+    await responseStatus.filter({ hasText: /Ready/ }).waitFor({ timeout: 10000 });
+
     scenarioTimer.enter("pitch-keyboard-and-sequencer");
     // Manual pitch control: shared semitones transpose a whole oscillator bank
     // without changing the base Hz fields or recompiling on live control edits.

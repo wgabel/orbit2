@@ -31,6 +31,8 @@ public partial class GraphCanvas : IAsyncDisposable
     [Parameter] public EventCallback<PortConnectionRequest> OnConnect { get; set; }
     [Parameter] public EventCallback<ParameterEditRequest> OnParameterEdit { get; set; }
     [Parameter] public EventCallback<SetMultibandEqBandCommand> OnEqBandEdit { get; set; }
+    [Parameter] public Func<Orbit.Application.Graphs.Commands.MoveMultibandEqBandCommand, Guid, Task<bool>>? DispatchEqBandMove { get; set; }
+    [Parameter] public EventCallback<EqBandGestureEnd> OnEqGestureEnd { get; set; }
     [Parameter] public EventCallback<MacroEditRequest> OnMacroEdit { get; set; }
     [Parameter] public EventCallback<NodeAuditionRequest> OnAudition { get; set; }
     [Parameter] public EventCallback<NodePresetApplyRequest> OnPresetApply { get; set; }

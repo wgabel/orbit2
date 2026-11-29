@@ -122,7 +122,7 @@
     @if (ShowFullControls && Node.TypeKey == MultibandEqProcessor.NodeType)
     {
         <MultibandEqEditor Node="@Node" GraphId="@GraphId" SampleRate="@SampleRate"
-                           OnBandEdit="OnEqBandEdit" OnParameterEdit="OnParameterEdit"
+                           OnBandEdit="OnEqBandEdit" DispatchEqBandMove="@DispatchEqBandMove" OnEqGestureEnd="OnEqGestureEnd" OnParameterEdit="OnParameterEdit"
                            OnParameterGestureEnded="OnParameterGestureEnded" ModulationRanges="@ModulationRanges"
                            EffectiveValues="@EffectiveValues" MacroOwnerships="@MacroOwnerships" />
     }

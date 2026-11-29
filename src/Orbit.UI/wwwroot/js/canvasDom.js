@@ -391,11 +391,11 @@ export function trapNodeHelpFocus(viewport, receiver) {
 }
 
 
-// Pointer capture stays on the plot. A local marker previews the drag; one
-// guarded graph command commits on release. The shared context adapter sends
-// pointercancel before taking over a two-finger gesture.
+// Existing points commit live updates through one guarded history gesture.
+// Keep only the newest queued position, one interop call in flight, and one
+// animation frame scheduled. A new point remains a single release-time edit.
 export function mountEqPlot(plot, receiver) {
-    let drag = null;
+    let drag = null, disposed = false;
     const clamp = value => Math.max(0, Math.min(1, value));
     const position = event => {
         const rect = plot.getBoundingClientRect();
@@ -408,15 +408,40 @@ export function mountEqPlot(plot, receiver) {
         marker.setAttribute('visibility', point ? 'visible' : 'hidden');
         if (point) { marker.setAttribute('cx', point.x * 300); marker.setAttribute('cy', point.y * 160); }
     };
-    const clear = () => {
-        const previous = drag;
-        drag = null;
-        preview(null);
-        if (previous && plot.hasPointerCapture(previous.id)) plot.releasePointerCapture(previous.id);
-        return previous;
+    const release = state => {
+        if (plot.hasPointerCapture(state.id)) plot.releasePointerCapture(state.id);
     };
+    const cancelFrame = state => {
+        if (state.frame !== null) cancelAnimationFrame(state.frame);
+        state.frame = null;
+    };
+    const schedule = state => {
+        if (disposed || state.sending || state.frame !== null || !state.pending || state.failed) return;
+        state.frame = requestAnimationFrame(() => { state.frame = null; void pump(state); });
+    };
+    async function pump(state) {
+        if (disposed || state.sending || state.finishing) return;
+        state.sending = true;
+        try {
+            if (state.pending && !state.cancelled && !state.failed) {
+                const point = state.pending;
+                state.pending = null;
+                state.failed = !await receiver.invokeMethodAsync('MovePointAsync', state.gestureId,
+                    state.band, point.x, point.y, state.enabled, state.frequency, state.gain);
+            }
+        } catch { state.failed = true; }
+        finally { state.sending = false; }
+        if (disposed) return;
+        if (state.ended) {
+            if (state.pending && !state.cancelled && !state.failed) { void pump(state); return; }
+            state.finishing = true;
+            try { await receiver.invokeMethodAsync('FinishPointAsync', state.gestureId, state.cancelled || state.failed); }
+            catch { /* The owning component may have been unmounted. */ }
+            finally { if (drag === state) { drag = null; preview(null); } }
+        } else schedule(state);
+    }
     const down = event => {
-        if (drag || !event.isPrimary || event.button !== 0 || plot.dataset.editable !== 'true') return;
+        if (disposed || drag || !event.isPrimary || event.button !== 0 || plot.dataset.editable !== 'true') return;
         const target = event.target.closest('[data-eq-band]');
         const band = Number(target?.dataset.eqBand ?? plot.dataset.nextBand);
         event.stopPropagation();
@@ -424,32 +449,69 @@ export function mountEqPlot(plot, receiver) {
         if (!band) return;
         plot.focus({ preventScroll: true });
         drag = { id: event.pointerId, band, x: event.clientX, y: event.clientY,
-            enabled: Number(target?.dataset.enabled ?? 0), frequency: Number(target?.dataset.frequency ?? 0),
-            gain: Number(target?.dataset.gain ?? 0) };
+            gestureId: crypto.randomUUID(), enabled: Number(target?.dataset.enabled ?? 0),
+            frequency: Number(target?.dataset.frequency ?? 0), gain: Number(target?.dataset.gain ?? 0),
+            moved: false, pending: null, frame: null, sending: false, ended: false, cancelled: false, failed: false, finishing: false };
         try { plot.setPointerCapture(event.pointerId); }
-        catch { clear(); return; }
+        catch { drag = null; preview(null); return; }
         if (!target) preview(position(event));
     };
     const move = event => {
-        if (drag?.id !== event.pointerId) return;
+        const state = drag;
+        if (!state || state.id !== event.pointerId || state.ended) return;
         event.stopPropagation();
-        preview(position(event));
+        state.moved ||= Math.hypot(event.clientX - state.x, event.clientY - state.y) > 3;
+        const point = position(event);
+        if (!state.moved && state.enabled > 0) return;
+        preview(point);
+        if (state.enabled > 0) { state.pending = point; schedule(state); }
     };
     const up = event => {
-        if (drag?.id !== event.pointerId) return;
+        const state = drag;
+        if (!state || state.id !== event.pointerId || state.ended) return;
         event.stopPropagation();
+        state.moved ||= Math.hypot(event.clientX - state.x, event.clientY - state.y) > 3;
+        state.ended = true;
+        release(state);
+        cancelFrame(state);
         const point = position(event);
-        const previous = clear();
-        const moved = Math.hypot(event.clientX - previous.x, event.clientY - previous.y) > 3;
-        receiver.invokeMethodAsync('CommitPointAsync', previous.band, point.x, point.y, moved,
-            previous.enabled, previous.frequency, previous.gain).catch(() => {});
+        if (state.enabled > 0 && state.moved) {
+            state.pending = point;
+            void pump(state);
+        } else {
+            // A tap selects an existing point, or adds one new band atomically.
+            state.finishing = true;
+            receiver.invokeMethodAsync('CommitPointAsync', state.band, point.x, point.y, state.moved,
+                state.enabled, state.frequency, state.gain).catch(() => {}).finally(() => {
+                if (drag === state) { drag = null; preview(null); }
+            });
+        }
     };
-    const cancel = event => { if (drag?.id === event.pointerId) { event.stopPropagation(); clear(); } };
+    const cancelDrag = state => {
+        if (!state || state.ended) return;
+        state.ended = true;
+        state.cancelled = true;
+        state.pending = null;
+        cancelFrame(state);
+        release(state);
+        preview(null);
+        void pump(state);
+    };
+    const cancel = event => {
+        if (drag?.id === event.pointerId && !drag.ended) { event.stopPropagation(); cancelDrag(drag); }
+    };
     const key = event => {
-        if (event.key === 'Escape' && drag) { event.stopPropagation(); event.preventDefault(); clear(); }
+        if (event.key === 'Escape' && drag && !drag.ended) {
+            event.stopPropagation(); event.preventDefault(); cancelDrag(drag);
+        }
     };
     const listeners = [['pointerdown', down], ['pointermove', move], ['pointerup', up],
         ['pointercancel', cancel], ['lostpointercapture', cancel], ['keydown', key]];
     for (const [name, handler] of listeners) plot.addEventListener(name, handler);
-    return { dispose() { clear(); for (const [name, handler] of listeners) plot.removeEventListener(name, handler); } };
+    return { dispose() {
+        disposed = true;
+        if (drag) { const state = drag; drag = null; cancelFrame(state); release(state); }
+        preview(null);
+        for (const [name, handler] of listeners) plot.removeEventListener(name, handler);
+    } };
 }

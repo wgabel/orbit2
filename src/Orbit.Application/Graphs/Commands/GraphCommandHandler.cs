@@ -30,6 +30,7 @@ internal sealed class GraphCommandHandler(NodeRegistry registry)
             SetConnectionAmountCommand amount => SetConnectionAmount(graph, amount),
             SetParameterValueCommand set => SetParameterValue(graph, set),
             SetMultibandEqBandCommand set => SetMultibandEqBand(graph, set),
+            MoveMultibandEqBandCommand move => MoveMultibandEqBand(graph, move),
             SetPitchPatternStepsCommand set => SetPitchPatternSteps(graph, set),
             HumanizePitchPatternCommand humanize => HumanizePitchPattern(graph, humanize, revision),
             ApplyNodePresetCommand apply => ApplyNodePreset(graph, apply),
@@ -116,22 +117,31 @@ internal sealed class GraphCommandHandler(NodeRegistry registry)
         return [new ParameterChanged(graph.Id, command.Address, previous, command.Value)];
     }
 
-    private static IReadOnlyList<IGraphEvent> SetMultibandEqBand(SignalGraph graph, SetMultibandEqBandCommand command)
+    private static IReadOnlyList<IGraphEvent> SetMultibandEqBand(SignalGraph graph, SetMultibandEqBandCommand command) =>
+        UpdateEqBand(graph, command.NodeId, command.Band, command.ExpectedEnabled, command.ExpectedFrequency,
+            command.ExpectedGain, command.Enabled ? 1 : 0, command.Frequency, command.Gain);
+
+    private static IReadOnlyList<IGraphEvent> MoveMultibandEqBand(SignalGraph graph, MoveMultibandEqBandCommand command) =>
+        command.ExpectedEnabled <= 0 ? [] :
+            UpdateEqBand(graph, command.NodeId, command.Band, command.ExpectedEnabled, command.ExpectedFrequency,
+                command.ExpectedGain, command.ExpectedEnabled, command.Frequency, command.Gain);
+
+    private static IReadOnlyList<IGraphEvent> UpdateEqBand(SignalGraph graph, Guid nodeId, int band,
+        double expectedEnabled, double expectedFrequency, double expectedGain, double enabled, double frequency, double gain)
     {
-        if (graph.GetNode(command.NodeId) is not MultibandEqProcessor node)
+        if (graph.GetNode(nodeId) is not MultibandEqProcessor node)
             throw new GraphValidationException("EQ point editing requires a Multiband EQ node.");
-        string Key(string parameter) => MultibandEqProcessor.BandKey(command.Band, parameter);
+        string Key(string parameter) => MultibandEqProcessor.BandKey(band, parameter);
         var values = node.Parameters.ToDictionary(parameter => parameter.Definition.Key, parameter => parameter.BaseValue);
-        if (values[Key("enabled")] != command.ExpectedEnabled ||
-            values[Key("frequency")] != command.ExpectedFrequency ||
-            values[Key("gain")] != command.ExpectedGain)
+        if (values[Key("enabled")] != expectedEnabled || values[Key("frequency")] != expectedFrequency ||
+            values[Key("gain")] != expectedGain)
             return [];
-        values[Key("enabled")] = command.Enabled ? 1 : 0;
-        values[Key("frequency")] = command.Frequency;
-        values[Key("gain")] = command.Gain;
-        if (command.Enabled && command.ExpectedEnabled == 0)
+        values[Key("enabled")] = enabled;
+        values[Key("frequency")] = frequency;
+        values[Key("gain")] = gain;
+        if (enabled > 0 && expectedEnabled == 0)
             values[Key("q")] = 1;
-        return graph.SetNodeParameterValues(command.NodeId, node.TypeKey, values)
+        return graph.SetNodeParameterValues(nodeId, node.TypeKey, values)
             .Select(change => (IGraphEvent)new ParameterChanged(graph.Id, change.Address,
                 change.PreviousValue, change.CurrentValue)).ToArray();
     }
