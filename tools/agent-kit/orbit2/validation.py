@@ -451,8 +451,8 @@ def validate_patch(document, catalog, *, allow_composites=False):
     """Return structured errors without modifying a native JSON-shaped dictionary.
 
     By default validate the established leaf contract. Opt in to the S9b
-    composite structural and static macro preview; this does not enable Patch.load,
-    authoring, rich annotations, legacy migrations or audio validation.
+    composite structural and static macro validation also used by opt-in Patch.load.
+    This does not enable authoring, rich annotations, legacy migrations or audio validation.
     """
     if not isinstance(catalog, Catalog):
         raise TypeError("catalog must be a Catalog")
