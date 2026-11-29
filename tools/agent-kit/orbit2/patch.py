@@ -252,7 +252,11 @@ class Patch:
             layout = {"graphId": graph["id"], "panX": 0, "panY": 0,
                       "zoom": self._catalog._contract["zoom"]["defaultValue"], "positions": []}
             document["canvasLayouts"].append(layout)
-        layout["positions"] = place_graph(graph, owner)
+        existing = {p["nodeId"].lower(): p for p in layout["positions"]}
+        layout["positions"] = [
+            {**existing.get(p["nodeId"].lower(), {}), **p}
+            for p in place_graph(graph, owner)
+        ]
         return self._from_document(document, self._catalog, allow_composites=self.is_read_only)
 
     def with_node(self, creation_key, *, graph_id=None, **parameters):
