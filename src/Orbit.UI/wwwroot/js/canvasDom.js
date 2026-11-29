@@ -27,7 +27,7 @@ export function prefersReducedMotion() {
 export function isNodeNavigationSurface(viewport, x, y) {
     const element = document.elementFromPoint(x, y);
     return !!element && viewport.contains(element) && !!element.closest("[data-node-id]") &&
-        !element.closest("button, input, select, textarea, label, a, [contenteditable], [role='button'], canvas, .node-header");
+        !element.closest("button, input, select, textarea, label, a, [contenteditable], [role='button'], canvas, .multiband-eq-plot, .node-header");
 }
 
 function warnNoteDraft(event) {
@@ -388,4 +388,68 @@ export function trapNodeHelpFocus(viewport, receiver) {
             if (!backClosing && ownsEntry()) history.back();
         }
     };
+}
+
+
+// Pointer capture stays on the plot. A local marker previews the drag; one
+// guarded graph command commits on release. The shared context adapter sends
+// pointercancel before taking over a two-finger gesture.
+export function mountEqPlot(plot, receiver) {
+    let drag = null;
+    const clamp = value => Math.max(0, Math.min(1, value));
+    const position = event => {
+        const rect = plot.getBoundingClientRect();
+        return { x: clamp((event.clientX - rect.left) / Math.max(1, rect.width)),
+            y: clamp((event.clientY - rect.top) / Math.max(1, rect.height)) };
+    };
+    const preview = point => {
+        const marker = plot.querySelector('[data-eq-preview]');
+        if (!marker) return;
+        marker.setAttribute('visibility', point ? 'visible' : 'hidden');
+        if (point) { marker.setAttribute('cx', point.x * 300); marker.setAttribute('cy', point.y * 160); }
+    };
+    const clear = () => {
+        const previous = drag;
+        drag = null;
+        preview(null);
+        if (previous && plot.hasPointerCapture(previous.id)) plot.releasePointerCapture(previous.id);
+        return previous;
+    };
+    const down = event => {
+        if (drag || !event.isPrimary || event.button !== 0 || plot.dataset.editable !== 'true') return;
+        const target = event.target.closest('[data-eq-band]');
+        const band = Number(target?.dataset.eqBand ?? plot.dataset.nextBand);
+        event.stopPropagation();
+        event.preventDefault();
+        if (!band) return;
+        plot.focus({ preventScroll: true });
+        drag = { id: event.pointerId, band, x: event.clientX, y: event.clientY,
+            enabled: Number(target?.dataset.enabled ?? 0), frequency: Number(target?.dataset.frequency ?? 0),
+            gain: Number(target?.dataset.gain ?? 0) };
+        try { plot.setPointerCapture(event.pointerId); }
+        catch { clear(); return; }
+        if (!target) preview(position(event));
+    };
+    const move = event => {
+        if (drag?.id !== event.pointerId) return;
+        event.stopPropagation();
+        preview(position(event));
+    };
+    const up = event => {
+        if (drag?.id !== event.pointerId) return;
+        event.stopPropagation();
+        const point = position(event);
+        const previous = clear();
+        const moved = Math.hypot(event.clientX - previous.x, event.clientY - previous.y) > 3;
+        receiver.invokeMethodAsync('CommitPointAsync', previous.band, point.x, point.y, moved,
+            previous.enabled, previous.frequency, previous.gain).catch(() => {});
+    };
+    const cancel = event => { if (drag?.id === event.pointerId) { event.stopPropagation(); clear(); } };
+    const key = event => {
+        if (event.key === 'Escape' && drag) { event.stopPropagation(); event.preventDefault(); clear(); }
+    };
+    const listeners = [['pointerdown', down], ['pointermove', move], ['pointerup', up],
+        ['pointercancel', cancel], ['lostpointercapture', cancel], ['keydown', key]];
+    for (const [name, handler] of listeners) plot.addEventListener(name, handler);
+    return { dispose() { clear(); for (const [name, handler] of listeners) plot.removeEventListener(name, handler); } };
 }

@@ -59,7 +59,8 @@ export function mountContextInput(viewport, receiver) {
         if (navigation) { consume(event); return; }
         if (!swallowed && event.button === 0 && !viewport.querySelector('.canvas-context-overlay') && isWorld(event.target)) {
             const range = event.target.closest('input[type="range"]');
-            contacts.set(event.pointerId, { ...point(event), target: event.target, range, value: range?.value, amountBadge });
+            const eqPlot = event.target.closest('.multiband-eq-plot');
+            contacts.set(event.pointerId, { ...point(event), target: event.target, range, value: range?.value, amountBadge, eqPlot });
             if (contacts.size === 2) {
                 const [first, second] = contacts.values();
                 navigation = new Set([first.id, second.id]);
@@ -75,6 +76,12 @@ export function mountContextInput(viewport, receiver) {
                     blockedRange.element.value = blockedRange.value;
                     syntheticCancel = true;
                     try { first.range.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true,
+                        pointerId: first.id, pointerType: 'touch' })); }
+                    finally { syntheticCancel = false; }
+                }
+                if (first.eqPlot) {
+                    syntheticCancel = true;
+                    try { first.eqPlot.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true,
                         pointerId: first.id, pointerType: 'touch' })); }
                     finally { syntheticCancel = false; }
                 }

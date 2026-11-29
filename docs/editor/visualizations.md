@@ -61,3 +61,6 @@ flowchart TD
 ~~~
 
 The runtime signal tap design is described in [Faust and real-time execution](../audio/signal-observation.md#signal-observation-and-analysis-phase-618). Both forms consume the same backend; an integrated visualization remains preferable for routine inspection, while dedicated analyzers support comparison and arbitrary routing without cluttering every node.
+
+
+**Multiband EQ editor (6.12.1-S2a, in review).** The expanded node's dedicated editor uses a configured logarithmic plot and sums stationary bell responses in dB at a common frequency grid, including clamped band centers. It has no signal tap or animation timer. See [the EQ contract](../audio/effects.md#multiband-eq-phase-6121) for the eight-band editing and delivery details.
