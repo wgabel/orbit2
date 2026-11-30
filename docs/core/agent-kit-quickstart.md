@@ -4,7 +4,7 @@
 
 ## 1. Start with matching native metadata
 
-Use Python 3.11+ and the standard library only. Obtain the Python package and the native exports from the same Orbit 2 revision. Until S12 publication is available, a maintainer must generate the exports using the commands in the [technical contract](agent-kit.md). Do not reconstruct a catalog from guessed keys or old patches. The native application is needed for actual playback, not for offline patch construction.
+Use Python 3.11+ and the standard library only. Obtain the Python package and the native exports from the same Orbit 2 revision. For a published build, retrieve [the deployed kit pointer](https://wgabel.github.io/orbit2/agent-kit/latest.json), check its nativeCommit/nativeBuild against the app's [build manifest](https://wgabel.github.io/orbit2/build-manifest.json), download its pinnedUrl and verify the archive SHA-256. Before the first successful S12 deployment, a maintainer must generate matching exports using the [technical contract](agent-kit.md). Do not reconstruct a catalog from guessed keys or old patches. The native application is needed for actual playback, not for offline patch construction.
 
 From a repository checkout in PowerShell (replace the data path with the actual matching export directory):
 
@@ -17,7 +17,17 @@ python tools/agent-kit/examples/generate_examples.py --data $env:ORBIT_AGENT_KIT
 python -m orbit2 patch validate ./generated-examples/two-voice-phrase.orbit2.json
 ```
 
-The example script is [generate_examples.py](../../tools/agent-kit/examples/generate_examples.py). In an extracted consumer kit use its package root and examples directory instead of the repository paths. Publication is S12; do not assume an archive exists.
+The example script is [generate_examples.py](../../tools/agent-kit/examples/generate_examples.py). In an extracted consumer kit, start from its root and use:
+
+```powershell
+$env:PYTHONPATH = "$PWD"
+$env:ORBIT_AGENT_KIT_DATA = "$PWD/catalog"
+python -m orbit2 nodes list
+python examples/generate_examples.py --data $env:ORBIT_AGENT_KIT_DATA --output ./generated-examples
+python -m orbit2 patch validate ./generated-examples/two-voice-phrase.orbit2.json
+```
+
+Packaged Catalog.load verifies the manifest checksums; pass expected_commit to require an exact native revision. Read START.txt and manifest.json. The kit contains selected version-pinned guides; omitted links point to the matching repository revision. No internet is necessary to execute the examples after extraction.
 
 ## 2. Choose a musical approach before generating
 

@@ -46,8 +46,16 @@ class Catalog:
             self._templates = deepcopy(templates["templates"])
 
     @classmethod
-    def load(cls, directory):
+    def load(cls, directory, *, expected_commit=None):
         directory = Path(directory)
+        manifest = directory.parent / "manifest.json"
+        if manifest.is_file():
+            from .release import verify_release
+            if directory.resolve() != (manifest.parent / "catalog").resolve():
+                raise ValueError("Expected the packaged catalog directory")
+            verify_release(manifest.parent, expected_commit=expected_commit)
+        elif expected_commit is not None:
+            raise ValueError("A release manifest is required to verify the native commit")
 
         def read(name):
             return json.loads((directory / name).read_text(encoding="utf-8"))
