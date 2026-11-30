@@ -29,6 +29,8 @@ python -m orbit2 patch validate ./generated-examples/two-voice-phrase.orbit2.jso
 
 Packaged Catalog.load verifies the manifest checksums; pass expected_commit to require an exact native revision. Read START.txt and manifest.json. The kit contains selected version-pinned guides; omitted links point to the matching repository revision. No internet is necessary to execute the examples after extraction.
 
+**Consumer workflow:** extract the matching kit in the agent's working environment, generate and validate patch JSON there, and deliver actual downloadable files to the requester. Do not use repository commits, PRs or GitHub CI to generate individual compositions. CI verifies the software and its reusable test fixtures; it is not the music-authoring environment. If the published archive is inaccessible, recover a matching existing build artifact or obtain the ZIP from the owner; do not trigger a new CI run solely to compose music.
+
 ## 2. Choose a musical approach before generating
 
 - Read the applicable [music instructions](../agents/music-instructions.md), [instrument selection table](../examples/instrument-recipes.md), and genre/score guides from the [music index](../examples/README.md). For a whole piece, define the role-by-section matrix, actual notes and gestures, timing, transitions and ending before constructing the graph.
