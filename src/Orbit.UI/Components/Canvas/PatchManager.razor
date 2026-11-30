@@ -6,7 +6,8 @@
 <button type="button" class="secondary" aria-expanded="@IsOpen" disabled="@(Busy || EditingOverview)" @onclick="ToggleAsync">Patches</button>
 @if (IsOpen)
 {
-    <section class="workspace-library-panel patch-manager" role="region" aria-label="Patch manager">
+    <section class="workspace-library-panel patch-manager" role="region" aria-label="Patch manager"
+             data-patch-load-id="@LoadSequence" data-patch-load-stages="@LastLoadProfile">
         <div class="workspace-toolbar">
             <strong>Saved patches</strong>
             <button type="button" class="secondary" disabled="@(Busy || EditingOverview)" @onclick="ToggleAsync">Close</button>
