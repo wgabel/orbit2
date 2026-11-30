@@ -152,3 +152,8 @@ Every CI publish includes the Git commit and workflow run number in its editor b
 If a merged change appears absent, first check the latest **completed** Pages deployment, its commit and the build identity shown by the running editor. Verify the live fingerprinted JS/CSS before diagnosing browser cache. Do **not** clear site data indiscriminately: IndexedDB may contain saved patches.
 
 For precise historical implementation detail, including error conditions and verification coverage, see [the archived deployment section](../archive/legacy-readme.md#browser-release-identity-and-cache-invalidation). For runtime limitations use the [current source and tests](../quality/testing.md).
+
+
+## Offline Agent Kit publication
+
+Runtime builds package the native exports and Python library into a commit/build-specific ZIP, verify a fresh extraction, and include the kit with the exact app in the existing Pages artifact. On verified current main only, the serialized deploy job retains that ZIP in a version-specific GitHub prerelease (never the repository latest-release marker); an existing version must match byte-for-byte, otherwise deployment fails. The Pages [kit pointer](https://wgabel.github.io/orbit2/agent-kit/latest.json) updates with the app and includes the archive SHA-256 and retained pinned download. A prerelease created before a failed Pages deployment is not proof of a deployed build. Documentation-only and audited test-only changes continue to use existing publication exemptions; kit package changes remain publication-relevant. The first successful main deployment must be checked before announcing the link as live. See [kit release contract](../core/agent-kit.md#s12-versioned-publication-and-drift-gate).

@@ -95,10 +95,6 @@ jobs:
           dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/macro-edited.json"
           python -m orbit2 patch layout "$ORBIT_AGENT_KIT_DATA/macro-edited.json" --composites --output "$ORBIT_AGENT_KIT_DATA/cli-layout.json"
           dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/cli-layout.json"
-          python tools/agent-kit/examples/generate_examples.py --data "$ORBIT_AGENT_KIT_DATA" --output "$RUNNER_TEMP/agent-kit-examples"
-          for example in "$RUNNER_TEMP/agent-kit-examples/"*.orbit2.json; do
-            dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$example"
-          done
           if dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$ORBIT_AGENT_KIT_DATA/macro-preview-invalid.json"; then
             echo "Native import unexpectedly accepted out-of-range macro"; exit 1
           fi
@@ -251,6 +247,24 @@ jobs:
           test -s "audio-$GITHUB_SHA/audio.js"
           test -s "audio-$GITHUB_SHA/Faust/FaustCompilerWorker.js"
           test -s "audio-$GITHUB_SHA/generated/compiler/index.js"
+      - name: Package and verify offline Agent Kit
+        if: steps.changes.outputs.runtime == 'true'
+        run: |
+          python tools/agent-kit/package_release.py --data "$RUNNER_TEMP/orbit-agent-kit" --output publish/wwwroot/agent-kit --commit "$GITHUB_SHA" --build "$GITHUB_RUN_NUMBER"
+          python tools/agent-kit/tests/smoke_release.py --publication publish/wwwroot/agent-kit --commit "$GITHUB_SHA" --build "$GITHUB_RUN_NUMBER" --examples-output "$RUNNER_TEMP/agent-kit-release-examples"
+          exporter=tools/agent-kit/exporter/Orbit.AgentKit.Exporter.csproj
+          for example in "$RUNNER_TEMP/agent-kit-release-examples/"*.orbit2.json; do
+            dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$example"
+          done
+      - name: Upload Agent Kit release inputs
+        if: steps.changes.outputs.runtime == 'true' && steps.changes.outputs.publication == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbit-agent-kit-release-${{ github.sha }}
+          path: publish/wwwroot/agent-kit/
+          if-no-files-found: error
+          retention-days: 2
+          overwrite: true
       - name: Record on-demand benchmark omission
         if: steps.changes.outputs.runtime == 'true' && steps.changes.outputs.editor == 'false'
         env:
@@ -482,7 +496,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       pages: write
       id-token: write
     concurrency:
@@ -507,6 +521,30 @@ jobs:
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           latest="$(git rev-parse refs/remotes/origin/main)"
           node scripts/ci-change-scope.mjs deploy "$GITHUB_SHA" "$latest"
+      - uses: actions/download-artifact@v4
+        if: steps.current-main.outputs.deploy == 'true'
+        with:
+          name: orbit-agent-kit-release-${{ github.sha }}
+          path: ${{ runner.temp }}/agent-kit-release
+      # Keep prior pinned downloads available after Pages replaces the current site.
+      # Do not overwrite an existing version; a rerun must match its exact bytes.
+      - name: Retain versioned Agent Kit download
+        if: steps.current-main.outputs.deploy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/agent-kit-release"
+          version="$GITHUB_SHA-$GITHUB_RUN_NUMBER"
+          archive="orbit2-agent-kit-$version.zip"
+          tag="agent-kit-$version"
+          node -e 'const fs=require("node:fs"), c=require("node:crypto"), p=JSON.parse(fs.readFileSync("latest.json")); if(p.nativeCommit!==process.env.GITHUB_SHA || p.nativeBuild!==process.env.GITHUB_RUN_NUMBER || p.archive!==process.argv[1] || c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex")!==p.sha256) throw Error("Agent Kit release input mismatch")' "$archive"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            mkdir retained
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --dir retained
+            cmp "$archive" "retained/$archive"
+          else
+            gh release create "$tag" "$archive" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Offline Agent Kit $version" --notes "Version-pinned patch generation kit for Orbit 2 build $GITHUB_RUN_NUMBER. Native playback remains separate." --prerelease --latest=false
+          fi
       - uses: actions/configure-pages@v5
         if: steps.current-main.outputs.deploy == 'true'
       - name: Deploy to GitHub Pages
