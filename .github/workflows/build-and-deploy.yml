@@ -256,47 +256,6 @@ jobs:
           for example in "$RUNNER_TEMP/agent-kit-release-examples/"*.orbit2.json; do
             dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$example"
           done
-      # The one-off composition experiment is not a permanent regression suite.
-      # Run it only on PRs that actually change its generator.
-      - name: Generate and native-import changed composition pilot
-        id: composition_pilot
-        if: steps.changes.outputs.runtime == 'true' && github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          pilot=tools/agent-kit/experiments/composition_pilot.py
-          if git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- "$pilot"; then
-            echo "generated=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          export PYTHONPATH="$GITHUB_WORKSPACE/tools/agent-kit"
-          output="$RUNNER_TEMP/orbit-composition-pilot"
-          python "$pilot" --data "$RUNNER_TEMP/orbit-agent-kit" --output "$output" --commit "$GITHUB_SHA" --build "$GITHUB_RUN_NUMBER"
-          exporter=tools/agent-kit/exporter/Orbit.AgentKit.Exporter.csproj
-          for patch in "$output/listen/"*.orbit2.json "$output/checkpoints/"*.orbit2.json; do
-            dotnet run --project "$exporter" -c Release --no-build -- --validate-patch "$patch"
-          done
-          python - "$output/evidence.json" <<'PY'
-          import json
-          import sys
-          from pathlib import Path
-          path = Path(sys.argv[1])
-          report = json.loads(path.read_text(encoding="utf-8"))
-          for item in (report["baseline"]["candidate"], report["incremental"]["candidate"],
-                       *report["incremental"]["checkpoints"]):
-              item["nativeImport"] = "pass"
-          path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-          PY
-          echo "generated=true" >> "$GITHUB_OUTPUT"
-      - name: Upload composition pilot listening patches
-        if: steps.composition_pilot.outputs.generated == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: orbit-composition-pilot
-          path: ${{ runner.temp }}/orbit-composition-pilot/
-          if-no-files-found: error
-          retention-days: 14
-          overwrite: true
       - name: Upload Agent Kit release inputs
         if: steps.changes.outputs.runtime == 'true' && steps.changes.outputs.publication == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
