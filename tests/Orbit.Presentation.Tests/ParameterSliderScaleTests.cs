@@ -95,6 +95,28 @@ public sealed class ParameterSliderScaleTests
         }
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0.001, 0.04)]
+    [InlineData(1, 0.70)]
+    [InlineData(16, 1)]
+    public void GainRailHasExactSilenceUnityAndMaximum(double value, double position)
+    {
+        var gain = new GainProcessor(Guid.NewGuid()).Parameters.Single().Definition;
+        Assert.Equal(position, ParameterSliderScale.ToPosition(gain, value));
+        Assert.Equal(value, ParameterSliderScale.FromPosition(gain, position));
+        Assert.True(gain.ShowAmplitudeDecibels);
+        var previous = 0d;
+        for (var index = 1; index <= 1000; index++)
+        {
+            var step = index / 1000d;
+            var current = ParameterSliderScale.FromPosition(gain, step);
+            Assert.True(current > previous);
+            Assert.Equal(step, ParameterSliderScale.ToPosition(gain, current), 12);
+            previous = current;
+        }
+    }
+
     [Fact]
     public void OtherParametersStayLinearAndTwoAnchorScalesAreReusable()
     {

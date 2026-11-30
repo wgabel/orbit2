@@ -19,11 +19,32 @@ public sealed class ParameterTests
         var scale = new ParameterDisplayScale(anchors);
         anchors[0] = new(0, 2);
         Assert.Equal(1, scale.Anchors[0].Value);
-        Assert.Throws<ArgumentException>(() => new ParameterDisplayScale(new(0, 0), new(1, 10)));
+        Assert.Throws<ArgumentException>(() => new ParameterDisplayScale(new(0, -1), new(1, 10)));
         Assert.Throws<ArgumentException>(() => new ParameterDisplayScale(new(0, 1), new(0.5, 11), new(1, 10)));
         Assert.Throws<ArgumentException>(() => new ParameterDisplayScale(new(0, 1), new(0.5, 5), new(0.5, 10), new(1, 20)));
         Assert.Throws<ArgumentException>(() => new Parameter(Guid.NewGuid(),
             frequency.Definition with { DisplayScale = scale }, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void GainAcceptsAmplificationAndRetainsLinearModulation()
+    {
+        var graph = new SignalGraph();
+        var gain = new Orbit.Domain.Nodes.Processors.GainProcessor(Guid.NewGuid());
+        graph.AddNode(gain);
+        var parameter = Assert.Single(gain.Parameters);
+        Assert.Equal(1d, parameter.BaseValue);
+        Assert.Equal(ParameterUnit.Ratio, parameter.Definition.Unit);
+        Assert.Equal(ParameterScale.Linear, parameter.Definition.Scale);
+        Assert.True(parameter.Definition.CanModulate);
+        var address = new ParameterAddress(gain.Id, parameter.Id);
+        foreach (var value in new[] { 0d, 0.5, 1, 2, 4, 16 })
+        {
+            graph.SetParameterValue(address, value);
+            Assert.Equal(value, parameter.BaseValue);
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(() => graph.SetParameterValue(address, 16.01));
+        Assert.Throws<ArgumentOutOfRangeException>(() => graph.SetParameterValue(address, -0.01));
     }
 
     [Fact]

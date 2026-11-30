@@ -19,6 +19,9 @@ public sealed record ParameterDefinition(
     /// Independent of the DSP modulation scale and physical base-value bounds.</summary>
     public ParameterDisplayScale? DisplayScale { get; init; }
 
+    /// <summary>Show the base amplitude ratio also as decibels in the editor.</summary>
+    public bool ShowAmplitudeDecibels { get; init; }
+
     /// <summary>Optional discrete values. Choices are non-modulatable and not smoothed.</summary>
     public IReadOnlyList<ParameterChoice>? Choices { get; init; }
 

@@ -37,6 +37,8 @@ public partial class ParameterSlider
     private string? Error { get; set; }
 
     private string UnitLabel => ParameterUnitLabel.Format(Definition.Unit);
+    private string AmplitudeDecibels => Value <= 0 ? "−∞ dB" :
+        $"{(20 * Math.Log10(Value)).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)} dB";
     private string FullName => $"{Definition.Name} ({UnitLabel})";
     private string HelpText => string.IsNullOrWhiteSpace(HelpDescription)
         ? $"Range: {Format(Definition.Minimum)}–{Format(Definition.Maximum)} {UnitLabel}."

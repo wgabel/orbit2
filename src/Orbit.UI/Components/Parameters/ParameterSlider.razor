@@ -16,6 +16,10 @@
         {
             <label for="@InputId" title="@FullName">@Definition.Name <span class="parameter-unit">(@UnitLabel)</span></label>
         }
+        @if (Definition.ShowAmplitudeDecibels)
+        {
+            <output class="parameter-unit" aria-label="Base gain in decibels">@AmplitudeDecibels</output>
+        }
         <input id="@InputId" type="number" disabled="@Disabled" min="@Format(Definition.Minimum)"
                max="@Format(Definition.Maximum)" step="any"
                value="@Draft" aria-label="@($"{Definition.Name} ({UnitLabel})")" @oninput="EditNumberAsync" aria-invalid="@(Error is not null ? "true" : "false")"

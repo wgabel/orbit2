@@ -67,6 +67,16 @@ for (const rate of [44100, 48000]) {
         assert.ok(Math.max(...peaks) > 0.135);
     });
 
+    test("gain can attenuate and amplify without internal clipping at " + rate + " Hz", async () => {
+        for (const gain of [0, 0.5, 1, 2, 4, 16]) {
+            const samples = await render(rate, {
+                [manifest.gain]: gain, [manifest.amplitude]: 0.1, [manifest.lfoAmplitude]: 0
+            });
+            assert.ok(samples.every(Number.isFinite));
+            assert.ok(Math.abs(peak(samples, rate, 1, 3) - gain * 0.1) < 0.002);
+        }
+    });
+
     test("host can override the generated frequency control at " + rate + " Hz", async () => {
         const samples = await render(rate, { [manifest.frequency]: 220 });
         const frequencies = [];

@@ -183,7 +183,7 @@ public sealed class NodePresetTests
     {
         Assert.Throws<ArgumentException>(() => validator.Validate(CreatePreset(GainProcessor.NodeType, new Dictionary<string, double>())));
         Assert.Throws<ArgumentException>(() => validator.Validate(CreatePreset(GainProcessor.NodeType, new Dictionary<string, double> { ["wrong"] = 0.5 })));
-        Assert.Throws<ArgumentException>(() => validator.Validate(CreatePreset(GainProcessor.NodeType, new Dictionary<string, double> { ["gain"] = 1.1 })));
+        Assert.Throws<ArgumentException>(() => validator.Validate(CreatePreset(GainProcessor.NodeType, new Dictionary<string, double> { ["gain"] = 16.1 })));
         Assert.Throws<ArgumentException>(() => CreatePreset(GainProcessor.NodeType, new Dictionary<string, double> { ["gain"] = double.NaN }));
         Assert.Throws<ArgumentException>(() => validator.Validate(CreatePreset(NoiseGenerator.NodeType, new Dictionary<string, double> { ["color"] = 0.5, ["amplitude"] = 0.1 })));
         var oscillator = new EmbeddedNodePresetCatalog().LoadBuiltInPresets().First(preset => preset.Id == "oscillator-quarter-pulse");

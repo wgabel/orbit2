@@ -4,7 +4,8 @@ namespace Orbit.Domain.Parameters;
 public readonly record struct ParameterDisplayAnchor(double Position, double Value);
 
 /// <summary>Immutable display metadata. Consecutive anchors define logarithmic
-/// segments; neither modulation nor stored parameter values use these coordinates.</summary>
+/// segments, except a segment starting at zero is linear to preserve exact silence.
+/// Neither modulation nor stored parameter values use these coordinates.</summary>
 public sealed class ParameterDisplayScale
 {
     /// <summary>Audio filter controls reserve most of the rail for bass and midrange.
@@ -17,8 +18,8 @@ public sealed class ParameterDisplayScale
         ArgumentNullException.ThrowIfNull(anchors);
         var copy = anchors.ToArray();
         if (copy.Length < 2 || copy[0].Position != 0 || copy[^1].Position != 1 ||
-            copy.Any(anchor => !double.IsFinite(anchor.Position) || !double.IsFinite(anchor.Value) || anchor.Value <= 0))
-            throw new ArgumentException("Logarithmic display anchors must be finite, positive and span the normalized rail.", nameof(anchors));
+            copy.Any(anchor => !double.IsFinite(anchor.Position) || !double.IsFinite(anchor.Value) || anchor.Value < 0))
+            throw new ArgumentException("Logarithmic display anchors must be finite, nonnegative and span the normalized rail.", nameof(anchors));
 
         for (var index = 1; index < copy.Length; index++)
             if (copy[index].Position <= copy[index - 1].Position || copy[index].Value <= copy[index - 1].Value)

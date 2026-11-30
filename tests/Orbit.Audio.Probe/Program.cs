@@ -101,7 +101,9 @@ File.WriteAllText(Path.Combine(args[0], "controls.json"), JsonSerializer.Seriali
     values = program.Controls.ToDictionary(control => control.Name, control => control.InitialValue),
     frequency = frequency.Name,
     frequencyMeter = frequency.MeterName,
-    amplitude = amplitude.Name
+    amplitude = amplitude.Name,
+    gain = program.Controls.Single(control => control.Address == new ParameterAddress(gain.Id, gain.Parameters[0].Id)).Name,
+    lfoAmplitude = program.Controls.Single(control => control.Address == new ParameterAddress(lfo.Id, lfo.Parameters.Single(p => p.Definition.Key == "amplitude").Id)).Name
 }));
 
 // Inspect a leaf and its containing composite using the same real graph.

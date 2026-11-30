@@ -188,6 +188,10 @@ Example: if root contains a composite and Master output (2 nodes, 1 connection) 
 
 ## 4. Inspect and troubleshoot signals
 
+### Amplify a quiet mix (in review)
+
+Place Gain between Mixer and Limiter. The Gain node accepts 0–16 as a multiplier (1 is unchanged, 2 is about +6 dB, 4 is about +12 dB). Start at 1 and increase gradually with the limiter active. Its dB readout describes gain, not the measured audio loudness. See the [gain contract](../audio/effects.md#gain-amplification-in-review).
+
 ### Prevent output overload with a limiter (in review)
 
 Add **Limiter** from Processing & mixing, then connect Mixer → Limiter → Master with both connections at amount 1. Start with Ceiling -1 dB and Release 80 ms. The active limiter turns down excessive sample peaks but does not amplify quiet signals. Use lower upstream gain if it is constantly reducing the mix. A bypassed limiter does not protect the output; avoid amplification or additional summing after it. See [the peak limiter contract](../audio/effects.md#peak-limiter-implementation-in-review) for limits.

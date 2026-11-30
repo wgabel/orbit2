@@ -22,8 +22,9 @@ public static class ParameterSliderScale
             if (value > upper.Value) continue;
             var lower = anchors[index - 1];
             if (value == upper.Value) return upper.Position;
-            var fraction = (Math.Log(value) - Math.Log(lower.Value)) /
-                (Math.Log(upper.Value) - Math.Log(lower.Value));
+            var fraction = lower.Value == 0
+                ? value / upper.Value
+                : (Math.Log(value) - Math.Log(lower.Value)) / (Math.Log(upper.Value) - Math.Log(lower.Value));
             return lower.Position + (upper.Position - lower.Position) * fraction;
         }
         return 1;
@@ -45,6 +46,7 @@ public static class ParameterSliderScale
             var lower = anchors[index - 1];
             if (position == upper.Position) return upper.Value;
             var fraction = (position - lower.Position) / (upper.Position - lower.Position);
+            if (lower.Value == 0) return fraction * upper.Value;
             return Math.Clamp(Math.Exp(Math.Log(lower.Value) +
                 fraction * (Math.Log(upper.Value) - Math.Log(lower.Value))), lower.Value, upper.Value);
         }

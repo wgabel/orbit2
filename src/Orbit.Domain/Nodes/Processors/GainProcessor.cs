@@ -9,8 +9,12 @@ public sealed class GainProcessor : AudioEffectProcessor
     public const string NodeType = "processor.gain";
 
     private static readonly ParameterDefinition GainDefinition = new(
-        "gain", "Gain", 1, 0, 1, ParameterUnit.Normalized,
-        ParameterScale.Linear, CanModulate: true, Smoothing: ParameterSmoothing.Amplitude);
+        "gain", "Gain", 1, 0, 16, ParameterUnit.Ratio,
+        ParameterScale.Linear, CanModulate: true, Smoothing: ParameterSmoothing.Amplitude)
+    {
+        DisplayScale = new(new(0, 0), new(0.04, 0.001), new(0.70, 1), new(1, 16)),
+        ShowAmplitudeDecibels = true
+    };
 
     public GainProcessor(Guid id) : this(id, Guid.NewGuid())
     {
