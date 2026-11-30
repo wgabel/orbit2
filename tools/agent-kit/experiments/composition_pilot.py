@@ -20,7 +20,7 @@ VOICES = {
     "lead": ("generator.physical-pluck", .15, {"decay": .65, "output-gain": .5}),
     "answer": ("generator.physical-marimba", .10,
                {"decay": .35, "hardness": .3, "output-gain": .5}),
-    "pulse": ("generator.physical-pluck", .08, {"decay": .25, "output-gain": .5}),
+    "pulse": ("generator.physical-pluck", .08, {"decay": .35, "output-gain": .5}),
 }
 
 # Each row is one bar, eight eighth-note slots. Dot is an explicit rest.
