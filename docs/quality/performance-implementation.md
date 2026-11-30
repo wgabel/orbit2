@@ -263,4 +263,27 @@ No exact per-node CPU percentage is obtained from these counts. They explain com
 
 Phase 7.3.9-S8a records the reported roughly 20-second delay before Play separately from audio compilation. Explicit JSON imports and named opens collect one bounded monotonic stage report only, without starting the playback monitor, polling, changing the patch or adding DSP work. The patch manager exposes successful-operation `data-patch-load-id` and `data-patch-load-stages` attributes; a failed attempt clears the previous source report and does not advance the ID. Stages are milliseconds: file read/decode and deserialization (named read and deserialization combined), preparation, graph restoration including validation/session snapshot, navigation creation, transport reset, recovery serialization/storage, workspace swap, modulation ranges, finalization and completion. Browser automation measures import wall time through Ready, expected canvas counts and two animation frames; this includes driver overhead and is not an exact compositor paint or input-latency measurement. Startup recovery and failed-operation timings are outside this first slice.
 
-The existing published quick smoke imports its already saved native fixture and verifies finite stage values. Add the `patch-load-profile` PR label to opt into a bounded matched comparison in that same browser: 53 nodes, identical common graph, connections and layout coordinates, seven disconnected oscillators versus seven disconnected native sequencers. Both fixtures are derived from actual native saved nodes; this isolates parameter-heavy restoration rather than representing a musical mix. Three alternated imports of each retain per-run timings, counts, file hashes and a job summary; no timing threshold or routine extended workload. This does not substitute for the actual Glass Tide/Android workload. Do not optimize the suspected duplicated range traversal or remove validation until timing identifies a meaningful bottleneck. Initial local Python parse/validation measurements are not native timings. Native browser measurements and physical-device verification remain pending.
+The existing published quick smoke imports its already saved native fixture and verifies finite stage values. Add the `patch-load-profile` PR label to opt into a bounded matched comparison in that same browser: 53 nodes, identical common graph, connections and layout coordinates, seven disconnected oscillators versus seven disconnected native sequencers. Both fixtures are derived from actual native saved nodes; this isolates parameter-heavy restoration rather than representing a musical mix. Three alternated imports of each retain per-run timings, counts, file hashes and a job summary; no timing threshold or routine extended workload. This does not substitute for the actual Glass Tide/Android workload. Do not optimize the suspected duplicated range traversal or remove validation until timing identifies a meaningful bottleneck. Initial local Python parse/validation measurements are not native timings. Native browser measurements are recorded below; physical-device verification remains pending.
+
+### S8a hosted baseline and S8b candidate
+
+[PR #254](https://github.com/wgabel/orbit2/pull/254) merged; [published Chromium job](https://github.com/wgabel/orbit2/actions/runs/46528945481/job/142239363153) passed with `ORBIT_PATCH_LOAD_PROFILE=1`. Playback remained stopped during all seven imports. Three samples per matched fixture, median milliseconds (independent stage medians need not sum to median wall time):
+
+| Stage | 53 nodes, 460 parameters | 53 nodes, 2,273 parameters |
+| --- | ---: | ---: |
+| Read file | 44 | 140.2 |
+| Deserialize | 27.2 | 84 |
+| Prepare | 107.2 | 123.4 |
+| Graph restore | 27.3 | 200.2 |
+| Navigation | 1.1 | 0.7 |
+| Transport | 0.5 | 0.6 |
+| Recovery write | 20.3 | 48.4 |
+| Workspace swap | 0.1 | 0.1 |
+| Modulation ranges | 3.2 | 5.8 |
+| Finalize | 233.9 | 222.7 |
+| Completion | 0 | 0.1 |
+| Wall | 686.0 | 1,048.9 |
+
+Wall samples: control 686.0/689.3/631.9; sequencers 1,110.5/1,048.9/950.1. Graph-restore samples: control 30.2/22.3/27.3; sequencers 211.0/200.2/186.1. The five-node smoke import took 222.7 ms. Finalization includes synchronous component/render work but is not isolated paint time. The 53-node fixtures share four connections and have 72,854/240,385 bytes. Neither reproduces the connected Glass Tide graph or the reported Android 20-second delay. Range analysis was only a few milliseconds, so removing its duplicate traversal is not the first optimization.
+
+S8b targets the repeated discrete-choice definition checks during factory construction and saved identity restoration. Native sequencer step choices are strictly increasing (130 note codes, 102 velocity choices and 91 timing choices per slot, plus smaller choices). Replace the general duplicate-set allocation with a one-pass ordered check and retain the existing distinct-value fallback for unordered lists. Continue validating every definition, exact base value, identity, port and edge; do not cache potentially mutable choice collections or skip validation. Focused tests cover ordered/unordered uniqueness, invalid choices and saved inactive-step value rejection/identity round trip. Reuse the labeled stopped import comparison. The browser fixtures use freshly generated native identities each run, so compare fixture shapes and timing distributions; hosted runner-to-runner variation prevents a strict paired performance claim. Candidate timings and Android results are pending.
