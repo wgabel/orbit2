@@ -8,7 +8,7 @@ Related: [dsp engine](dsp-engine.md) · [parameters and modulation](../core/para
 
 #### Gain amplification (in review)
 
-Gain is an amplitude ratio from 0 to 16, default 1 (unity). Zero is exact silence, 2 is approximately +6 dB, and 16 is approximately +24 dB. The shared display rail uses a small linear segment at silence followed by logarithmic segments, with a unity anchor and a base-value dB readout. Numeric entry and additive audio-rate modulation remain in linear ratio units; the compiler's ordinary parameter bounds clamp the effective gain to 0–16. The gain emitter multiplies the incoming floating-point signal without clipping it; use an active limiter before Master to protect the final output. No automatic gain normalization or mastering is introduced.
+Gain is an amplitude ratio from 0 to 16, default 1 (unity). Zero is exact silence, 2 is approximately +6 dB, and 16 is approximately +24 dB. The shared display rail uses a small linear segment at silence followed by logarithmic segments, with a unity anchor and a base-value dB readout. Numeric entry and additive audio-rate modulation remain in linear ratio units; the compiler's ordinary parameter bounds clamp the effective gain to 0–16. The gain emitter multiplies the incoming floating-point signal without clipping it; use an active limiter before Master to protect the final output. No automatic gain normalization or mastering is introduced. Implementation: [PR #250](https://github.com/wgabel/orbit2/pull/250).
 
 #### Resonant filter implementation (Phase 6.7 — implemented)
 

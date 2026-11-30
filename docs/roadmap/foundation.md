@@ -101,7 +101,7 @@ Deliverable: open a drone node's internal canvas, connect external LFO to a name
 
 ##### Audio effects
 
-- Gain amplification (In review): extend the existing Gain node to 0–16, with a nonlinear display rail, exact silence and unity, linear modulation and a dB readout. Verify the shared slider, presets and compiled Faust output at 44.1/48 kHz. See [Gain amplification](../audio/effects.md#gain-amplification-in-review).
+- Gain amplification (In review): extend the existing Gain node to 0–16, with a nonlinear display rail, exact silence and unity, linear modulation and a dB readout. Verify the shared slider, presets and compiled Faust output at 44.1/48 kHz. See [Gain amplification](../audio/effects.md#gain-amplification-in-review). Implementation: [PR #250](https://github.com/wgabel/orbit2/pull/250).
 
 - Implemented (6.12): single-band parametric EQ with continuously modulatable frequency, gain in dB and Q, sharing the state-variable filter core.
 - Staged delivery (6.12.1): [Multiband EQ](#multiband-eq-delivery-6121), eight fixed slots with an interactive response plot.
