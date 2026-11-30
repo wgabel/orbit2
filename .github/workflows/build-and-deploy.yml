@@ -358,6 +358,7 @@ jobs:
       - name: Test published editor playback
         timeout-minutes: 5
         env:
+          ORBIT_PATCH_LOAD_PROFILE: ${{ contains(github.event.pull_request.labels.*.name, 'patch-load-profile') && '1' || '0' }}
           ORBIT_GRAPH_PROBE_DIR: ${{ runner.temp }}/orbit-graph-probe
           ORBIT_PLAYWRIGHT_DIR: ${{ runner.temp }}/orbit-browser/node_modules/playwright-core
           ORBIT_BENCHMARK_MODE: ${{ needs.prepare.outputs.benchmark }}

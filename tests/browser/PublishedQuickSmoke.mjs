@@ -1,5 +1,6 @@
 // Required short published-app check. The original exhaustive suite runs on demand.
 import assert from "node:assert/strict";
+import { profilePatchImports, readCurrentPatch } from "./PatchLoadProfile.mjs";
 import { chromium, server, version, requests } from "./PublishedSmokeHost.mjs";
 import { fitCanvas } from "./CanvasNavigationSmoke.mjs";
 
@@ -9,25 +10,10 @@ let browser;
 async function waitForSavedPatch(page, nodeId) {
     // Resolve each IndexedDB read before deciding whether the debounced save finished.
     for (let i = 0; i < 100; i++) {
-        const saved = await page.evaluate(async () => {
-            const db = await new Promise((resolve, reject) => {
-                const request = indexedDB.open("orbit2-patches", 1);
-                request.onsuccess = () => resolve(request.result);
-                request.onerror = () => reject(request.error);
-            });
-            try {
-                if (!db.objectStoreNames.contains("workspace")) return null;
-                const json = await new Promise((resolve, reject) => {
-                    const request = db.transaction("workspace").objectStore("workspace").get("current");
-                    request.onsuccess = () => resolve(request.result);
-                    request.onerror = () => reject(request.error);
-                });
-                return json ? JSON.parse(json) : null;
-            } finally { db.close(); }
-        });
+        const saved = await readCurrentPatch(page);
         if (saved?.rootGraph.nodes.length === 5 && saved.rootGraph.connections.length === 4 &&
             saved.rootGraph.nodes.find(node => node.id === nodeId)?.parameters.some(
-                parameter => parameter.key === "frequency" && parameter.baseValue === 330)) return;
+                parameter => parameter.key === "frequency" && parameter.baseValue === 330)) return saved;
         await page.waitForTimeout(100);
     }
     assert.fail("Edited patch was not saved");
@@ -86,7 +72,7 @@ try {
     await amplitude.locator(".parameter-effective-marker").waitFor({ timeout: 10000 });
     await page.getByRole("button", { name: "Stop", exact: true }).click();
     await status.filter({ hasText: /Ready/ }).waitFor({ timeout: 10000 });
-    await waitForSavedPatch(page, carrierId);
+    const savedPatch = await waitForSavedPatch(page, carrierId);
     await page.reload();
     await status.filter({ hasText: /Ready/ }).waitFor({ timeout: 30000 });
     await count.filter({ hasText: /^5 nodes · 4 connections$/ }).waitFor();
@@ -94,6 +80,7 @@ try {
     await frequency.waitFor();
     assert.equal(await frequency.inputValue(), "330");
     assert.equal(await page.getByRole("alert").count(), 0, await page.getByRole("alert").allTextContents());
+    await profilePatchImports(page, savedPatch, process.env.ORBIT_PATCH_LOAD_PROFILE === "1");
     await page.close();
 
     // Independent mobile context: recover a stale entry, play and stop.

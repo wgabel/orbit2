@@ -8,7 +8,7 @@ public partial class PatchManager
 {
     [Inject] private PatchLibraryService Library { get; set; } = default!;
     [Parameter, EditorRequired] public Func<PatchDocument> Capture { get; set; } = default!;
-    [Parameter, EditorRequired] public Func<PatchDocument, Task> OpenDocument { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<PatchDocument, PatchLoadTrace, Task> OpenDocument { get; set; } = default!;
     [Parameter, EditorRequired] public Func<Task> NewDocument { get; set; } = default!;
     [Parameter, EditorRequired] public SavedPatchOverview Overview { get; set; } = SavedPatchOverview.Empty;
     [Parameter] public bool OverviewEditDisabled { get; set; }
@@ -30,6 +30,8 @@ public partial class PatchManager
     private string Example { get; set; } = PatchExampleCatalog.ModulationKey;
     private string? Message { get; set; }
     private string? Error { get; set; }
+    private string? LastLoadProfile { get; set; }
+    private int LoadSequence { get; set; }
 
     internal bool TryCloseMobilePanel()
     {
@@ -112,7 +114,12 @@ public partial class PatchManager
 
     private Task OpenAsync() => RunAsync(async () =>
     {
-        await OpenDocument(await Library.LoadAsync(Selected));
+        LastLoadProfile = null;
+        var trace = new PatchLoadTrace();
+        var document = await Library.LoadAsync(Selected);
+        trace.Mark("named-read-deserialize");
+        await OpenDocument(document, trace);
+        CompleteLoad(trace);
         Message = $"Opened {Selected}.";
     });
 
@@ -127,11 +134,25 @@ public partial class PatchManager
 
     private Task ImportAsync(InputFileChangeEventArgs args) => RunAsync(async () =>
     {
+        LastLoadProfile = null;
+        var trace = new PatchLoadTrace();
         using var stream = args.File.OpenReadStream(10 * 1024 * 1024);
         using var reader = new StreamReader(stream);
-        await OpenDocument(Library.Import(await reader.ReadToEndAsync()));
+        var json = await reader.ReadToEndAsync();
+        trace.Mark("file-read");
+        var document = Library.Import(json);
+        trace.Mark("deserialize");
+        await OpenDocument(document, trace);
+        CompleteLoad(trace);
         Message = "Imported patch.";
     });
+
+    private void CompleteLoad(PatchLoadTrace trace)
+    {
+        trace.Mark("completion");
+        LastLoadProfile = trace.Report();
+        LoadSequence++;
+    }
 
     private async Task RunAsync(Func<Task> action)
     {
