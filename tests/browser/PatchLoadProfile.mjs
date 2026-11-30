@@ -88,13 +88,38 @@ export async function profilePatchImports(page, base, compare) {
         const json = JSON.stringify(document);
         const nodeCount = document.rootGraph.nodes.length;
         const connectionCount = document.rootGraph.connections.length;
+        // Opening the patch manager refreshes its library asynchronously. A
+        // visible panel is not necessarily ready: setInputFiles bypasses the
+        // disabled-input actionability check, and RunAsync ignores busy events.
+        await ready();
+        const input = manager.locator('input[type="file"]:enabled');
+        await input.waitFor({ state: "visible", timeout: 30000 });
         const previous = Number(await manager.getAttribute("data-patch-load-id"));
         const started = performance.now();
-        await manager.getByLabel("Import JSON").setInputFiles({
-            name: name + ".json", mimeType: "application/json", buffer: Buffer.from(json)
+        await input.setInputFiles({
+            name: name + "-" + rows.length + ".json", mimeType: "application/json", buffer: Buffer.from(json)
         });
-        await page.waitForFunction(id => Number(document.querySelector(".patch-manager")?.dataset.patchLoadId) > id,
-            previous, { timeout: 120000 });
+        // Report explicit application rejection rather than hiding it behind a
+        // timeout. Preserve the completion-ID assertion for every import.
+        try {
+            await page.waitForFunction(id => {
+                const panel = document.querySelector(".patch-manager");
+                return panel && (Number(panel.dataset.patchLoadId) > id ||
+                    panel.querySelector('[role="alert"]'));
+            }, previous, { timeout: 120000 });
+        } catch (error) {
+            const state = await manager.evaluate(panel => ({
+                loadId: panel.dataset.patchLoadId,
+                importDisabled: panel.querySelector('input[type="file"]')?.disabled,
+                alerts: [...panel.querySelectorAll('[role="alert"]')].map(e => e.textContent),
+                notices: [...panel.querySelectorAll(".workspace-notice")].map(e => e.textContent)
+            })).catch(() => null);
+            throw new Error("Patch import did not complete: " + name + " " + JSON.stringify(state), { cause: error });
+        }
+        const errors = await manager.getByRole("alert").allTextContents();
+        assert.equal(errors.length, 0, "Import rejected for " + name + ": " + errors.join("; "));
+        assert.ok(Number(await manager.getAttribute("data-patch-load-id")) > previous,
+            "Import completion ID did not advance: " + name);
         await manager.getByText("Imported patch.", { exact: true }).waitFor();
         await ready();
         await page.locator(".canvas-count").filter({
