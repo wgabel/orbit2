@@ -354,6 +354,8 @@ After the labeled native run, record the actual results and limitations. A repre
 
 ### S4c3a representative saved voice cost (implementation in review)
 
+Implementation: [PR #266](https://github.com/wgabel/orbit2/pull/266).
+
 S4c2 merged in [PR #265](https://github.com/wgabel/orbit2/pull/265). [Labeled CI run 46751411748](https://github.com/wgabel/orbit2/actions/runs/46751411748) succeeded; [artifact 15542364405](https://github.com/wgabel/orbit2/actions/runs/46751411748/artifacts/15542364405) retained both reports. Archive SHA-256 `df10a3af6eda7ae35467e090e5090310debe5c7316495a3ef00f6639acaa00f9`. Actual tested PR merge revision `81809c4357660a38d5c90d96bc3a8c4c79faa305`, Linux x64, Node 24.22.3, 4 logical CPUs AMD EPYC 9V74, approximately 16 GB RAM. 48 measured renders plus warm-up, each 20 seconds; three repeats per mode/rate/profile. Median milliseconds:
 
 | Profile | 44.1 kHz cold | 44.1 kHz warm | 48 kHz cold | 48 kHz warm |
