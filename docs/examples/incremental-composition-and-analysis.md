@@ -96,3 +96,147 @@ The owner reported that the first technical sketches played very basic melodies.
 For the next S1 comparison, keep the same accepted melodic material when testing improved palette and mix. Change sound design and relative role balance in separately identifiable candidates; use the existing [instrument audition protocol](instrument-design-and-audition.md) and [mixing guidance](mixing-mastering-and-analysis.md). Save original and revised JSON locally, record explicit role-to-node and bar/time mappings, and solicit specific feedback on individual sound, contextual balance and clicks. Do not replace the music with a different score just to improve the palette. Keep the independent workflow comparison as a distinct experiment.
 
 Status: local offline authoring verified; qualitative listener feedback recorded, controlled comparison and acoustic measurements pending. The structural report requirements above are a bounded S2 handoff, not proof that the analyzer improves musical quality or that S1 is complete.
+
+
+## S2 structural analyzer contract
+
+This is the first deliberately bounded implementation contract, based on the S1 qualitative findings above and the existing [Agent Kit](../core/agent-kit.md#s7a-note-sequencer-pattern-adapter), [native sequencer](../instruments/note-sequencer.md), [scheduler implementation](../../src/Orbit.Infrastructure/wwwroot/audio/Components/PitchPatternScheduler.js) and [scheduler regression tests](../../tests/audio/PitchPatternScheduler.test.mjs). It is not a renderer or a quality rating. The independent S1 comparison and acoustic measurements remain open; the low-cost read-only checks can proceed from the observed manual audit needs without asserting that incremental composition is superior. Further analyzer scope depends on evidence.
+
+### Scope and consumer interface
+
+Implement a standard-library-only read-only module in the existing Python Agent Kit. Accept a current-version validated patch, its matching catalog, and optional external analysis settings: explicit role assignments, named sections with half-open time ranges, and a bounded analysis window. Provide a structured Python report first; expose it through the existing JSON CLI rather than another service. Do not edit the native document, persist role annotations into its schema, compile Faust, simulate audio, install dependencies, or generate creative assets in CI. Use the existing validator and graph/catalog access instead of creating parallel definitions. Preserve the kit's no-rendering contract.
+
+Initial supported timing is saved, static, looping Notes-mode Note Sequencers, from transport zero at saved constant tempo, with no live edits, seeks, runtime gate changes or keyboard intervention. Report pitch-only patterns as a distinct pitch configuration, not note attacks; live patterns and other time-varying sources are unsupported for event prediction. Root leaf graphs are the first full route-analysis target. Discover composite graph identities and configurations where the existing API supports them; mark unresolved boundary/macro routing partial until native parity is established. Do not infer cross-graph edges from coincident port IDs, or discard a valid patch merely because a particular analyzer cannot interpret it.
+
+Default window is one initial cycle per supported sequencer; there is no inferred common song length or global loop period. Multi-role time slices require an explicit common bounded window. Permit a maximum of 10,000 expanded slot visits across all requested windows in v1, rejecting an oversized request with a clear diagnostic rather than silently truncating counts. Provide per-pattern summaries without expansion when possible. Time is measured in quarter-note beats or elapsed seconds from transport zero; conversion uses saved BPM. Meter/bar numbering is an optional user-supplied setting, never an inferred native time signature. Start and end are finite, start >= 0, end > start. Boundary events are assigned to the section containing their actual scheduled start; gate overlap is reported separately so held notes crossing a boundary are not counted as new onsets.
+
+### Report shape and evidence
+
+Use one report version independent of the patch schema. JSON keys use camelCase, numbers are finite, optional unavailable values are null, arrays are in deterministic order (graph/node IDs, time then slot, diagnostic code/address). Do not insert wall-clock timestamps or random IDs in the report. Record patch byte SHA-256 if raw bytes were supplied, otherwise a separately labeled canonical JSON SHA-256 (sorted keys, compact UTF-8, no nonfinite values), patch ID, schema version, matching catalog identity and native revision if available, analysis settings and actual coverage. A development catalog without a manifest cannot assert a pinned native revision. IDs in report addresses are the existing native graph/node/port/edge GUIDs, not display names. An explicit role assignment has a stable caller-supplied role ID, a label, and one or more graph-qualified sequencer or audio-source addresses; unassigned voices remain unassigned. Reject nonexistent addresses, duplicate role IDs and ambiguous ownership rather than guessing lead/bass from pitch.
+
+The report has the following top-level members:
+
+| Member | Required content |
+| --- | --- |
+| reportVersion | Integer 1. |
+| source | Patch ID, patch schema, catalog format/identity, revision/build if known, hash kind/value; no fabricated identity. |
+| assumptions | Saved BPM, origin, window(s), optional meter, role/section assignments, supported execution scenario. |
+| validation | Existing validator result and original code/path/message; invalid input stops analysis. No duplicate graph validator. |
+| coverage | Per-domain availability: score, timing, route, balance, acoustic, listener. Use status and reason. |
+| sequences | Graph/node address, mode, native settings, active slot count, period in native unit plus converted time, slot data, bounded scheduled onset events and per-pattern summaries. |
+| routes | Graph-qualified typed active-path evidence, inactive or zero-amount edges, static gains and unresolved boundaries. Distinguish configuration from effective DSP. |
+| sections | Caller-defined range and role-specific event counts, time overlap, register and phrase metrics where supported. |
+| advisories | Stable code, scope/address, evidence fields, explanation, optional suggested inspection. Separate from validation errors. |
+
+Availability values are `available` (supported and computed), `partial` (some supported data; enumerate the missing subset), `unsupported` (recognized behavior outside v1), `unavailable` (required input/evidence absent), and `notApplicable` (e.g. note-gate duration for a pitch-only pattern). Null does not mean zero; a zero event count is valid only for a fully covered time range/source. A valid but unsupported composite is not equivalent to an invalid patch. Acoustic and listener coverage is always unavailable for a patch-only report. Do not award pass/fail to artistic or audible quality.
+
+### Score and timing rules
+
+Read active slots using the existing NoteStep semantics and catalog; do not analyze inactive retained slots as notes. Each active slot has 1-based slot number, kind (note, tie/hold, rest), raw stored MIDI if applicable, and stored overrides. Note events separately expose cycle ordinal (zero-based), 1-based slot, nominal grid time, scheduled start, planned gate end, stored MIDI, reference-relative pitch offset, effective programmed gate fraction, velocity, and signed offset; store inherited values and explicit zero velocity distinctly. A programmed note is still an onset even at zero velocity. Gate duration is a control duration, not acoustic duration. The pitch offset is clamped to +/-60 semitones relative to the reference; do not claim downstream sounding MIDI/frequency when tuning, glide, modulation, transposition or routing can change it.
+
+For synchronized patterns, step length in beats is division times multiplier divided by four; for free patterns, use the saved seconds. Pattern period is step length times active slot count. For a populated Notes-mode slot with absolute ordinal n, onset is (n + offset) times step length, except a negative offset of the first onset at ordinal zero is clipped to zero; later wraps can anticipate the nominal cycle start. Rest and Tie boundaries remain on-grid; stored timing/velocity/gate overrides on them are not active. The first leading Tie does not create an onset or restore a previous cycle's gate at transport zero. Repeated notes retrigger. Use the onset gate override if nonzero, otherwise pattern-wide fraction. Consecutive ties, including across wrap, extend the nominal gate by full preceding step lengths; then apply the onset fraction to the final step. For shifted onsets, apply the effective offset (zero for clipped first onset) to the end as well; truncate at the next actual note onset or explicit Rest if earlier. Report ideal continuous-time boundaries, not exact AudioWorklet sample indices. Runtime tests own sample rounding and pulse/release ordering at coincident boundaries. Look ahead across the window boundary and retain earlier overlapping onsets; avoid clipping gate duration to the reporting window. A pattern with no populated slots must not produce an infinite tie scan. Use the native scheduler regressions as the timing parity reference rather than inventing articulation behavior.
+
+For summaries report programmed note count, rest-slot and tie-slot counts (not duration of silence), repeated pitches, distinct stored pitches, min/max MIDI if nonempty, note-to-note intervals, and velocity/gate/timing ranges with inheritance resolved. For phrase repetition, compare exact ordered note/rest/tie slot tokens in equal-length caller-selected phrases (default no phrase segmentation unless supplied); report exact match pairs and their ranges. An optional interval/rhythm comparison must have its own clearly named metric and not replace exact matching. No inferred chord labels, melody-quality score, automatic thresholds for note density or prescriptive pitch range. Report role relationships in common requested sections without assuming a single sequencer equals an instrument.
+
+### Routing and mix inspection
+
+Use native graph-local endpoint keys, catalog signal types, activation metadata, saved connection amounts and graph ownership. Separate source-to-master Audio reachability from Pitch/Gate/Trigger/Velocity control connections. An active cable does not guarantee an effective signal. Preserve all possible branches, mark zero amounts and inactive ports, list explicit mixer input connection amounts and Gain base values with units; do not multiply arbitrary effect/modulation/macro values into a fake total loudness. If supported native mute/bypass semantics are not yet modeled, mark the affected route partial and report saved state rather than treating it as sound or silence. Stop at unsupported composite crossings and report the graph-qualified boundary. Detect missing route/control only where the relevant node/port contract is known; use contextual advisories such as `no-active-audio-path`, `missing-required-articulation-route`, `zero-static-trim`, `unresolved-composite-boundary`, `exact-phrase-repeat`, and `pitch-offset-clamped`. A pluck with only Pitch is not equivalent to a gated note voice; a continuous drone need not have an articulation input. Do not flag intentional silence or repetition as a validation error. Do not label a quieter trim, missing filter or basic oscillator as an acoustic defect. Measured level/timbre/clicks belong to later sample-based checks.
+
+### Hand-audited fixture vectors for S3
+
+The following JSON is a machine-readable **test specification**, not native patch JSON. Build equivalent native patches using the version-matched catalog and existing builder/validator, then compare the reported subset against these expected values. Inactive slots default to Hold, with inherited overrides; omitted event fields are not assertions. Slot indices are 1-based, cycle ordinal zero-based, all timing numbers are in the fixture's native unit. Use a numeric tolerance of 1e-8 for continuous-time values, not for discrete data. The first two vectors reproduce existing native scheduler regression cases (MIDI codes decoded by subtracting one); their times below are derived from those assertions, not a fresh runtime execution.
+
+~~~json
+{
+  "fixtureVersion": 1,
+  "timingCases": [
+    {
+      "id": "shifted-retrigger-zero-velocity",
+      "bpm": 120,
+      "unit": "beats",
+      "stepLength": 1,
+      "gateFraction": 0.5,
+      "velocity": 0.8,
+      "slots": [
+        {"note": 45, "offset": 0.2, "velocity": 0.2},
+        {"note": 45, "offset": -0.2, "velocity": 0},
+        {"note": "rest", "offset": 0.45},
+        {"note": 52, "offset": 0.1, "velocity": 0.8}
+      ],
+      "window": [0, 4],
+      "expectedPeriod": 4,
+      "expectedEvents": [
+        {"slot": 1, "cycle": 0, "midi": 45, "start": 0.2, "end": 0.7, "velocity": 0.2},
+        {"slot": 2, "cycle": 0, "midi": 45, "start": 0.8, "end": 1.3, "velocity": 0},
+        {"slot": 4, "cycle": 0, "midi": 52, "start": 3.1, "end": 3.6, "velocity": 0.8}
+      ],
+      "expectedSummary": {"noteCount": 3, "restSlots": 1, "tieSlots": 0, "minMidi": 45, "maxMidi": 52}
+    },
+    {
+      "id": "clipped-first-and-anticipated-wrap",
+      "bpm": 120,
+      "unit": "beats",
+      "stepLength": 1,
+      "gateFraction": 0.25,
+      "slots": [
+        {"note": 45, "offset": -0.4},
+        {"note": "hold", "offset": 0.45},
+        {"note": 52, "offset": -0.4},
+        {"note": "rest"}
+      ],
+      "window": [0, 5],
+      "expectedPeriod": 4,
+      "expectedEvents": [
+        {"slot": 1, "cycle": 0, "midi": 45, "start": 0, "end": 1.25},
+        {"slot": 3, "cycle": 0, "midi": 52, "start": 1.6, "end": 1.85},
+        {"slot": 1, "cycle": 1, "midi": 45, "start": 3.6, "end": 4.85}
+      ]
+    },
+    {
+      "id": "free-time-leading-hold-inheritance",
+      "bpm": 90,
+      "unit": "seconds",
+      "stepLength": 0.5,
+      "gateFraction": 0.75,
+      "velocity": 0.6,
+      "slots": [
+        {"note": "hold", "velocity": 0.1},
+        {"note": 60, "gateLength": 0.5},
+        {"note": "hold"},
+        {"note": "rest"}
+      ],
+      "window": [0, 2],
+      "expectedPeriod": 2,
+      "expectedEvents": [
+        {"slot": 2, "cycle": 0, "midi": 60, "start": 0.5, "end": 1.25, "velocity": 0.6}
+      ],
+      "expectedSummary": {"noteCount": 1, "restSlots": 1, "tieSlots": 2, "minMidi": 60, "maxMidi": 60}
+    },
+    {
+      "id": "pitch-only-no-note-prediction",
+      "mode": "pitchOnly",
+      "slots": [{"note": 60}, {"note": "hold"}, {"note": "rest"}],
+      "expectedNoteTimingStatus": "notApplicable"
+    },
+    {
+      "id": "live-pattern-no-schedule",
+      "mode": "live",
+      "slots": [{"note": 60}],
+      "expectedNoteTimingStatus": "unsupported"
+    }
+  ],
+  "graphCases": [
+    {"id": "connected-voice", "description": "Notes-mode sequencer Pitch and Trigger to Physical Pluck, its audio via Mixer to Master", "expectedAudioPath": true, "expectedMissingArticulation": false},
+    {"id": "missing-trigger", "description": "Same patch without Trigger cable", "expectedAudioPath": true, "expectedMissingArticulation": true},
+    {"id": "dormant-articulation", "description": "Same patch with sequencer in pitch-only mode; retained inactive Trigger cable", "expectedAudioPath": true, "expectedMissingArticulation": true},
+    {"id": "zero-trim", "description": "Connected voice with zero incoming Mixer audio connection amount", "expectedZeroTrim": true, "expectedAcousticStatus": "unavailable"},
+    {"id": "disconnected-voice", "description": "Valid patch with a disconnected pluck and separately connected master path", "expectedAudioPath": false},
+    {"id": "unresolved-rack", "description": "Valid native composite with a path requiring unimplemented rack traversal", "expectedRouteStatus": "partial"},
+    {"id": "invalid-endpoint", "description": "Native patch with nonexistent connection port ID", "expectedValidation": "invalid", "expectedAnalysis": "notRun"}
+  ]
+}
+~~~
+
+Additional acceptance cases: a 64-slot 96 BPM eighth-note pattern has a 32-beat/20-second cycle; two unequal loop periods do not imply a finite composition; ties crossing a section do not count as new attacks; a note scheduled before its nominal section belongs to the actual onset section; all-rest/all-hold patterns produce no onsets without hanging; out-of-range stored pitch relative to reference reports the clamped offset without inferring audio; inactive slots are excluded; equal-length repeated phrases are identified without musical judgment; explicit zero strength differs from inherited; mutated source bytes fail the matching hash; unsupported or oversized requests fail explicitly and never produce deceptively complete summaries. For routing use native fixture construction, not the symbolic descriptions as actual patches.
+
+S3 acceptance: implement the bounded contract, run the focused Python tests and existing native compatibility/scheduler checks, compare supported timing to native regressions at both existing sample rates within their timing semantics, verify deterministic JSON and non-mutation of source, and demonstrate concise reports on an existing kit example. Retain the original S1 musical evaluation gate. Do not trigger a new CI pipeline solely to compose or analyze user music; these are technical test fixtures. Record any unsupported cases, runtime parity gaps and resource observations before expanding the analyzer.
