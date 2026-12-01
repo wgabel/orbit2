@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { summarize, throughput, inspectOutput } from "../../scripts/benchmark-metrics.mjs";
-import { summarizeTrials } from "../../scripts/measure-native-patch-render.mjs";
+import { summarizeTrials, selectedProfiles, inspectRawSignal } from "../../scripts/measure-native-patch-render.mjs";
 
 test("summaries preserve repeats and use nearest-rank p95 and an actual median", () => {
     assert.deepEqual(summarize([5, 1, 3, 2]), { count: 4, min: 1, median: 2.5, p95: 5, max: 5, samples: [5, 1, 3, 2] });
@@ -45,4 +45,15 @@ test("saved-patch measurements distinguish full requests, processing and unavail
     assert.throws(() => summarizeTrials(trials.map(t => ({ ...t, sampleBytes: 0 }))), /byte counts/);
     assert.throws(() => summarizeTrials(trials.map(t => ({ ...t, nodePeakRssKiB: NaN }))), /memory/);
     assert.throws(() => summarizeTrials(trials.map(t => ({ ...t, requestWallMs: undefined }))), /timings/);
+});
+
+test("reference measurement selects only the paired saved patch and keeps default fixtures", () => {
+    assert.deepEqual(selectedProfiles(false), ['sine', 'notes', 'context', 'context-tap']);
+    assert.deepEqual(selectedProfiles(true), ['iron-tide', 'iron-tide-tap']);
+    const bytes = Buffer.alloc(16);
+    [0, -.5, .5, 1.5].forEach((value, i) => bytes.writeFloatLE(value, i * 4));
+    assert.deepEqual(inspectRawSignal(bytes, 4), { peak: 1.5, rms: Math.sqrt(2.75 / 4), aboveUnitSampleCount: 1 });
+    assert.throws(() => inspectRawSignal(bytes, 3), /length/);
+    bytes.writeFloatLE(NaN, 0);
+    assert.throws(() => inspectRawSignal(bytes, 4), /Non-finite/);
 });
