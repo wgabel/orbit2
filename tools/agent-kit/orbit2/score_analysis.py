@@ -68,7 +68,7 @@ def _project_events(steps, duration, gate, velocity, reference, window, *, max_s
     first = max(0, math.floor(first_grid) - count - 1)
     stop = math.ceil(last_grid) + 1
     visits = stop - first
-    if visits > max_slot_visits:
+    if visits > min(MAX_SLOT_VISITS, max_slot_visits):
         raise ValueError("Window exceeds 10000 expanded slot visits")
     # Beyond exact integer precision, adjacent grid positions cannot be resolved.
     if stop >= 2 ** 53:

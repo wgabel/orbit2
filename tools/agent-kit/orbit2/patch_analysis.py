@@ -193,8 +193,8 @@ def _report(patch, *, window=None, roles=(), sections=(), raw_bytes=None):
             local = tuple(t / scale for t in common) if common is not None else None
             sequence = analyze_note_pattern(node, bpm=bpm, window=local, _max_slot_visits=budget)
             sequence["address"] = address
-            sequence["isMuted"] = saved["isMuted"]
-            sequence["isBypassed"] = saved["isBypassed"]
+            sequence["isMuted"] = saved.get("isMuted", False)
+            sequence["isBypassed"] = saved.get("isBypassed", False)
             budget -= sequence["slotVisits"]
             repeats, visits = _phrases(sequence, sections, budget)
             budget -= visits

@@ -91,6 +91,19 @@ class PatchAnalysisTests(unittest.TestCase):
         report = analyze_patch(self.patch, window=(0, .3))
         self.assertEqual([3, 3], [len(s["events"]) for s in report["sequences"]])
 
+    def test_valid_missing_state_flags_default_to_false(self):
+        document = self.patch.to_dict()
+        for node in document["rootGraph"]["nodes"]:
+            node.pop("isMuted", None)
+            node.pop("isBypassed", None)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "optional-flags.json"
+            path.write_text(json.dumps(document), encoding="utf-8")
+            report = analyze_patch_file(path, catalog=self.catalog)
+            self.assertTrue(report["validation"]["valid"])
+            self.assertTrue(all(not s["isMuted"] and not s["isBypassed"]
+                                for s in report["sequences"]))
+
     def test_raw_hash_and_validation(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "patch.json"

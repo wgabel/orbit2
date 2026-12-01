@@ -56,6 +56,16 @@ class CliTests(unittest.TestCase):
         composite = self.cli("patch", "analyze", self.data / "deferred-macro-input.json")
         self.assertTrue(composite["validation"]["valid"])
         self.assertIsNone(composite["routes"])
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "analysis.json"
+            settings.write_text(json.dumps({"window": [0, 1], "sections": [
+                {"id": "intro", "start": 0, "end": 1}]}), encoding="utf-8")
+            selected = self.cli("patch", "analyze", source, "--settings", settings)
+            self.assertEqual([0, 1], selected["assumptions"]["windowSeconds"])
+            self.assertEqual("intro", selected["sections"][0]["id"])
+            settings.write_text(json.dumps({"unknown": 1}), encoding="utf-8")
+            self.assertIn("error", self.cli("patch", "analyze", source, "--settings",
+                                           settings, expected=2))
         invalid = self.cli("patch", "analyze", self.data / "invalid-version.json", expected=1)
         self.assertFalse(invalid["valid"])
 
