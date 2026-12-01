@@ -44,6 +44,31 @@ class CliTests(unittest.TestCase):
         self.assertFalse(self.cli("patch", "validate", composite, expected=1)["valid"])
         self.assertTrue(self.cli("patch", "validate", composite, "--composites")["valid"])
 
+    def test_analysis_cli_hash_and_read_only_composite(self):
+        import hashlib
+        source = self.data / "valid-leaf.json"
+        raw = source.read_bytes()
+        first = self.cli("patch", "analyze", source)
+        self.assertEqual(first, self.cli("patch", "analyze", source))
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), first["source"]["sha256"])
+        self.assertEqual(raw, source.read_bytes())
+        self.assertEqual("unavailable", first["coverage"]["acoustic"]["status"])
+        composite = self.cli("patch", "analyze", self.data / "deferred-macro-input.json")
+        self.assertTrue(composite["validation"]["valid"])
+        self.assertIsNone(composite["routes"])
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "analysis.json"
+            settings.write_text(json.dumps({"window": [0, 1], "sections": [
+                {"id": "intro", "start": 0, "end": 1}]}), encoding="utf-8")
+            selected = self.cli("patch", "analyze", source, "--settings", settings)
+            self.assertEqual([0, 1], selected["assumptions"]["windowSeconds"])
+            self.assertEqual("intro", selected["sections"][0]["id"])
+            settings.write_text(json.dumps({"unknown": 1}), encoding="utf-8")
+            self.assertIn("error", self.cli("patch", "analyze", source, "--settings",
+                                           settings, expected=2))
+        invalid = self.cli("patch", "analyze", self.data / "invalid-version.json", expected=1)
+        self.assertFalse(invalid["valid"])
+
     def test_explicit_layout_is_deterministic_and_preserves_nonlayout_fields(self):
         source = self.data / "valid-leaf.json"
         original_bytes = source.read_bytes()

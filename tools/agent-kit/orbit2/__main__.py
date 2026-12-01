@@ -4,7 +4,8 @@ import json
 import os
 from pathlib import Path
 
-from . import Catalog, Patch, PatchValidationError
+from . import Catalog, Patch, PatchValidationError, analyze_patch_file
+from .patch import _decode_document
 
 
 def _parser():
@@ -16,11 +17,14 @@ def _parser():
     nodes.add_parser("list").add_argument("--category")
     nodes.add_parser("describe").add_argument("key")
     patches = groups.add_parser("patch").add_subparsers(dest="action", required=True)
-    for action in ("inspect", "validate", "layout"):
+    for action in ("inspect", "validate", "layout", "analyze"):
         command = patches.add_parser(action)
         command.add_argument("file", type=Path)
         command.add_argument("--composites", action="store_true",
                              help="Opt into current composite support")
+        if action == "analyze":
+            command.add_argument("--settings", type=Path,
+                                 help="JSON object with optional window, roles and sections")
         if action == "layout":
             command.add_argument("--graph", help="Graph ID (default: root)")
             command.add_argument("--output", type=Path, required=True,
@@ -35,6 +39,12 @@ def _run(args, catalog):
             available = set(catalog.list_composite_templates())
             return {"nodes": keys, "compositeTemplates": [key for key in keys if key in available]}
         return catalog.describe(args.key)
+
+    if args.action == "analyze":
+        settings = _decode_document(args.settings.read_text(encoding="utf-8-sig")) if args.settings else {}
+        if not isinstance(settings, dict) or set(settings) - {"window", "roles", "sections"}:
+            raise ValueError("Analysis settings must contain only window, roles and sections")
+        return analyze_patch_file(args.file, catalog=catalog, **settings)
 
     patch = Patch.load(args.file, catalog=catalog, allow_composites=args.composites)
     if args.action == "inspect":

@@ -9,6 +9,21 @@ from uuid import uuid4
 from .catalog import Catalog
 
 
+def _decode_document(text):
+    def unique_object(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(f"Duplicate JSON property: {key}")
+            obj[key] = value
+        return obj
+
+    def reject_constant(value):
+        raise ValueError(f"Invalid JSON number: {value}")
+
+    return json.loads(text, object_pairs_hook=unique_object, parse_constant=reject_constant)
+
+
 def _id():
     return str(uuid4())
 
@@ -190,19 +205,7 @@ class Patch:
         Inspect a detached snapshot with to_dict() or use the scoped with_*
         operations; validate and save retain all existing identities.
         """
-        def unique_object(pairs):
-            obj = {}
-            for key, value in pairs:
-                if key in obj:
-                    raise ValueError(f"Duplicate JSON property: {key}")
-                obj[key] = value
-            return obj
-
-        def reject_constant(value):
-            raise ValueError(f"Invalid JSON number: {value}")
-
-        document = json.loads(Path(path).read_text(encoding="utf-8-sig"),
-                              object_pairs_hook=unique_object, parse_constant=reject_constant)
+        document = _decode_document(Path(path).read_text(encoding="utf-8-sig"))
         return cls._from_document(document, catalog, allow_composites=allow_composites)
 
     @classmethod

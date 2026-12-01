@@ -25,6 +25,7 @@ class Catalog:
         self._rules = deepcopy(rules)
         self._contract = deepcopy(contract)
         self._templates = {}
+        self._release_identity = {}
         if templates is not None:
             if (not isinstance(templates, dict)
                     or type(templates.get("compositeTemplatesFormatVersion")) is not int
@@ -49,11 +50,13 @@ class Catalog:
     def load(cls, directory, *, expected_commit=None):
         directory = Path(directory)
         manifest = directory.parent / "manifest.json"
+        identity = {}
         if manifest.is_file():
             from .release import verify_release
             if directory.resolve() != (manifest.parent / "catalog").resolve():
                 raise ValueError("Expected the packaged catalog directory")
-            verify_release(manifest.parent, expected_commit=expected_commit)
+            verified = verify_release(manifest.parent, expected_commit=expected_commit)
+            identity = {key: verified[key] for key in ("nativeCommit", "nativeBuild")}
         elif expected_commit is not None:
             raise ValueError("A release manifest is required to verify the native commit")
 
@@ -62,8 +65,10 @@ class Catalog:
 
         templates = (read("composite-templates.json")
                      if (directory / "composite-templates.json").exists() else None)
-        return cls(read("catalog.json"), read("connection-rules.json"),
-                   read("patch-contract.json"), templates)
+        loaded = cls(read("catalog.json"), read("connection-rules.json"),
+                     read("patch-contract.json"), templates)
+        loaded._release_identity = identity
+        return loaded
 
     def list_nodes(self, category=None):
         return [key for key, entry in sorted(self._nodes.items())
