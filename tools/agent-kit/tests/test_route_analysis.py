@@ -57,20 +57,53 @@ class RoutingAnalysisTests(unittest.TestCase):
         self.assertTrue(all(c["target"]["nodeId"] == self.voice.id for c in controls))
         self.assertEqual([], report["routes"]["roles"][0]["assignedAudioSources"])
 
-    def test_missing_and_dormant_trigger(self):
+    def test_missing_and_suppressed_trigger(self):
         self.seq.set("pattern-articulation", 0)
         report = analyze_patch(self.patch)
         graph = report["routes"]["graphs"][0]
         trigger = next(e for e in graph["connections"] if e["id"] == self.trigger)
-        self.assertFalse(trigger["active"])
-        self.assertFalse(graph["articulation"][0]["configuredArticulation"])
+        self.assertTrue(self.patch.is_connection_active(self.trigger))
+        self.assertTrue(trigger["active"])
+        self.assertEqual("suppressed", trigger["sourceSignalStatus"])
+        articulation = graph["articulation"][0]
+        self.assertFalse(articulation["configuredArticulation"])
+        self.assertEqual([self.trigger], articulation["activeConnectionIds"])
+        self.assertEqual([self.trigger], articulation["suppressedConnectionIds"])
+        self.assertEqual([], articulation["eligibleConnectionIds"])
         self.assertIn("missing-required-articulation-route", self.codes(report))
+        self.seq.set("pattern-articulation", 1)
+        restored = analyze_patch(self.patch)
+        self.assertTrue(restored["routes"]["graphs"][0]["articulation"][0]["configuredArticulation"])
+        self.assertNotIn("missing-required-articulation-route", self.codes(restored))
         self.patch.disconnect(self.trigger)
         self.assertIn("missing-required-articulation-route", self.codes(analyze_patch(self.patch)))
         # Pluck can instead receive independent audio excitation.
         oscillator = self.patch.add_node("generator.oscillator")
         self.patch.connect(oscillator, "signal-out", self.voice, "excitation-in")
         self.assertNotIn("missing-required-articulation-route", self.codes(analyze_patch(self.patch)))
+
+    def test_pitch_only_suppresses_expression_not_pitch(self):
+        velocity = self.patch.modulate(self.seq, "velocity-out", self.voice, "strength")
+        flute = self.patch.add_node("generator.physical-flute")
+        gate = self.patch.connect(self.seq, "gate-out", flute, "gate-in")
+        self.seq.set("pattern-articulation", 0)
+        edges = analyze_patch(self.patch)["routes"]["graphs"][0]["connections"]
+        by_id = {e["id"]: e for e in edges}
+        for edge_id in (velocity, gate, self.trigger):
+            self.assertTrue(by_id[edge_id]["active"])
+            self.assertEqual("suppressed", by_id[edge_id]["sourceSignalStatus"])
+        pitch = next(e for e in edges if e["source"]["portKey"] == "pitch-out")
+        self.assertEqual("notEvaluated", pitch["sourceSignalStatus"])
+
+    def test_catalog_dormant_port_is_not_signal_suppression(self):
+        oscillator = self.patch.add_node("generator.oscillator")
+        edge_id = self.patch.modulate(self.seq, "pitch-out", oscillator,
+                                      "pitch-offset", allow_dormant=True)
+        edge = next(e for e in analyze_patch(self.patch)["routes"]["graphs"][0]["connections"]
+                    if e["id"] == edge_id)
+        self.assertFalse(self.patch.is_connection_active(edge_id))
+        self.assertFalse(edge["active"])
+        self.assertEqual("notEvaluated", edge["sourceSignalStatus"])
 
     def test_zero_trim_is_not_disconnection(self):
         self.patch.set_connection_amount(self.trim, 0)

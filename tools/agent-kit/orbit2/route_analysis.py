@@ -77,7 +77,7 @@ def _endpoints(graph, owner, patch, definitions):
     return nodes, ports, handles, boundaries
 
 
-def _edge_report(edge, ports):
+def _edge_report(edge, ports, handles):
     def endpoint(end):
         address = edge[end]
         return ports[(address["nodeId"].lower(), address["portId"].lower())]
@@ -85,9 +85,18 @@ def _edge_report(edge, ports):
     source, destination = endpoint("source"), endpoint("destination")
     states = (source["active"], destination["active"])
     active = False if False in states else None if None in states else True
+    # The native sequencer emitter multiplies these three outputs by the
+    # saved Notes selector. Its port definitions remain active in either mode.
+    handle = handles.get(source["nodeId"].lower())
+    suppressed = (handle is not None and
+                  handle.type_key == "generator.note-sequencer" and
+                  source["portKey"] in {"gate-out", "trigger-out", "velocity-out"} and
+                  handle.get("pattern-articulation") == 0)
     return {"id": edge["id"], "source": source, "destination": destination,
             "amount": edge["amount"], "active": active,
-            "zeroAmount": edge["amount"] == 0}
+            "zeroAmount": edge["amount"] == 0,
+            "sourceSignalStatus": "suppressed" if suppressed else "notEvaluated",
+            "suppressionReason": "sequencerPitchOnly" if suppressed else None}
 
 
 def _adjacency(edges):
@@ -153,16 +162,21 @@ def _articulation(graph_id, handles, nodes, incoming):
         active_inputs = [p for p in required if handle.is_port_active(p)]
         candidates = [e for e in incoming[key] if e["destination"]["portKey"] in active_inputs]
         connected = [e for e in candidates if e["active"] is True and not e["zeroAmount"]]
-        uncertain = any(e["active"] is None for e in candidates)
+        eligible = [e for e in connected if e["sourceSignalStatus"] != "suppressed"]
+        uncertain = any(e["active"] is None and e["sourceSignalStatus"] != "suppressed"
+                        and not e["zeroAmount"] for e in candidates)
         state_uncertain = _state_unresolved(nodes[key]) or any(
             _state_unresolved(nodes.get(e["source"]["nodeId"].lower(), {})) for e in connected)
         result.append({
             "address": _address(graph_id, handle.id), "typeKey": handle.type_key,
             "requiredAnyOf": active_inputs,
             "status": "partial" if uncertain or state_uncertain else "available",
-            "configuredArticulation": True if connected else None if uncertain else False,
+            "configuredArticulation": True if eligible else None if uncertain else False,
             "connectionIds": [e["id"] for e in candidates],
             "activeConnectionIds": [e["id"] for e in connected],
+            "eligibleConnectionIds": [e["id"] for e in eligible],
+            "suppressedConnectionIds": [e["id"] for e in connected
+                                        if e["sourceSignalStatus"] == "suppressed"],
         })
     return result
 
@@ -199,7 +213,7 @@ def inspect_routes(patch, graphs, roles):
     for graph, owner in graphs:
         graph_id = graph["id"]
         nodes, ports, handles, boundaries = _endpoints(graph, owner, patch, definitions)
-        edges = [_edge_report(e, ports) for e in sorted(graph["connections"],
+        edges = [_edge_report(e, ports, handles) for e in sorted(graph["connections"],
                                                        key=lambda e: e["id"].lower())]
         incoming = defaultdict(list)
         for edge in edges:
@@ -217,7 +231,7 @@ def inspect_routes(patch, graphs, roles):
                 advisories.append({"code": "missing-required-articulation-route",
                                    "address": item["address"],
                                    "requiredAnyOf": item["requiredAnyOf"],
-                                   "explanation": "No active configured articulation or supported excitation input."})
+                                   "explanation": "No active, nonzero, unsuppressed articulation or supported excitation input."})
         for edge in edges:
             if edge["destination"]["signalType"] == "Audio" and edge["zeroAmount"]:
                 advisories.append({"code": "zero-static-trim",
@@ -257,7 +271,8 @@ def inspect_routes(patch, graphs, roles):
                         src["portKey"] in _SCORE_PORTS):
                     controls.append({"graphId": gid, "connectionId": edge["id"],
                                      "target": _address(gid, edge["destination"]["nodeId"]),
-                                     "active": edge["active"], "zeroAmount": edge["zeroAmount"]})
+                                     "active": edge["active"], "zeroAmount": edge["zeroAmount"],
+                                     "sourceSignalStatus": edge["sourceSignalStatus"]})
         role_reports.append({"roleId": role["id"], "assignedAudioSources": paths,
                              "directScoreConnections": controls})
     status = "partial" if any(g["status"] == "partial" for g in graph_reports) else "available"
