@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { summarize, throughput, inspectOutput } from "../../scripts/benchmark-metrics.mjs";
+import { summarizeTrials } from "../../scripts/measure-native-patch-render.mjs";
 
 test("summaries preserve repeats and use nearest-rank p95 and an actual median", () => {
     assert.deepEqual(summarize([5, 1, 3, 2]), { count: 4, min: 1, median: 2.5, p95: 5, max: 5, samples: [5, 1, 3, 2] });
@@ -22,4 +23,26 @@ test("output validity checks bounds, active taps and inactive taps", () => {
     assert.throws(() => inspectOutput([Float32Array.of(1, -1)], 2, 1, .55, 0));
     assert.throws(() => inspectOutput([Float32Array.of(NaN, 0)], 2, 1, .55, 0));
     assert.throws(() => inspectOutput([master], 1, 1, .55, 0));
+});
+
+test("saved-patch measurements distinguish full requests, processing and unavailable stages", () => {
+    const make = ms => ({ frames: 48000, sampleRateHz: 48000,
+        patchSha256: "patch", sourceSha256: "source", sampleSha256: "samples", tapSampleSha256: null,
+        sampleBytes: 192000, tapSampleBytes: 0,
+        requestWallMs: ms, renderIncludingSchedulingAndCopyMs: 40, dspRenderMs: 20,
+        nodePeakRssKiB: 4096, nativePeakBeforeSerializationBytes: null });
+    const trials = [make(90), make(110), make(100)];
+    const result = summarizeTrials(trials);
+    assert.equal(result.requestThroughput.throughputTimesRealtime, 10);
+    assert.equal(result.processingThroughput.throughputTimesRealtime, 25);
+    assert.equal(result.vendorRenderThroughput.throughputTimesRealtime, 50);
+    assert.equal(result.timings.requestWallMs.min, 90);
+    assert.equal(result.timings.requestWallMs.max, 110);
+    assert.equal(result.timings.nativeExportWallMs, null);
+    assert.equal(result.maxNativePeakBeforeSerializationBytes, null);
+    assert.equal(result.maxNodePeakRssKiB, 4096);
+    assert.throws(() => summarizeTrials([trials[0], trials[1], { ...trials[2], sampleSha256: "different" }]), /Mismatched/);
+    assert.throws(() => summarizeTrials(trials.map(t => ({ ...t, sampleBytes: 0 }))), /byte counts/);
+    assert.throws(() => summarizeTrials(trials.map(t => ({ ...t, nodePeakRssKiB: NaN }))), /memory/);
+    assert.throws(() => summarizeTrials(trials.map(t => ({ ...t, requestWallMs: undefined }))), /timings/);
 });
