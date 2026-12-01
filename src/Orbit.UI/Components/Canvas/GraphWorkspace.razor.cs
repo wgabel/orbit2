@@ -126,6 +126,7 @@ public partial class GraphWorkspace : IAsyncDisposable
     private GraphPlaybackControls? playbackControls;
     private long workspaceGeneration;
     private bool switchingWorkspace;
+    private PatchLoadTrace? activeLoadTrace;
     private bool addingNode;
     private bool annotationDraft;
     private bool overviewDraft;
@@ -271,27 +272,32 @@ public partial class GraphWorkspace : IAsyncDisposable
 
     // Construct and validate the complete candidate before touching the current workspace.
     // Playback must be stopped; a new generation recreates presentation and playback views.
-    private async Task ReplaceWorkspaceAsync(PatchDocument document)
+    private async Task ReplaceWorkspaceAsync(PatchDocument document, PatchLoadTrace? trace = null)
     {
         if (annotationDraft) throw new InvalidOperationException("Apply or cancel the annotation edit first.");
         if (switchingWorkspace || playbackControls?.CanReplaceWorkspace != true)
             throw new InvalidOperationException("Stop playback before opening another patch.");
         switchingWorkspace = true;
         StateHasChanged();
+        trace?.Mark("prepare");
         IPatchSession? candidate = null;
         CanvasNavigationService? candidateNavigation = null;
         try
         {
             candidate = Serializer.Restore(document, catalog);
+            trace?.Mark("graph-restore");
             candidateNavigation = new CanvasNavigationService(candidate, Placement, document.CanvasLayouts, document.ActiveGraphId);
+            trace?.Mark("navigation");
             await Transport.SetTempoAsync(document.BeatsPerMinute);
             await Transport.ResetAsync();
+            trace?.Mark("transport");
             try { await Persistence.SaveNowAsync(document); }
             catch
             {
                 await Transport.SetTempoAsync(tempo);
                 throw;
             }
+            trace?.Mark("recovery-write");
             subscription?.Dispose();
             Navigation.Dispose();
             session.Dispose();
@@ -309,12 +315,16 @@ public partial class GraphWorkspace : IAsyncDisposable
             Error = PersistenceError = null;
             autosaveEnabled = true;
             workspaceGeneration++;
+            activeLoadTrace = trace;
+            trace?.SetCanvasCounts(Canvas.Snapshot.Graph.Nodes.Count, Canvas.Snapshot.Graph.Connections.Count);
             performanceAddress = null;
             performanceLabel = null;
             ReconcilePerformanceTarget();
             outlineOpen = false;
             outlineFocus = null;
+            trace?.Mark("workspace-swap");
             RefreshRanges();
+            trace?.Mark("modulation-ranges");
             SubscribeToNavigation();
         }
         finally
@@ -324,6 +334,7 @@ public partial class GraphWorkspace : IAsyncDisposable
             switchingWorkspace = false;
             StateHasChanged();
         }
+        trace?.Mark("finalize");
     }
 
     private async Task SaveWorkspaceAsync()

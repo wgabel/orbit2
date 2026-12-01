@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.JSInterop;
 using Orbit.Application.Persistence;
 
 namespace Orbit.UI.Components.Canvas;
@@ -7,8 +8,9 @@ namespace Orbit.UI.Components.Canvas;
 public partial class PatchManager
 {
     [Inject] private PatchLibraryService Library { get; set; } = default!;
+    [Inject] private IJSRuntime JavaScript { get; set; } = default!;
     [Parameter, EditorRequired] public Func<PatchDocument> Capture { get; set; } = default!;
-    [Parameter, EditorRequired] public Func<PatchDocument, Task> OpenDocument { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<PatchDocument, PatchLoadTrace, Task> OpenDocument { get; set; } = default!;
     [Parameter, EditorRequired] public Func<Task> NewDocument { get; set; } = default!;
     [Parameter, EditorRequired] public SavedPatchOverview Overview { get; set; } = SavedPatchOverview.Empty;
     [Parameter] public bool OverviewEditDisabled { get; set; }
@@ -30,6 +32,44 @@ public partial class PatchManager
     private string Example { get; set; } = PatchExampleCatalog.ModulationKey;
     private string? Message { get; set; }
     private string? Error { get; set; }
+    private string? LastLoadProfile { get; set; }
+    private int LoadSequence { get; set; }
+    private PatchLoadTrace? LastLoadTrace { get; set; }
+    private string LoadReportText { get; set; } = "";
+    private bool ShowLoadReport { get; set; }
+    private string? CopyLoadStatus { get; set; }
+
+    private void ClearLoadReport()
+    {
+        LastLoadProfile = null;
+        LastLoadTrace = null;
+        LoadReportText = "";
+        ShowLoadReport = false;
+        CopyLoadStatus = null;
+    }
+
+    private void RefreshLoadReport()
+    {
+        if (LastLoadTrace is not { } trace) return;
+        LoadReportText = trace.Describe();
+        ShowLoadReport = true;
+        CopyLoadStatus = null;
+    }
+
+    private async Task CopyLoadReportAsync()
+    {
+        RefreshLoadReport();
+        if (!ShowLoadReport) return;
+        try
+        {
+            await JavaScript.InvokeVoidAsync("navigator.clipboard.writeText", LoadReportText);
+            CopyLoadStatus = "Load report copied.";
+        }
+        catch (JSException)
+        {
+            CopyLoadStatus = "Clipboard unavailable. Select and copy the report text.";
+        }
+    }
 
     internal bool TryCloseMobilePanel()
     {
@@ -112,13 +152,20 @@ public partial class PatchManager
 
     private Task OpenAsync() => RunAsync(async () =>
     {
-        await OpenDocument(await Library.LoadAsync(Selected));
+        ClearLoadReport();
+        var trace = new PatchLoadTrace();
+        var document = await Library.LoadAsync(Selected);
+        trace.Mark("named-read-deserialize");
+        trace.Identify("Saved patch open", document.ActiveGraphId, 0, 0);
+        await OpenDocument(document, trace);
+        CompleteLoad(trace);
         Message = $"Opened {Selected}.";
     });
 
     private Task NewAsync() => RunAsync(async () =>
     {
         await NewDocument();
+        ClearLoadReport();
         Message = "New workspace created.";
     });
 
@@ -127,11 +174,27 @@ public partial class PatchManager
 
     private Task ImportAsync(InputFileChangeEventArgs args) => RunAsync(async () =>
     {
+        ClearLoadReport();
+        var trace = new PatchLoadTrace();
         using var stream = args.File.OpenReadStream(10 * 1024 * 1024);
         using var reader = new StreamReader(stream);
-        await OpenDocument(Library.Import(await reader.ReadToEndAsync()));
+        var json = await reader.ReadToEndAsync();
+        trace.Mark("file-read");
+        var document = Library.Import(json);
+        trace.Mark("deserialize");
+        trace.Identify("JSON import", document.ActiveGraphId, 0, 0);
+        await OpenDocument(document, trace);
+        CompleteLoad(trace);
         Message = "Imported patch.";
     });
+
+    private void CompleteLoad(PatchLoadTrace trace)
+    {
+        trace.Mark("completion");
+        LastLoadProfile = trace.Report();
+        LastLoadTrace = trace;
+        LoadSequence++;
+    }
 
     private async Task RunAsync(Func<Task> action)
     {

@@ -41,10 +41,7 @@ public sealed class Parameter
             throw new ArgumentException("Display scale must span the physical bounds of a continuous parameter.", nameof(definition));
 
         if (definition.Choices is { } choices &&
-            (definition.CanModulate || choices.Count == 0 ||
-             choices.Any(choice => !double.IsFinite(choice.Value) || choice.Value < definition.Minimum ||
-                 choice.Value > definition.Maximum || string.IsNullOrWhiteSpace(choice.Label)) ||
-             choices.Select(choice => choice.Value).Distinct().Count() != choices.Count))
+            (definition.CanModulate || !AreValidChoices(definition, choices)))
             throw new ArgumentException("Invalid discrete parameter choices.", nameof(definition));
 
         if (definition.CanModulate != modulationPortId.HasValue ||
@@ -59,6 +56,30 @@ public sealed class Parameter
         Definition = definition;
         ModulationPortId = modulationPortId;
         SetBaseValue(baseValue ?? definition.DefaultValue);
+    }
+
+    // Sequencer definitions share long, strictly ordered choice lists. Check every
+    // item but avoid building a distinct-value set for that common case. Unordered
+    // choices remain supported and must still be unique.
+    private static bool AreValidChoices(ParameterDefinition definition, IReadOnlyList<ParameterChoice> choices)
+    {
+        if (choices.Count == 0) return false;
+
+        var previous = double.NegativeInfinity;
+        var strictlyIncreasing = true;
+        for (var i = 0; i < choices.Count; i++)
+        {
+            var choice = choices[i];
+            var value = choice.Value;
+            if (!double.IsFinite(value) || value < definition.Minimum || value > definition.Maximum ||
+                string.IsNullOrWhiteSpace(choice.Label))
+                return false;
+            if (value == previous) return false;
+            if (value < previous) strictlyIncreasing = false;
+            previous = value;
+        }
+
+        return strictlyIncreasing || choices.Select(choice => choice.Value).Distinct().Count() == choices.Count;
     }
 
     public Guid Id { get; }

@@ -17,6 +17,39 @@ namespace Orbit.Presentation.Tests;
 public sealed class PatchPersistenceTests
 {
     [Fact]
+    public void SequencerRestorePreservesSavedIdentitiesAndRejectsInvalidChoiceValues()
+    {
+        var registry = BuiltInNodes.CreateEditorRegistry();
+        using var session = new PatchSession(registry);
+        var sequencer = session.Execute(new AddNodeCommand(session.GraphId, NoteSequencerGenerator.NodeType))
+            .ChangeSet!.Events.OfType<NodeAdded>().Single().Node;
+        var key = NoteSequencerGenerator.StepVelocityKey(63);
+        var parameter = sequencer.Parameters.Single(p => p.Definition.Key == key);
+        session.Execute(new SetParameterValueCommand(session.GraphId,
+            new ParameterAddress(sequencer.Id, parameter.Id), 0.37));
+
+        var serializer = new PatchDocumentSerializer();
+        var document = serializer.Deserialize(serializer.Serialize(serializer.Capture(session, 120, session.GraphId, [])));
+        using var restored = serializer.Restore(document, registry);
+        var saved = document.RootGraph.Nodes.Single(n => n.Id == sequencer.Id);
+        var actual = restored.Snapshot.GetNode(sequencer.Id);
+        Assert.Equal(saved.Parameters.Select(p => (p.Key, p.Id, p.BaseValue)),
+            actual.Parameters.Select(p => (p.Definition.Key, p.Id, p.BaseValue)));
+        Assert.Equal(saved.Ports.Select(p => (p.Key, p.Id)),
+            actual.Inputs.Concat(actual.Outputs).Select(p => (p.Key, p.Id)));
+        Assert.Equal(0.37, actual.Parameters.Single(p => p.Id == parameter.Id).BaseValue);
+
+        // A value within the numeric range but not in the exact discrete choice list
+        // must still fail restoration, including in an inactive pattern slot.
+        var invalid = saved with { Parameters = saved.Parameters.Select(p =>
+            p.Key == key ? p with { BaseValue = 0.375 } : p).ToArray() };
+        var corrupted = document with { RootGraph = document.RootGraph with
+            { Nodes = document.RootGraph.Nodes.Select(n => n.Id == saved.Id ? invalid : n).ToArray() } };
+        Assert.Throws<ArgumentOutOfRangeException>(() => serializer.Restore(corrupted, registry));
+        Assert.Equal(0.37, session.Snapshot.GetNode(sequencer.Id).Parameters.Single(p => p.Id == parameter.Id).BaseValue);
+    }
+
+    [Fact]
     public void AppliedPresetPersistsActualValuesAndKeepsCanvasLayout()
     {
         var registry = BuiltInNodes.CreateEditorRegistry();

@@ -27,6 +27,7 @@ public partial class GraphCanvas : IAsyncDisposable
     [Parameter, EditorRequired] public Func<SetConnectionAmountCommand, string?> DispatchConnectionAmount { get; set; } = default!;
     [Parameter, EditorRequired] public Func<ConnectionAmountCommit, string?> DispatchSliderAmount { get; set; } = default!;
     [Parameter] public long WorkspaceGeneration { get; set; }
+    [Parameter] public PatchLoadTrace? LoadTrace { get; set; }
     [Parameter] public Guid PatchId { get; set; }
     [Parameter] public EventCallback<PortConnectionRequest> OnConnect { get; set; }
     [Parameter] public EventCallback<ParameterEditRequest> OnParameterEdit { get; set; }
@@ -308,6 +309,8 @@ public partial class GraphCanvas : IAsyncDisposable
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (disposed) return;
+        // Only the first matching canvas instance claims this load.
+        var load = firstRender && LoadTrace?.TryBeginCanvas(Snapshot.GraphId) == true ? LoadTrace : null;
         if (module is null)
             module = await JavaScript.InvokeAsync<IJSObjectReference>("import", BrowserBuild.ModulePath("canvasDom.js"));
 
@@ -327,6 +330,7 @@ public partial class GraphCanvas : IAsyncDisposable
         await RenderContextAsync();
         await RenderNodeHelpAsync();
         await RefreshPannedWireAfterRenderAsync();
+        if (!disposed) load?.FinishCanvas();
     }
 
     private bool HasPendingElementFocus => OutlineFocus is { } request && request.Token != handledOutlineFocus &&
