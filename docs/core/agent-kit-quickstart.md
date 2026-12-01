@@ -69,6 +69,10 @@ The A-minor phrase example uses separate sequencers so the lower response is not
 
 Scoped operations return a new patch; retain the returned object. Legacy leaf handles are not transferable to a new patch. Native macro targets use child node/parameter IDs, atZero/atOne and exponent; existing input associations are preserved but cannot be authored offline. Composite deletion, rich annotations and DSP execution are unsupported. Layout is explicit; it does not change musical state. See the [technical contract](agent-kit.md) for precise support boundaries.
 
+### Score timing analysis (7.8-S3a)
+
+`from orbit2 import analyze_note_pattern` exposes a read-only report for a native Note Sequencer node, e.g. `analyze_note_pattern(seq, bpm=96)`. The optional `window=(start, end)` uses the sequencer's native unit (beats for synchronized patterns, seconds for free timing); default is the initial cycle. The result includes active slot data, ideal continuous-time onsets/gate ends, inherited velocity/length, stored MIDI and clamped reference-relative pitch, register and articulation summaries. Overlapping prior gates are included with `onsetInWindow: false`; pitch-only and live patterns return no predicted note events. The window is bounded to 10,000 expanded slot visits. No patch mutation, measured sound, sample-accurate playback, automatic role inference or audio quality claim. Full patch report, cross-voice/section analysis and CLI remain later S3 work; see the [S2 contract](../examples/incremental-composition-and-analysis.md#s2-structural-analyzer-contract).
+
 ## 5. Evidence-labeled musical references
 
 Use the [foundation catalogue](../examples/foundations/catalogue.md) rather than treating test fixtures as artistic models:
