@@ -81,6 +81,20 @@
             <button type="button" class="secondary" @onclick="ExportExampleAsync" disabled="@Busy">Export example</button>
         </div>
         }
+        @if (LastLoadTrace is not null)
+        {
+            <button type="button" class="secondary" disabled="@Busy" @onclick="RefreshLoadReport">@(ShowLoadReport ? "Refresh load report" : "Last load report")</button>
+            @if (ShowLoadReport)
+            {
+                <label for="patch-load-report">Last load report</label>
+                <textarea id="patch-load-report" rows="9" readonly @bind="LoadReportText"></textarea>
+                <button type="button" class="secondary" disabled="@Busy" @onclick="CopyLoadReportAsync">Copy load report</button>
+                @if (CopyLoadStatus is not null)
+                {
+                    <p class="workspace-notice" role="status">@CopyLoadStatus</p>
+                }
+            }
+        }
         @if (Message is not null) { <p class="workspace-notice">@Message</p> }
         @if (Error is not null) { <p class="parameter-error" role="alert">@Error</p> }
     </section>

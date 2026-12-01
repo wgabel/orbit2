@@ -126,6 +126,7 @@ public partial class GraphWorkspace : IAsyncDisposable
     private GraphPlaybackControls? playbackControls;
     private long workspaceGeneration;
     private bool switchingWorkspace;
+    private PatchLoadTrace? activeLoadTrace;
     private bool addingNode;
     private bool annotationDraft;
     private bool overviewDraft;
@@ -314,6 +315,8 @@ public partial class GraphWorkspace : IAsyncDisposable
             Error = PersistenceError = null;
             autosaveEnabled = true;
             workspaceGeneration++;
+            activeLoadTrace = trace;
+            trace?.SetCanvasCounts(Canvas.Snapshot.Graph.Nodes.Count, Canvas.Snapshot.Graph.Connections.Count);
             performanceAddress = null;
             performanceLabel = null;
             ReconcilePerformanceTarget();

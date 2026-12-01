@@ -140,6 +140,36 @@ export async function profilePatchImports(page, base, compare) {
 
     await openManager();
     await sample("saved-smoke", base);
+    // Inspect the user-facing report after a real stopped import. Refresh if
+    // the initial asynchronous geometry setup has not completed yet.
+    await manager.getByRole("button", { name: "Last load report", exact: true }).click();
+    const report = manager.getByRole("textbox", { name: "Last load report" });
+    let reportText = await report.inputValue();
+    for (let i = 0; i < 50 && !/Initial canvas setup finished: [0-9.]+ ms/.test(reportText); i++) {
+        await page.waitForTimeout(100);
+        await manager.getByRole("button", { name: "Refresh load report", exact: true }).click();
+        reportText = await report.inputValue();
+    }
+    assert.match(reportText, /Operation: JSON import/);
+    assert.match(reportText, /Active canvas: 5 nodes, 4 connections/);
+    assert.match(reportText, /Managed completion: [0-9.]+ ms/);
+    assert.match(reportText, /First canvas render entered: [0-9.]+ ms/);
+    assert.match(reportText, /Initial canvas setup finished: [0-9.]+ ms/);
+    assert.match(reportText, /Initial canvas setup duration: [0-9.]+ ms/);
+    console.log("PATCH LOAD USER REPORT " + JSON.stringify(reportText));
+    // Named open uses the same workspace boundary but a different source stage.
+    await manager.getByLabel("Patch name", { exact: true }).fill("load-profile-smoke");
+    await manager.getByRole("button", { name: "Save as", exact: true }).click();
+    await manager.getByText("Saved load-profile-smoke.", { exact: true }).waitFor();
+    await manager.getByRole("button", { name: "Open patch", exact: true }).click();
+    await manager.getByText("Opened load-profile-smoke.", { exact: true }).waitFor();
+    await manager.getByRole("button", { name: "Last load report", exact: true }).click();
+    const namedReport = await report.inputValue();
+    assert.match(namedReport, /Operation: Saved patch open/);
+    assert.match(namedReport, /named-read-deserialize=/);
+    assert.doesNotMatch(namedReport, /file-read=/);
+    await manager.getByRole("button", { name: "Delete saved patch", exact: true }).click();
+    await manager.getByText("Saved patch deleted; current workspace unchanged.", { exact: true }).waitFor();
     await closeManager();
     if (compare) {
         // Use an actual native node prototype, not a guessed schema. No musical

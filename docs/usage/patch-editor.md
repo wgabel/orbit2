@@ -207,3 +207,7 @@ Changes autosave browser-locally. Named snapshots (Patches → Save as/overwrite
 ### Compact cable amount control (6.19.5-S5)
 
 Drag the amount shown on a cable left or right to decrease or increase it. Release to apply; tap/click without dragging to type a precise amount. Escape or a two-finger pinch cancels an unfinished edit. The slider rail is no longer permanently displayed. Select the cable itself for the original inspector and other cable actions. The sound changes on release, not while dragging.
+
+## Diagnose slow patch loading
+
+After importing a JSON patch or opening a saved patch with playback stopped, open **More → Patches → Last load report**. Use **Refresh load report** if initial canvas setup has not been measured yet. **Copy load report** copies the current timing text; if clipboard access is unavailable, select the displayed read-only text and copy it manually. The report contains timings and counts, not patch contents. Share it together with device/browser information when diagnosing slow loading. See [stopped patch-load timing](../quality/performance-implementation.md#stopped-patch-load-timing) for interpretation.
