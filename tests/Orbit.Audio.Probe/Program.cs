@@ -18,6 +18,11 @@ using Orbit.Domain.Ports;
 // Produce a graph via ordinary commands, not hand-written Faust fixture code.
 // A parent LFO fans out through named rack inputs to pitch and gain inside a drone.
 // Offline tests verify the complete compiled path through the child output rack.
+if (args.Length == 3 && args[0] == "--export-saved-patch")
+{
+    SavedPatchProbe.Export(args[1], args[2]);
+    return;
+}
 if (args.Length == 2 && args[0] == "--editor-benchmark")
 {
     EditorBenchmarkFixtures.Write(args[1]);
@@ -35,6 +40,7 @@ MacroBaselineFixtures.Write(args[0]);
 KickDrumFixtures.Write(args[0]);
 MultibandEqFixtures.Write(args[0]);
 LimiterFixtures.Write(args[0]);
+SavedPatchProbe.WriteFixtures(args[0]);
 var registry = BuiltInNodes.CreateRegistry();
 registry.Register(CompositeNode.NodeType, id => new CompositeNode(id, "Drone",
     [new ExposedPort(Guid.NewGuid(), "Pitch", SignalType.Modulation),
