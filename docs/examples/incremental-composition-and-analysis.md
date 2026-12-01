@@ -280,6 +280,8 @@ The environment used for this source audit has Node v22.16.0 and Python 3.13.5, 
 
 ### S4b1 saved-patch master sample probe (implementation in review)
 
+Implementation: [PR #262](https://github.com/wgabel/orbit2/pull/262).
+
 The owner's continuation after the S4a prototype proposal authorizes this bounded feasibility experiment; the independent musical comparison and broader acoustic adoption gate remain pending. The separate developer-only probe uses the native serializer and effective-macro compiler, exports exact patch/source SHA-256, native identity when available, initial controls and ordered lanes, then renders a fresh mono pre-envelope master through the pinned Node Faust WASM processor. No change to ordinary Agent Kit or interactive playback.
 
 ~~~sh
