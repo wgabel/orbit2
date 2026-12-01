@@ -329,6 +329,8 @@ No new performance result from the development environment: Node is available, .
 
 ### S4c2 repeated native measurements (in review)
 
+Implementation: [PR #265](https://github.com/wgabel/orbit2/pull/265).
+
 S4c1 merged in [PR #264](https://github.com/wgabel/orbit2/pull/264), [CI run 46749572605](https://github.com/wgabel/orbit2/actions/runs/46749572605/job/143009735380). The existing two-second context fixture printed these first native observations (CI merge revision `61d264c368d58cb204bbaed08a128a5cf5dc2f27`; one shared Node test process with an already initialized runtime and cached source, not a cold request):
 
 | Stage | 44.1 kHz | 48 kHz |
