@@ -278,7 +278,7 @@ Initial experiment limits, chosen conservatively for review rather than measured
 
 The environment used for this source audit has Node v22.16.0 and Python 3.13.5, but no .NET SDK on PATH and GitHub hostname resolution failed. No new renderer was executed and no new latency/throughput measurements are available. The next implementation should be the smallest standalone saved-patch export/render probe plus native parity checks, **only after recording the remaining S1/S3 comparative evidence or an explicit owner decision to proceed without it**. If the necessary native tools cannot be made available to consumers, parity fails, or end-to-end costs are disproportionate, stop at structural analysis plus analysis of supplied/captured audio. The ordinary Agent Kit must remain usable without .NET, Node or Faust.
 
-### S4b1 saved-patch master sample probe (implementation in review)
+### S4b1 saved-patch master sample probe (merged; native CI passed)
 
 Implementation: [PR #262](https://github.com/wgabel/orbit2/pull/262).
 
@@ -291,4 +291,19 @@ ORBIT_FAUST_DIR=/path/to/node_modules/@grame/faustwasm node scripts/native-patch
 
 Both the manifest and output directory must be new. Use only a locally generated native manifest. Output is `master.f32` (little-endian Float32 mono) and `report.json` with provenance, actual frames, padding, hash, and measured compile/render/encoding timings. First slice supports 1–20 seconds at 44.1/48 kHz, an 8 MiB saved patch file limit and bounded 128-aligned chunks (maximum 4096 frames). The state starts at transport zero with saved BPM; no implicit preroll or tail. Only zero native phase/reset audio inputs and looping Note Sequencer lanes are accepted; other manual/live sources and phase/reset inputs fail explicitly. Tempo controls, when present, are bound to saved BPM. The native scheduler consumes the seven-channel absolute clock and persists across chunks with a single DSP instance. Auxiliary taps, full input layout, effect tails and actual browser host-output parity belong to later slices. The raw sample capture is not normalized and does not include browser voice gain/fade.
 
-The existing Audio Probe creates fixed native sine and saved-note technical fixtures and checks restore/compiler source and control equality. The standard compiled DSP test suite exercises both rates, 128 vs 4096 frame chunk equality, padding, expected sine RMS/frequency, note/rest/loop windows, hash and unsupported input rejection. These tests are not user-music creation or benchmarks. Native verification is pending CI; no speed or musical quality claim.
+The existing Audio Probe creates fixed native sine and saved-note technical fixtures and checks restore/compiler source and control equality. The standard compiled DSP test suite exercises both rates, 128 vs 4096 frame chunk equality, padding, expected sine RMS/frequency, note/rest/loop windows, hash and unsupported input rejection. These tests are not user-music creation or benchmarks. [Native CI run 46743614101](https://github.com/wgabel/orbit2/actions/runs/46743614101) passed all five new native tests at both rates, 167 compiler tests in total, Agent Kit and published playback checks. This validates the first narrow rendering path, not throughput or musical quality.
+
+### S4b2 contextual samples and transport inputs (implementation in review)
+
+Implementation: [PR #263](https://github.com/wgabel/orbit2/pull/263).
+
+Manifest schema 2 adds the compiler's explicit ordered transport input names and one optional graph-qualified native tap. Regenerate the temporary manifest with the current probe; the ordinary patch schema and Python Agent Kit are unchanged. The exporter now accepts the native beat-only and beat/reset layouts and uses the existing seven-channel absolute clock and saved BPM to supply the ordered phase lanes before pattern actions. It rejects unknown layouts and continues to reject live/manual action sources. A single native dynamic selector can capture a reachable input or output in the same execution as the master, including inside a composite. Master aliases and unreachable addresses fail explicitly (use master capture for a master alias). No new DSP or separate voice re-render.
+
+~~~sh
+dotnet run --project tests/Orbit.Audio.Probe/Orbit.Audio.Probe.csproj --configuration Release -- --export-saved-patch input.orbit2.json manifest.json --tap GRAPH_GUID NODE_GUID PORT_GUID output
+ORBIT_FAUST_DIR=/path/to/node_modules/@grame/faustwasm node scripts/native-patch-render.mjs manifest.json new-output-dir 48000 2
+~~~
+
+The optional `tap.f32` contains the selected native signal, not necessarily audio (a clock or control port is also observable). The report records its graph/node/port/direction and signal type, channel, selector identity, file byte count and hash separately from master, which remains pre-envelope. Both channels are captured concurrently with the same sample origin and chunk boundaries; effect state is not reset when a section is read. No output is connected to speakers. The duration/rate/chunk limits remain unchanged; two channels at 20 seconds/48 kHz retain 7.68 MB of Float32 samples before encoding and runtime overhead. No claim about browser/device performance.
+
+Fixed technical fixtures exercise beat-only phase, synchronized clock/reset pulses, free-seconds pattern timing, unreachable-tap rejection, nested voice before a tempo-synchronized delay, delay tail during a dry rest, and native master parity with tap disabled/enabled and chunk sizes 128/4096 at both rates. Remaining verification: actual CI, independent direct/native timing comparisons beyond these fixtures, macro-focused cases if needed, browser capture equivalence and end-to-end feasibility cost (S4c). No creative generation in CI.

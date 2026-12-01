@@ -7,9 +7,12 @@ using Orbit.Application.Graphs.Events;
 using Orbit.Application.Graphs.Sessions;
 using Orbit.Application.Graphs.Snapshots;
 using Orbit.Application.Persistence;
+using Orbit.Application.Models;
 using Orbit.Audio.Compilation;
 using Orbit.Domain.Nodes.Generators;
 using Orbit.Domain.Nodes.Outputs;
+using Orbit.Domain.Nodes.Processors;
+using Orbit.Domain.Timing;
 using Orbit.Domain.Parameters;
 using Orbit.Domain.Ports;
 
@@ -21,10 +24,21 @@ internal static class SavedPatchProbe
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
-    internal static void Export(string patchPath, string manifestPath) =>
-        ExportCore(patchPath, manifestPath, fixture: false);
+    internal sealed record TapRequest(Guid GraphId, Guid NodeId, Guid PortId, PortDirection Direction);
 
-    private static void ExportCore(string patchPath, string manifestPath, bool fixture)
+    internal static TapRequest ParseTap(string graph, string node, string port, string direction) =>
+        new(Guid.Parse(graph), Guid.Parse(node), Guid.Parse(port),
+            direction.ToLowerInvariant() switch
+            {
+                "input" => PortDirection.Input,
+                "output" => PortDirection.Output,
+                _ => throw new ArgumentException("Tap direction must be input or output.")
+            });
+
+    internal static void Export(string patchPath, string manifestPath, TapRequest? tap = null) =>
+        ExportCore(patchPath, manifestPath, fixture: false, tap);
+
+    private static void ExportCore(string patchPath, string manifestPath, bool fixture, TapRequest? tap = null)
     {
         if (new FileInfo(patchPath).Length > MaxPatchBytes)
             throw new ArgumentException("Patch exceeds the experimental 8 MiB input limit.");
@@ -35,18 +49,42 @@ internal static class SavedPatchProbe
         var serializer = new PatchDocumentSerializer();
         var document = serializer.Deserialize(reader.ReadToEnd());
         using var session = serializer.Restore(document, BuiltInNodes.CreateEditorRegistry());
-        var program = Compile(session.Snapshot);
-        if (program.TransportInputChannels != 0)
-            throw new NotSupportedException("Transport phase/reset audio inputs are deferred to S4b2.");
+        var program = Compile(session.Snapshot, tap is not null);
+        var phase = program.TransportInputNames;
+        if (phase.Count != program.TransportInputChannels || phase.Count > 2 ||
+            (phase.Count >= 1 && phase[0] != "orbit_beat") ||
+            (phase.Count == 2 && phase[1] != "orbit_reset"))
+            throw new NotSupportedException("Unknown native transport input layout.");
         if (program.RhythmicInputs.Any(input => !input.IsPitch || input.IsNote ||
                 input.Pattern is not { Loop: true } || input.InitialAction != 0))
             throw new NotSupportedException("Only saved looping Note Sequencer action lanes are supported.");
-        if (program.SignalTaps.ChannelCount != 1)
+        object? selectedTap = null;
+        if (tap is not null)
+        {
+            var address = new SignalObservationAddress(program.GraphId, tap.GraphId, tap.NodeId, tap.PortId, tap.Direction);
+            if (!program.SignalTaps.ObservationIds.TryGetValue(address, out var selector))
+                throw new NotSupportedException("Requested tap is not reachable in the native graph.");
+            if (selector == 0)
+                throw new NotSupportedException("Requested tap aliases the master; use the master capture instead.");
+            var selectors = program.SignalTaps.SelectorCount;
+            var token = (long)selectors + 1 + selector;
+            if (selectors < selector || token > 16777215 || program.SignalTaps.ChannelCount != 2)
+                throw new NotSupportedException("Requested tap exceeds the native selector contract.");
+            var node = session.Snapshot.GetGraph(tap.GraphId).GetNode(tap.NodeId);
+            var port = (tap.Direction == PortDirection.Input ? node.Inputs : node.Outputs).Single(p => p.Id == tap.PortId);
+            selectedTap = new
+            {
+                tap.GraphId, tap.NodeId, tap.PortId, direction = tap.Direction.ToString(),
+                signalType = port.SignalType.ToString(),
+                channel = 1, selectorId = selector, selectorCount = selectors, selectionToken = token
+            };
+        }
+        else if (program.SignalTaps.ChannelCount != 1)
             throw new InvalidOperationException("Expected a single native master output.");
 
         var manifest = new
         {
-            schemaVersion = 1,
+            schemaVersion = 2,
             patchId = document.PatchId,
             patchSchemaVersion = document.SchemaVersion,
             graphId = program.GraphId,
@@ -60,7 +98,9 @@ internal static class SavedPatchProbe
             values = program.InitialControlValues(),
             program.RequiresTransport,
             program.TransportInputChannels,
+            program.TransportInputNames,
             program.RhythmicInputs,
+            tap = selectedTap,
             outputChannels = program.SignalTaps.ChannelCount,
             outputPlacement = "preEnvelopeMaster"
         };
@@ -70,14 +110,18 @@ internal static class SavedPatchProbe
         JsonSerializer.Serialize(output, manifest, JsonOptions);
     }
 
-    private static FaustGraphProgram Compile(GraphSnapshot graph) =>
+    private static FaustGraphProgram Compile(GraphSnapshot graph, bool observe = false) =>
         FaustGraphCompiler.CreateBuiltIn().Compile(graph.WithEffectiveMacroBaseValues(),
-            auxiliaryChannels: 0, enableMacroModulation: true);
+            auxiliaryChannels: observe ? 1 : 0, dynamicTaps: observe, enableMacroModulation: true);
 
     internal static void WriteFixtures(string directory)
     {
         Write("sine", 120, false);
         Write("notes", 96, true);
+        Write("free", 96, true);
+        Write("context", 96, true);
+        Write("phase", 96, false);
+        Write("clock", 96, false);
         return;
 
         void Write(string name, double bpm, bool notes)
@@ -97,8 +141,26 @@ internal static class SavedPatchProbe
             var voice = Add(OscillatorGenerator.NodeType);
             var master = Add(MasterOutput.NodeType);
             Set(voice, "frequency", 440);
-            Set(voice, "amplitude", notes ? 0 : .2);
-            Wire(voice, "signal-out", master, "audio-in");
+            Set(voice, "amplitude", notes || name == "clock" ? 0 : .2);
+            TapRequest? tap = null;
+            if (name != "context") Wire(voice, "signal-out", master, "audio-in");
+            if (name == "phase")
+            {
+                Set(voice, "timing", (int)OscillatorTimingMode.Synchronized);
+                Set(voice, "division", (int)MusicalDivision.QuarterNote);
+            }
+            if (name == "clock")
+            {
+                var clock = Add(ClockGenerator.NodeType);
+                Set(clock, "division", (int)MusicalDivision.EighthNote);
+                var envelope = Add(EnvelopeGenerator.NodeType);
+                Set(envelope, EnvelopeGenerator.TriggerSourceKey, 1);
+                Set(envelope, EnvelopeGenerator.AttackKey, 5);
+                Set(envelope, EnvelopeGenerator.DecayKey, 80);
+                Wire(clock, "clock-out", envelope, EnvelopeGenerator.EventTriggerPortKey);
+                Wire(envelope, "envelope-out", voice, "amplitude-modulation-in", .2);
+                tap = new(root, clock.Id, clock.Outputs.Single(p => p.Key == "clock-out").Id, PortDirection.Output);
+            }
             if (notes)
             {
                 var score = Add(NoteSequencerGenerator.NodeType);
@@ -106,6 +168,11 @@ internal static class SavedPatchProbe
                 Set(score, NoteSequencerGenerator.ArticulationKey, 1);
                 Set(score, NoteSequencerGenerator.CountKey, 4);
                 Set(score, NoteSequencerGenerator.DivisionKey, 2);
+                if (name == "free")
+                {
+                    Set(score, NoteSequencerGenerator.TimingKey, 1);
+                    Set(score, NoteSequencerGenerator.SecondsKey, .2);
+                }
                 Set(score, NoteSequencerGenerator.ReferenceKey, 69);
                 Set(score, NoteSequencerGenerator.GateLengthKey, .5);
                 Set(score, NoteSequencerGenerator.StepKey(0), 70);
@@ -117,11 +184,43 @@ internal static class SavedPatchProbe
                 Wire(score, "pitch-out", voice, OscillatorGenerator.PitchPortKey);
                 Wire(score, "velocity-out", voice, "amplitude-modulation-in", .2);
             }
+            if (name == "context")
+            {
+                var delay = Add(DelayProcessor.NodeType);
+                Set(delay, "timing", (int)DelayTimingMode.Synchronized);
+                Set(delay, "division", (int)MusicalDivision.EighthNote);
+                Set(delay, "mix", 1);
+                Set(delay, "feedback", .4);
+                Wire(voice, "signal-out", delay, "audio-in");
+                Wire(delay, "audio-out", master, "audio-in");
+                session.Execute(new GroupNodesCommand(root, [voice.Id, delay.Id], "Voice and echo", session.Snapshot.Revision));
+                var child = session.Snapshot.Nodes.Single(n => n.Composite is not null).Composite!.Graph;
+                var innerVoice = child.Nodes.Single(n => n.TypeKey == OscillatorGenerator.NodeType);
+                tap = new(child.Id, innerVoice.Id, innerVoice.Outputs.Single(p => p.Key == "signal-out").Id, PortDirection.Output);
+            }
             var serializer = new PatchDocumentSerializer();
             var patchPath = Path.Combine(directory, $"saved-probe-{name}.orbit2.json");
             var manifestPath = Path.Combine(directory, $"saved-probe-{name}.json");
             File.WriteAllText(patchPath, serializer.Serialize(serializer.Capture(session, bpm, root, [])));
             ExportCore(patchPath, manifestPath, fixture: true);
+            if (tap is not null)
+                ExportCore(patchPath, Path.Combine(directory, $"saved-probe-{name}-tap.json"), fixture: true, tap);
+            if (name == "sine")
+            {
+                var invalidPath = Path.Combine(directory, "saved-probe-unreachable.json");
+                bool rejected = false;
+                try
+                {
+                    ExportCore(patchPath, invalidPath, fixture: false,
+                        new(root, Guid.NewGuid(), Guid.NewGuid(), PortDirection.Output));
+                }
+                catch (NotSupportedException ex) when (ex.Message.Contains("not reachable", StringComparison.Ordinal))
+                {
+                    rejected = true;
+                }
+                if (!rejected || File.Exists(invalidPath))
+                    throw new InvalidOperationException("Unreachable tap must fail without creating output.");
+            }
 
             // Independently compile the original graph and compare the restored one.
             var original = Compile(session.Snapshot);

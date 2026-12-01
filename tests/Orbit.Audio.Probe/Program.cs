@@ -18,9 +18,14 @@ using Orbit.Domain.Ports;
 // Produce a graph via ordinary commands, not hand-written Faust fixture code.
 // A parent LFO fans out through named rack inputs to pitch and gain inside a drone.
 // Offline tests verify the complete compiled path through the child output rack.
-if (args.Length == 3 && args[0] == "--export-saved-patch")
+if (args.Length > 0 && args[0] == "--export-saved-patch")
 {
-    SavedPatchProbe.Export(args[1], args[2]);
+    if (args.Length == 3)
+        SavedPatchProbe.Export(args[1], args[2]);
+    else if (args.Length == 8 && args[3] == "--tap")
+        SavedPatchProbe.Export(args[1], args[2], SavedPatchProbe.ParseTap(args[4], args[5], args[6], args[7]));
+    else
+        throw new ArgumentException("Expected --export-saved-patch <patch> <manifest> [--tap <graphId> <nodeId> <portId> <input|output>].");
     return;
 }
 if (args.Length == 2 && args[0] == "--editor-benchmark")

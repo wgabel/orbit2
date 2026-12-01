@@ -13,6 +13,8 @@ public sealed record FaustGraphProgram(
     public int ReachableEdges { get; init; }
     public bool RequiresTransport { get; init; }
     public int TransportInputChannels { get; init; }
+    /// <summary>Ordered native phase/reset inputs, before the rhythmic action lanes.</summary>
+    public IReadOnlyList<string> TransportInputNames { get; init; } = [];
     public IReadOnlyList<RhythmicInput> RhythmicInputs { get; init; } = [];
     public SignalTapManifest SignalTaps { get; init; } = SignalTapManifest.Empty;
     public IReadOnlyList<FaustAuditionControl> AuditionControls { get; init; } = [];
