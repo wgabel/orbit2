@@ -65,6 +65,7 @@ for (const rate of [44100, 48000]) {
         assert.ok(Math.abs(rendered.samples[first] - rendered.samples[next]) < .001);
         const clock = await fixture('clock-tap');
         assert.deepEqual(clock.transportInputNames, ['orbit_beat', 'orbit_reset']);
+        assert.equal(clock.tap.signalType, 'Clock');
         const mono = await renderMaster(await fixture('clock'), runtime, { rate, seconds: 2 });
         const observed = await renderMaster(clock, runtime, { rate, seconds: 2, chunkFrames: 128 });
         const large = await renderMaster(clock, runtime, { rate, seconds: 2, chunkFrames: 4096 });
@@ -77,11 +78,25 @@ for (const rate of [44100, 48000]) {
             assert.ok(Math.abs(pulses[i] - (i + 1) * .3125 * rate) <= 1);
     });
 
+    test('Free-seconds saved notes retain independent timing at ' + rate, async () => {
+        const manifest = await fixture('free');
+        assert.equal(manifest.rhythmicInputs[0].pattern.free, true);
+        const a = await renderMaster(manifest, runtime, { rate, seconds: 1.1, chunkFrames: 128 });
+        const b = await renderMaster(manifest, runtime, { rate, seconds: 1.1 });
+        assert.deepEqual(a.samples, b.samples);
+        const window = (start, end) => a.samples.subarray(Math.floor(start * rate), Math.floor(end * rate));
+        assert.ok(rms(window(.03, .07)) > .02);
+        assert.ok(rms(window(.22, .30)) < .005);
+        assert.ok(rms(window(.38, .44)) > .02);
+        assert.ok(rms(window(.82, .88)) > .02);
+    });
+
     test('Nested voice tap preserves master and delay state at ' + rate, async () => {
         const monoManifest = await fixture('context');
         const observedManifest = await fixture('context-tap');
         assert.notEqual(observedManifest.tap.graphId, observedManifest.graphId);
         assert.equal(observedManifest.tap.direction, 'Output');
+        assert.equal(observedManifest.tap.signalType, 'Audio');
         const mono = await renderMaster(monoManifest, runtime, { rate, seconds: 2 });
         const small = await renderMaster(observedManifest, runtime, { rate, seconds: 2, chunkFrames: 128 });
         const large = await renderMaster(observedManifest, runtime, { rate, seconds: 2, chunkFrames: 4096 });
@@ -104,6 +119,7 @@ test('Reject incompatible manifest, tampered source and oversized requests', asy
     const tapped = await fixture('context-tap');
     assert.throws(() => validateManifest({ ...tapped, tap: { ...tapped.tap, selectionToken: 0 } }), /unsupported/);
     assert.throws(() => validateManifest({ ...tapped, outputChannels: 1 }), /unsupported/);
+    assert.throws(() => validateManifest({ ...tapped, tap: { ...tapped.tap, signalType: 'unknown' } }), /unsupported/);
     assert.throws(() => validateManifest({ ...manifest, source: manifest.source + ' ' }), /unsupported/);
     await assert.rejects(renderMaster(manifest, runtime, { seconds: 21 }), /1–20/);
     await assert.rejects(renderMaster(manifest, runtime, { rate: 96000 }), /44.1/);

@@ -70,9 +70,12 @@ internal static class SavedPatchProbe
             var token = (long)selectors + 1 + selector;
             if (selectors < selector || token > 16777215 || program.SignalTaps.ChannelCount != 2)
                 throw new NotSupportedException("Requested tap exceeds the native selector contract.");
+            var node = session.Snapshot.GetGraph(tap.GraphId).GetNode(tap.NodeId);
+            var port = (tap.Direction == PortDirection.Input ? node.Inputs : node.Outputs).Single(p => p.Id == tap.PortId);
             selectedTap = new
             {
                 tap.GraphId, tap.NodeId, tap.PortId, direction = tap.Direction.ToString(),
+                signalType = port.SignalType.ToString(),
                 channel = 1, selectorId = selector, selectorCount = selectors, selectionToken = token
             };
         }
@@ -115,6 +118,7 @@ internal static class SavedPatchProbe
     {
         Write("sine", 120, false);
         Write("notes", 96, true);
+        Write("free", 96, true);
         Write("context", 96, true);
         Write("phase", 96, false);
         Write("clock", 96, false);
@@ -164,6 +168,11 @@ internal static class SavedPatchProbe
                 Set(score, NoteSequencerGenerator.ArticulationKey, 1);
                 Set(score, NoteSequencerGenerator.CountKey, 4);
                 Set(score, NoteSequencerGenerator.DivisionKey, 2);
+                if (name == "free")
+                {
+                    Set(score, NoteSequencerGenerator.TimingKey, 1);
+                    Set(score, NoteSequencerGenerator.SecondsKey, .2);
+                }
                 Set(score, NoteSequencerGenerator.ReferenceKey, 69);
                 Set(score, NoteSequencerGenerator.GateLengthKey, .5);
                 Set(score, NoteSequencerGenerator.StepKey(0), 70);
@@ -196,6 +205,22 @@ internal static class SavedPatchProbe
             ExportCore(patchPath, manifestPath, fixture: true);
             if (tap is not null)
                 ExportCore(patchPath, Path.Combine(directory, $"saved-probe-{name}-tap.json"), fixture: true, tap);
+            if (name == "sine")
+            {
+                var invalidPath = Path.Combine(directory, "saved-probe-unreachable.json");
+                bool rejected = false;
+                try
+                {
+                    ExportCore(patchPath, invalidPath, fixture: false,
+                        new(root, Guid.NewGuid(), Guid.NewGuid(), PortDirection.Output));
+                }
+                catch (NotSupportedException ex) when (ex.Message.Contains("not reachable", StringComparison.Ordinal))
+                {
+                    rejected = true;
+                }
+                if (!rejected || File.Exists(invalidPath))
+                    throw new InvalidOperationException("Unreachable tap must fail without creating output.");
+            }
 
             // Independently compile the original graph and compare the restored one.
             var original = Compile(session.Snapshot);

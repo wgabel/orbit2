@@ -23,6 +23,7 @@ function validTap(manifest) {
     return manifest.outputChannels === 2 && tap && tap.channel === 1 &&
         ['graphId', 'nodeId', 'portId'].every(key => typeof tap[key] === 'string' && tap[key].length > 0) &&
         ['Input', 'Output'].includes(tap.direction) &&
+        ['Audio', 'Modulation', 'Trigger', 'Gate', 'Clock'].includes(tap.signalType) &&
         Number.isSafeInteger(tap.selectorId) && tap.selectorId > 0 &&
         Number.isSafeInteger(tap.selectorCount) && tap.selectorCount >= tap.selectorId &&
         tap.selectionToken === tap.selectorCount + 1 + tap.selectorId &&
