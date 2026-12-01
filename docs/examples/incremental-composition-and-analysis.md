@@ -326,3 +326,26 @@ Run from the same checkout/build, set ORBIT_REVISION to its Git SHA if available
 Native exporter records read/restore, graph compile and pre-serialization peak working set. JS report records runtime initialization, compiler, processor creation, control binding, scheduling, vendor render, finite validation/copying, encoding/hash and sample write timing. The vendor render call includes its internal allocations and copying, not pure DSP kernel time. Timers themselves impose overhead. Memory reports are process high-water marks with explicit measurement boundaries, not exact per-request or combined peaks; warm parent lifetime includes previous profiles. Total retained raw output and intermediate files are bounded by settings (e.g. 3 repeats at 48 kHz/20 s across 5 cold channels = 57.6 MB raw samples). Use median and min/max across repeats; separate full request, processing and vendor render throughput. The existing required two-rate context fixture logs one timing observation without adding any render or timing pass/fail threshold. Shared CI timings are diagnostic, not device guarantees or a full cold/warm benchmark. Independent local runs are still required for the feasibility decision.
 
 No new performance result from the development environment: Node is available, .NET SDK and GitHub DNS are not. S4c2 requires real repeatable native measurements, representative larger musical patch, contextual browser/pre-envelope equivalence and decision; retain fallback to supplied audio. The independent musical comparison remains open. Do not extrapolate 20-second results to hour-long compositions.
+
+### S4c2 repeated native measurements (in review)
+
+S4c1 merged in [PR #264](https://github.com/wgabel/orbit2/pull/264), [CI run 46749572605](https://github.com/wgabel/orbit2/actions/runs/46749572605/job/143009735380). The existing two-second context fixture printed these first native observations (CI merge revision `61d264c368d58cb204bbaed08a128a5cf5dc2f27`; one shared Node test process with an already initialized runtime and cached source, not a cold request):
+
+| Stage | 44.1 kHz | 48 kHz |
+| --- | ---: | ---: |
+| Requested frames | 88,200 | 96,000 |
+| Processed frames | 88,320 | 96,000 |
+| Scheduling | 8.94 ms | 13.04 ms |
+| Vendor render | 14.97 ms | 14.69 ms |
+| Validation/copy | 2.41 ms | 2.63 ms |
+| Total processing | 26.35 ms | 30.37 ms |
+| Processing throughput | 75.9x | 65.9x |
+| Instance creation | 10.87 ms | 14.68 ms |
+| Source compilation request | 0.37 ms | 0.37 ms |
+| Shared Node process peak RSS | 182,524 KiB | 185,696 KiB |
+
+The common native manifest reports 5.2773 ms read/restore, 4.1468 ms graph compile and 81,858,560 bytes pre-serialization peak working set. That fixture process is also shared. These are isolated stage observations, not end-to-end cold costs, and the sample size is one per rate. Do not treat the two rates as a controlled speed comparison.
+
+To obtain repeatable full-request measurements without expanding ordinary CI, the existing Build and deploy workflow has an explicit PR-only `native-render-feasibility` label. With the normal runtime build enabled it runs the existing measurement runner after technical fixtures are generated: four fixed profiles, 20 s, three cold and three warm trials per profile at each of 44.1/48 kHz. The label is additive, not a bypass of functional checks and not an extended editor benchmark request. The workflow logs scoped summaries and uploads just the two JSON reports for 14 days; it does not upload raw audio or generate creative compositions. A normal main push or unlabeled PR omits both steps. Local opt-in command remains available. The step is bounded to eight minutes, and hash/identity or execution failures fail the build rather than producing a misleading measurement. No speed threshold or production audio change.
+
+After the labeled native run, record the actual results and limitations. A representative larger musical patch, browser/pre-envelope contextual parity and independent musical comparison are still pending; these short fixtures cannot establish full adoption or hour-long rendering capability. S4c3 owns the remaining evidence and feasibility decision.

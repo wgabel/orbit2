@@ -172,6 +172,42 @@ jobs:
       - name: Test benchmark helpers
         if: steps.changes.outputs.runtime == 'true'
         run: node --test tests/benchmarks/*.test.mjs
+      # Opt-in saved-patch feasibility measurements only; no routine CI cost.
+      - name: Measure native saved-patch rendering
+        if: steps.changes.outputs.runtime == 'true' && github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'native-render-feasibility')
+        timeout-minutes: 8
+        env:
+          ORBIT_GRAPH_PROBE_DIR: ${{ runner.temp }}/orbit-graph-probe
+          ORBIT_FAUST_DIR: ${{ runner.temp }}/orbit-faust/node_modules/@grame/faustwasm
+        run: |
+          for rate in 44100 48000; do
+            output="$RUNNER_TEMP/orbit-native-feasibility-$rate"
+            node scripts/measure-native-patch-render.mjs "$ORBIT_GRAPH_PROBE_DIR" "$output" "$rate" 20 3
+            node --input-type=module - "$output/feasibility.json" <<'JS'
+          import { readFileSync } from 'node:fs';
+          const report = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+          console.log('NATIVE FEASIBILITY ENVIRONMENT ' + JSON.stringify({
+              revision: report.revision, settings: report.settings, repeats: report.repeats,
+              environment: report.environment, scopes: report.scopes, pairedMasterIdentical: report.pairedMasterIdentical
+          }));
+          for (const row of report.rows) {
+              console.log('NATIVE FEASIBILITY SUMMARY ' + JSON.stringify({
+                  id: row.id, rate: report.settings.rate, cold: row.coldSummary,
+                  warm: row.warmSummary, warmRuntimeInitializationMs: row.warmRuntimeInitializationMs
+              }));
+          }
+          JS
+          done
+      - name: Upload native saved-patch feasibility reports
+        if: steps.changes.outputs.runtime == 'true' && github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'native-render-feasibility')
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-render-feasibility
+          path: |
+            ${{ runner.temp }}/orbit-native-feasibility-44100/feasibility.json
+            ${{ runner.temp }}/orbit-native-feasibility-48000/feasibility.json
+          if-no-files-found: error
+          retention-days: 14
       # Extended benchmarks are requested separately from functional checks.
       - name: Verify offline DSP (selected benchmark mode)
         if: steps.changes.outputs.runtime == 'true' && steps.changes.outputs.benchmark != 'none'
