@@ -48,7 +48,12 @@ def _window_bounds(window, period):
     return start, end
 
 
-def _project_events(steps, duration, gate, velocity, reference, window):
+def _before(a, b):
+    """Half-open boundaries tolerate insignificant floating-point roundoff."""
+    return a < b and not math.isclose(a, b, rel_tol=0, abs_tol=1e-10)
+
+
+def _project_events(steps, duration, gate, velocity, reference, window, *, max_slot_visits=MAX_SLOT_VISITS):
     """Project ideal boundaries, not runtime samples, for an unchanged loop.
 
     Include earlier gates overlapping the window and anticipated next-cycle notes.
@@ -63,7 +68,7 @@ def _project_events(steps, duration, gate, velocity, reference, window):
     first = max(0, math.floor(first_grid) - count - 1)
     stop = math.ceil(last_grid) + 1
     visits = stop - first
-    if visits > MAX_SLOT_VISITS:
+    if visits > max_slot_visits:
         raise ValueError("Window exceeds 10000 expanded slot visits")
     # Beyond exact integer precision, adjacent grid positions cannot be resolved.
     if stop >= 2 ** 53:
@@ -85,7 +90,7 @@ def _project_events(steps, duration, gate, velocity, reference, window):
         step = steps[index]
         offset = max(0, step.timing_offset) if ordinal == 0 else step.timing_offset
         onset = (ordinal + offset) * duration
-        if onset >= end:
+        if not _before(onset, end):
             continue
         fraction = gate if step.gate_length is None else step.gate_length
         strength = velocity if step.velocity is None else step.velocity
@@ -94,13 +99,13 @@ def _project_events(steps, duration, gate, velocity, reference, window):
         next_step = steps[next_ordinal % count]
         next_offset = next_step.timing_offset if isinstance(next_step.note, int) else 0
         gate_end = min(gate_end, (next_ordinal + next_offset) * duration)
-        if onset < start and gate_end <= start:
+        if _before(onset, start) and not _before(start, gate_end):
             continue
         raw_pitch = step.note - reference
         events.append({
             "slot": index + 1, "cycle": ordinal // count, "midi": step.note,
             "nominal": ordinal * duration, "start": onset, "end": gate_end,
-            "onsetInWindow": onset >= start,
+            "onsetInWindow": not _before(onset, start),
             "pitchOffset": max(-60, min(60, raw_pitch)),
             "pitchOffsetClamped": abs(raw_pitch) > 60,
             "gateFraction": fraction, "velocity": strength,
@@ -109,7 +114,7 @@ def _project_events(steps, duration, gate, velocity, reference, window):
     return events, visits
 
 
-def analyze_note_pattern(node, *, bpm, window=None):
+def analyze_note_pattern(node, *, bpm, window=None, _max_slot_visits=MAX_SLOT_VISITS):
     """Inspect one native Note Sequencer without changing it or rendering audio.
 
     Window coordinates use this sequencer's native unit (beats or seconds).
@@ -137,7 +142,8 @@ def analyze_note_pattern(node, *, bpm, window=None):
     bounds = _window_bounds(window, period)
     mode = "live" if not loop else "notes" if notes else "pitchOnly"
     status = "unsupported" if not loop else "available" if notes else "notApplicable"
-    events, visits = (_project_events(steps, duration, gate, velocity, reference, bounds)
+    events, visits = (_project_events(steps, duration, gate, velocity, reference, bounds,
+                                      max_slot_visits=_max_slot_visits)
                       if status == "available" else (None, 0))
 
     slots = []
