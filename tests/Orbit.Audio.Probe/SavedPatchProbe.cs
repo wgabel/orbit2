@@ -21,7 +21,10 @@ internal static class SavedPatchProbe
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
-    internal static void Export(string patchPath, string manifestPath)
+    internal static void Export(string patchPath, string manifestPath) =>
+        ExportCore(patchPath, manifestPath, fixture: false);
+
+    private static void ExportCore(string patchPath, string manifestPath, bool fixture)
     {
         if (new FileInfo(patchPath).Length > MaxPatchBytes)
             throw new ArgumentException("Patch exceeds the experimental 8 MiB input limit.");
@@ -61,8 +64,9 @@ internal static class SavedPatchProbe
             outputChannels = program.SignalTaps.ChannelCount,
             outputPlacement = "preEnvelopeMaster"
         };
-        // Never overwrite the input or another previously generated manifest.
-        using var output = new FileStream(manifestPath, FileMode.CreateNew);
+        // The user command never overwrites an input or prior result. Only the
+        // fixed developer test fixture producer may refresh its own artifacts.
+        using var output = new FileStream(manifestPath, fixture ? FileMode.Create : FileMode.CreateNew);
         JsonSerializer.Serialize(output, manifest, JsonOptions);
     }
 
@@ -117,7 +121,7 @@ internal static class SavedPatchProbe
             var patchPath = Path.Combine(directory, $"saved-probe-{name}.orbit2.json");
             var manifestPath = Path.Combine(directory, $"saved-probe-{name}.json");
             File.WriteAllText(patchPath, serializer.Serialize(serializer.Capture(session, bpm, root, [])));
-            Export(patchPath, manifestPath);
+            ExportCore(patchPath, manifestPath, fixture: true);
 
             // Independently compile the original graph and compare the restored one.
             var original = Compile(session.Snapshot);
