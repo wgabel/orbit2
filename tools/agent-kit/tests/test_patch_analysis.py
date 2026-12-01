@@ -50,7 +50,8 @@ class PatchAnalysisTests(unittest.TestCase):
         self.assertEqual({"bass": 1, "lead": 2},
                          {r["roleId"]: r["noteCount"] for r in second["roles"]})
         self.assertEqual(2, sum(a["code"] == "exact-phrase-repeat" for a in report["advisories"]))
-        self.assertIsNone(report["routes"])
+        self.assertEqual("available", report["routes"]["status"])
+        self.assertEqual([], report["routes"]["graphs"][0]["audioPaths"])
         self.assertEqual("unavailable", report["coverage"]["listener"]["status"])
 
     def test_gate_overlap_does_not_count_as_new_note(self):

@@ -55,7 +55,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual("unavailable", first["coverage"]["acoustic"]["status"])
         composite = self.cli("patch", "analyze", self.data / "deferred-macro-input.json")
         self.assertTrue(composite["validation"]["valid"])
-        self.assertIsNone(composite["routes"])
+        self.assertEqual("partial", composite["routes"]["status"])
         with tempfile.TemporaryDirectory() as directory:
             settings = Path(directory) / "analysis.json"
             settings.write_text(json.dumps({"window": [0, 1], "sections": [

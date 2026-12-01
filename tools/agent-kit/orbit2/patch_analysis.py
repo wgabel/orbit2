@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 from .composites import walk_graphs
+from .route_analysis import inspect_routes
 from .patch import Node, Patch, _decode_document, _number
 from .score_analysis import MAX_SLOT_VISITS, _before, _range, _window_bounds, analyze_note_pattern
 
@@ -213,6 +214,8 @@ def _report(patch, *, window=None, roles=(), sections=(), raw_bytes=None):
         lookup = {_address_key(m["address"]): m for m in metrics}
         section_reports.append({**section, "sequences": metrics,
                                 "roles": [_role_metrics(role, lookup) for role in roles]})
+    routes, routing_advisories = inspect_routes(patch, graphs, roles)
+    advisories.extend(routing_advisories)
     statuses = {s["timingStatus"] for s in sequences}
     timing_status = next(iter(statuses)) if len(statuses) == 1 else "partial" if statuses else "unavailable"
     return {
@@ -227,13 +230,14 @@ def _report(patch, *, window=None, roles=(), sections=(), raw_bytes=None):
             "score": _status("available" if sequences else "unavailable",
                              "Saved Note Sequencer slots only; not all sound sources."),
             "timing": _status(timing_status, "See each sequencer's timingStatus; ideal control times."),
-            "route": _status("unavailable", "Typed routing analysis is pending S3c."),
-            "balance": _status("unavailable", "Static trim analysis is pending S3c."),
+            "route": _status(routes["status"], "Graph-local typed configuration; unresolved composite/state paths are partial."),
+            "balance": _status(routes["status"], "Saved Audio coefficients and gain bases only; not measured loudness."),
             "acoustic": _status("unavailable", "No audio samples."),
             "listener": _status("unavailable", "No listening evidence."),
         },
-        "sequences": sequences, "routes": None, "sections": section_reports,
+        "sequences": sequences, "routes": routes, "sections": section_reports,
         "advisories": sorted(advisories, key=lambda x: (x["code"], _address_key(x["address"]),
+                                                       x.get("connectionId", ""),
                                                        [s["id"] for s in x.get("matchedSections", [])])),
         "slotVisits": MAX_SLOT_VISITS - budget,
     }
