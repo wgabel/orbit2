@@ -103,6 +103,16 @@ for (const rate of [44100, 48000]) {
         assert.deepEqual(mono.samples, small.samples);
         assert.deepEqual(small.samples, large.samples);
         assert.deepEqual(small.tapSamples, large.tapSamples);
+        // Observe timings on the already-required technical fixture, not a
+        // separate CI benchmark or performance threshold.
+        for (const key of ['compileMs', 'instanceCreationMs', 'controlBindingMs', 'schedulingMs',
+            'dspRenderMs', 'validationAndCopyMs', 'renderIncludingSchedulingAndCopyMs'])
+            assert.ok(Number.isFinite(large.report[key]) && large.report[key] >= 0, key);
+        assert.ok(Number.isFinite(observedManifest.nativeExportMetrics?.readAndRestoreMs));
+        console.log('NATIVE SAMPLE FIXTURE TIMING ' + JSON.stringify({ rate, frames: large.report.frames,
+            nativeExport: observedManifest.nativeExportMetrics, render: large.report,
+            nodeProcessPeakRssKiB: process.resourceUsage().maxRSS,
+            scope: 'single context fixture; shared test process; not complete request timing' }));
         assert.equal(small.tapSamples.length, small.samples.length);
         const slice = (data, start, end) => data.subarray(Math.floor(rate * start), Math.floor(rate * end));
         assert.ok(rms(slice(small.tapSamples, .03, .12)) > .02, 'dry note');

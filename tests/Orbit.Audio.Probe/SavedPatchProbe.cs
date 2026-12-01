@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -40,6 +41,7 @@ internal static class SavedPatchProbe
 
     private static void ExportCore(string patchPath, string manifestPath, bool fixture, TapRequest? tap = null)
     {
+        var exportStart = Stopwatch.GetTimestamp();
         if (new FileInfo(patchPath).Length > MaxPatchBytes)
             throw new ArgumentException("Patch exceeds the experimental 8 MiB input limit.");
         var bytes = File.ReadAllBytes(patchPath);
@@ -49,7 +51,10 @@ internal static class SavedPatchProbe
         var serializer = new PatchDocumentSerializer();
         var document = serializer.Deserialize(reader.ReadToEnd());
         using var session = serializer.Restore(document, BuiltInNodes.CreateEditorRegistry());
+        var restoreMs = Stopwatch.GetElapsedTime(exportStart).TotalMilliseconds;
+        var compileStart = Stopwatch.GetTimestamp();
         var program = Compile(session.Snapshot, tap is not null);
+        var nativeCompileMs = Stopwatch.GetElapsedTime(compileStart).TotalMilliseconds;
         var phase = program.TransportInputNames;
         if (phase.Count != program.TransportInputChannels || phase.Count > 2 ||
             (phase.Count >= 1 && phase[0] != "orbit_beat") ||
@@ -82,6 +87,7 @@ internal static class SavedPatchProbe
         else if (program.SignalTaps.ChannelCount != 1)
             throw new InvalidOperationException("Expected a single native master output.");
 
+        using var process = Process.GetCurrentProcess();
         var manifest = new
         {
             schemaVersion = 2,
@@ -102,7 +108,14 @@ internal static class SavedPatchProbe
             program.RhythmicInputs,
             tap = selectedTap,
             outputChannels = program.SignalTaps.ChannelCount,
-            outputPlacement = "preEnvelopeMaster"
+            outputPlacement = "preEnvelopeMaster",
+            nativeExportMetrics = new
+            {
+                readAndRestoreMs = restoreMs,
+                graphCompileMs = nativeCompileMs,
+                throughManifestPreparationMs = Stopwatch.GetElapsedTime(exportStart).TotalMilliseconds,
+                peakWorkingSetBeforeSerializationBytes = process.PeakWorkingSet64
+            }
         };
         // The user command never overwrites an input or prior result. Only the
         // fixed developer test fixture producer may refresh its own artifacts.

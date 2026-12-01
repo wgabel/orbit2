@@ -90,8 +90,11 @@ export async function renderMaster(manifest, runtime, { rate = 48000, seconds = 
     const start = performance.now();
     const createProcessor = await runtime.compile(manifest.source);
     const compileMs = performance.now() - start;
+    const instanceStart = performance.now();
     const processor = await createProcessor(rate);
+    const instanceCreationMs = performance.now() - instanceStart;
     if (!processor) throw new Error('Native offline processor creation failed.');
+    const bindStart = performance.now();
     const paths = processor.getParams();
     for (const [key, value] of Object.entries(manifest.values)) {
         const matches = paths.filter(path => path.endsWith('/' + key));
@@ -106,13 +109,16 @@ export async function renderMaster(manifest, runtime, { rate = 48000, seconds = 
         if (matches.length !== 1) throw new Error('Missing or ambiguous native tap selector.');
         processor.setParamValue(matches[0], manifest.tap.selectionToken);
     }
+    const controlBindingMs = performance.now() - bindStart;
     const schedulers = manifest.rhythmicInputs.map(lane => new PitchPatternScheduler(lane.pattern));
     const anchor = { beat: 0, absoluteBeat: 0, seconds: 0, frame: 0, sampleRate: rate,
         beatsPerMinute: manifest.beatsPerMinute, isPlaying: true, resetGeneration: 0 };
     const captured = Array.from({ length: manifest.outputChannels }, () => new Float32Array(frames));
+    let schedulingMs = 0, dspRenderMs = 0, validationAndCopyMs = 0;
     const renderStart = performance.now();
     for (let first = 0; first < processedFrames; first += chunkFrames) {
         const count = Math.min(chunkFrames, processedFrames - first);
+        const scheduleStart = performance.now();
         const clock = schedulers.length || manifest.transportInputChannels ? clockBlock(anchor, first, count, rate) : null;
         const phase = manifest.transportInputNames.map(name => clock[name === 'orbit_beat' ? 0 : 1]);
         const actions = schedulers.map(scheduler => {
@@ -120,12 +126,17 @@ export async function renderMaster(manifest, runtime, { rate = 48000, seconds = 
             scheduler.render(buffer, clock);
             return buffer;
         });
+        schedulingMs += performance.now() - scheduleStart;
+        const dspStart = performance.now();
         const channels = processor.render([...phase, ...actions], count);
+        dspRenderMs += performance.now() - dspStart;
+        const copyStart = performance.now();
         if (!Array.isArray(channels) || channels.length !== captured.length ||
             channels.some(channel => channel.length !== count || !channel.every(Number.isFinite)))
             throw new Error('Unexpected or non-finite native DSP output.');
         for (let channel = 0; channel < captured.length; channel++)
             captured[channel].set(channels[channel].subarray(0, Math.min(count, frames - first)), first);
+        validationAndCopyMs += performance.now() - copyStart;
     }
     const renderMs = performance.now() - renderStart;
     return { samples: captured[0], tapSamples: captured[1] ?? null, report: {
@@ -137,7 +148,8 @@ export async function renderMaster(manifest, runtime, { rate = 48000, seconds = 
         outputChannels: manifest.outputChannels, outputPlacement: manifest.outputPlacement, sampleFormat: 'float32le',
         transportInputNames: manifest.transportInputNames, tap: manifest.tap,
         beatsPerMinute: manifest.beatsPerMinute, stateOrigin: 'freshTransportZero',
-        compileMs, renderIncludingSchedulingAndCopyMs: renderMs, finite: true
+        compileMs, instanceCreationMs, controlBindingMs, schedulingMs, dspRenderMs, validationAndCopyMs,
+        renderIncludingSchedulingAndCopyMs: renderMs, finite: true
     } };
 }
 
@@ -155,17 +167,25 @@ async function main() {
     validateManifest(manifest);
     const start = performance.now();
     const runtime = await loadNativeRuntime(process.env.ORBIT_FAUST_DIR);
+    const runtimeInitializationMs = performance.now() - start;
     const { samples, tapSamples, report } = await renderMaster(manifest, runtime, { rate: Number(rate), seconds: Number(seconds) });
+    const encodingStart = performance.now();
     const bytes = sampleBytes(samples);
     report.sampleSha256 = hash(bytes);
     report.sampleBytes = bytes.length;
     const tapBytes = tapSamples ? sampleBytes(tapSamples) : null;
     report.tapSampleSha256 = tapBytes ? hash(tapBytes) : null;
     report.tapSampleBytes = tapBytes?.length ?? 0;
+    report.runtimeInitializationMs = runtimeInitializationMs;
+    report.encodingAndHashMs = performance.now() - encodingStart;
     report.wallThroughEncodingMs = performance.now() - start;
+    report.nativeExportMetrics = manifest.nativeExportMetrics ?? null;
+    const writeStart = performance.now();
     await mkdir(outputDirectory);
     await writeFile(join(outputDirectory, 'master.f32'), bytes, { flag: 'wx' });
     if (tapBytes) await writeFile(join(outputDirectory, 'tap.f32'), tapBytes, { flag: 'wx' });
+    report.sampleFileWriteMs = performance.now() - writeStart;
+    report.nodePeakRssThroughSampleWriteKiB = process.resourceUsage().maxRSS;
     await writeFile(join(outputDirectory, 'report.json'), JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
 }
 
