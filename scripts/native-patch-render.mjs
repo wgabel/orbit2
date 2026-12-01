@@ -1,18 +1,37 @@
-// Optional developer-only native master renderer. No Python kit or UI dependency.
+// Optional developer-only native master/context renderer. No Python kit or UI dependency.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { beatAtFrame } from '../src/Orbit.Infrastructure/wwwroot/audio/Components/TransportPhase.js';
+import { beatAtFrame, positionAtFrame } from '../src/Orbit.Infrastructure/wwwroot/audio/Components/TransportPhase.js';
 import { PitchPatternScheduler, validPitchPattern } from '../src/Orbit.Infrastructure/wwwroot/audio/Components/PitchPatternScheduler.js';
 
 const QUANTUM = 128;
 const MAX_CHUNK = 4096;
 export const hash = data => createHash('sha256').update(data).digest('hex');
 
+function validLayout(manifest) {
+    const names = manifest.transportInputNames;
+    return Array.isArray(names) && names.length === manifest.transportInputChannels &&
+        names.length <= 2 && (names.length === 0 || names[0] === 'orbit_beat') &&
+        (names.length !== 2 || names[1] === 'orbit_reset');
+}
+
+function validTap(manifest) {
+    const tap = manifest.tap;
+    if (manifest.outputChannels === 1) return tap === null;
+    return manifest.outputChannels === 2 && tap && tap.channel === 1 &&
+        ['graphId', 'nodeId', 'portId'].every(key => typeof tap[key] === 'string' && tap[key].length > 0) &&
+        ['Input', 'Output'].includes(tap.direction) &&
+        Number.isSafeInteger(tap.selectorId) && tap.selectorId > 0 &&
+        Number.isSafeInteger(tap.selectorCount) && tap.selectorCount >= tap.selectorId &&
+        tap.selectionToken === tap.selectorCount + 1 + tap.selectorId &&
+        tap.selectionToken <= 16777215;
+}
+
 export function validateManifest(manifest) {
-    if (manifest?.schemaVersion !== 1 || manifest.outputChannels !== 1 ||
-        manifest.outputPlacement !== 'preEnvelopeMaster' || manifest.transportInputChannels !== 0 ||
+    if (manifest?.schemaVersion !== 2 || !validTap(manifest) || !validLayout(manifest) ||
+        manifest.outputPlacement !== 'preEnvelopeMaster' ||
         typeof manifest.source !== 'string' || hash(manifest.source) !== manifest.sourceSha256 ||
         !/^[a-f0-9]{64}$/.test(manifest.patchSha256) ||
         !Number.isFinite(manifest.beatsPerMinute) || manifest.beatsPerMinute < 20 || manifest.beatsPerMinute > 300 ||
@@ -47,8 +66,7 @@ function clockBlock(anchor, firstFrame, count, rate) {
     const clock = Array.from({ length: 7 }, () => new Float32Array(count));
     for (let i = 0; i < count; i++) {
         const frame = firstFrame + i;
-        const seconds = frame / rate;
-        const beat = seconds * anchor.beatsPerMinute / 60;
+        const { beat, seconds } = positionAtFrame(anchor, frame, rate);
         clock[0][i] = beatAtFrame(anchor, frame, rate);
         clock[1][i] = frame === 0 ? 1 : 0;
         clock[2][i] = Math.floor(beat);
@@ -82,33 +100,41 @@ export async function renderMaster(manifest, runtime, { rate = 48000, seconds = 
     const tempoPaths = paths.filter(path => path.endsWith('/orbit_tempo'));
     if (tempoPaths.length > 1) throw new Error('Ambiguous native tempo control.');
     if (tempoPaths.length === 1) processor.setParamValue(tempoPaths[0], manifest.beatsPerMinute);
+    if (manifest.tap) {
+        const matches = paths.filter(path => path.endsWith('/orbit_tap_select_1'));
+        if (matches.length !== 1) throw new Error('Missing or ambiguous native tap selector.');
+        processor.setParamValue(matches[0], manifest.tap.selectionToken);
+    }
     const schedulers = manifest.rhythmicInputs.map(lane => new PitchPatternScheduler(lane.pattern));
     const anchor = { beat: 0, absoluteBeat: 0, seconds: 0, frame: 0, sampleRate: rate,
         beatsPerMinute: manifest.beatsPerMinute, isPlaying: true, resetGeneration: 0 };
-    const samples = new Float32Array(frames);
+    const captured = Array.from({ length: manifest.outputChannels }, () => new Float32Array(frames));
     const renderStart = performance.now();
     for (let first = 0; first < processedFrames; first += chunkFrames) {
         const count = Math.min(chunkFrames, processedFrames - first);
-        const clock = schedulers.length ? clockBlock(anchor, first, count, rate) : null;
-        const inputs = schedulers.map(scheduler => {
+        const clock = schedulers.length || manifest.transportInputChannels ? clockBlock(anchor, first, count, rate) : null;
+        const phase = manifest.transportInputNames.map(name => clock[name === 'orbit_beat' ? 0 : 1]);
+        const actions = schedulers.map(scheduler => {
             const buffer = new Float32Array(count);
             scheduler.render(buffer, clock);
             return buffer;
         });
-        const channels = processor.render(inputs, count);
-        if (!Array.isArray(channels) || channels.length !== 1 || channels[0].length !== count ||
-            !channels[0].every(Number.isFinite))
+        const channels = processor.render([...phase, ...actions], count);
+        if (!Array.isArray(channels) || channels.length !== captured.length ||
+            channels.some(channel => channel.length !== count || !channel.every(Number.isFinite)))
             throw new Error('Unexpected or non-finite native DSP output.');
-        samples.set(channels[0].subarray(0, Math.min(count, frames - first)), first);
+        for (let channel = 0; channel < captured.length; channel++)
+            captured[channel].set(channels[channel].subarray(0, Math.min(count, frames - first)), first);
     }
     const renderMs = performance.now() - renderStart;
-    return { samples, report: {
-        schemaVersion: 1, patchId: manifest.patchId, patchSha256: manifest.patchSha256,
+    return { samples: captured[0], tapSamples: captured[1] ?? null, report: {
+        schemaVersion: 2, patchId: manifest.patchId, patchSha256: manifest.patchSha256,
         sourceSha256: manifest.sourceSha256, nativeRevision: manifest.nativeRevision ?? null,
         nativeAssemblyVersion: manifest.nativeAssemblyVersion ?? null,
         faustVersion: runtime.version, sampleRateHz: rate, requestedSeconds: seconds,
         frames, processedFrames, paddingFrames: processedFrames - frames, chunkFrames,
-        outputChannels: 1, outputPlacement: manifest.outputPlacement, sampleFormat: 'float32le',
+        outputChannels: manifest.outputChannels, outputPlacement: manifest.outputPlacement, sampleFormat: 'float32le',
+        transportInputNames: manifest.transportInputNames, tap: manifest.tap,
         beatsPerMinute: manifest.beatsPerMinute, stateOrigin: 'freshTransportZero',
         compileMs, renderIncludingSchedulingAndCopyMs: renderMs, finite: true
     } };
@@ -128,13 +154,17 @@ async function main() {
     validateManifest(manifest);
     const start = performance.now();
     const runtime = await loadNativeRuntime(process.env.ORBIT_FAUST_DIR);
-    const { samples, report } = await renderMaster(manifest, runtime, { rate: Number(rate), seconds: Number(seconds) });
+    const { samples, tapSamples, report } = await renderMaster(manifest, runtime, { rate: Number(rate), seconds: Number(seconds) });
     const bytes = sampleBytes(samples);
     report.sampleSha256 = hash(bytes);
     report.sampleBytes = bytes.length;
+    const tapBytes = tapSamples ? sampleBytes(tapSamples) : null;
+    report.tapSampleSha256 = tapBytes ? hash(tapBytes) : null;
+    report.tapSampleBytes = tapBytes?.length ?? 0;
     report.wallThroughEncodingMs = performance.now() - start;
     await mkdir(outputDirectory);
     await writeFile(join(outputDirectory, 'master.f32'), bytes, { flag: 'wx' });
+    if (tapBytes) await writeFile(join(outputDirectory, 'tap.f32'), tapBytes, { flag: 'wx' });
     await writeFile(join(outputDirectory, 'report.json'), JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
 }
 

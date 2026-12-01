@@ -9,7 +9,7 @@ const runtime = await loadNativeRuntime(process.env.ORBIT_FAUST_DIR);
 
 async function fixture(name) {
     const manifest = JSON.parse(await readFile(join(directory, 'saved-probe-' + name + '.json'), 'utf8'));
-    const raw = await readFile(join(directory, 'saved-probe-' + name + '.orbit2.json'));
+    const raw = await readFile(join(directory, 'saved-probe-' + name.replace(/-tap$/, '') + '.orbit2.json'));
     assert.equal(hash(raw), manifest.patchSha256);
     return manifest;
 }
@@ -54,9 +54,56 @@ for (const rate of [44100, 48000]) {
     });
 }
 
+for (const rate of [44100, 48000]) {
+    test('Native phase-only and reset input order at ' + rate, async () => {
+        const phase = await fixture('phase');
+        assert.deepEqual(phase.transportInputNames, ['orbit_beat']);
+        const rendered = await renderMaster(phase, runtime, { rate, seconds: 2 });
+        assert.ok(rms(rendered.samples) > .1);
+        // 96 BPM: one quarter note = .625 s, three complete cycles in 1.875 s.
+        const first = Math.round(.2 * rate), next = Math.round(.825 * rate);
+        assert.ok(Math.abs(rendered.samples[first] - rendered.samples[next]) < .001);
+        const clock = await fixture('clock-tap');
+        assert.deepEqual(clock.transportInputNames, ['orbit_beat', 'orbit_reset']);
+        const mono = await renderMaster(await fixture('clock'), runtime, { rate, seconds: 2 });
+        const observed = await renderMaster(clock, runtime, { rate, seconds: 2, chunkFrames: 128 });
+        const large = await renderMaster(clock, runtime, { rate, seconds: 2, chunkFrames: 4096 });
+        assert.deepEqual(observed.samples, mono.samples);
+        assert.deepEqual(observed.samples, large.samples);
+        assert.deepEqual(observed.tapSamples, large.tapSamples);
+        const pulses = [...observed.tapSamples.keys()].filter(i => observed.tapSamples[i] > .5);
+        assert.equal(pulses.length, 6);
+        for (let i = 0; i < pulses.length; i++)
+            assert.ok(Math.abs(pulses[i] - (i + 1) * .3125 * rate) <= 1);
+    });
+
+    test('Nested voice tap preserves master and delay state at ' + rate, async () => {
+        const monoManifest = await fixture('context');
+        const observedManifest = await fixture('context-tap');
+        assert.notEqual(observedManifest.tap.graphId, observedManifest.graphId);
+        assert.equal(observedManifest.tap.direction, 'Output');
+        const mono = await renderMaster(monoManifest, runtime, { rate, seconds: 2 });
+        const small = await renderMaster(observedManifest, runtime, { rate, seconds: 2, chunkFrames: 128 });
+        const large = await renderMaster(observedManifest, runtime, { rate, seconds: 2, chunkFrames: 4096 });
+        assert.deepEqual(mono.samples, small.samples);
+        assert.deepEqual(small.samples, large.samples);
+        assert.deepEqual(small.tapSamples, large.tapSamples);
+        assert.equal(small.tapSamples.length, small.samples.length);
+        const slice = (data, start, end) => data.subarray(Math.floor(rate * start), Math.floor(rate * end));
+        assert.ok(rms(slice(small.tapSamples, .03, .12)) > .02, 'dry note');
+        assert.ok(rms(slice(small.tapSamples, .35, .43)) < .005, 'dry rest');
+        assert.ok(rms(slice(small.samples, .35, .43)) > .01, 'delay tail during dry rest');
+        assert.notEqual(hash(sampleBytes(small.samples)), hash(sampleBytes(small.tapSamples)));
+    });
+}
+
 test('Reject incompatible manifest, tampered source and oversized requests', async () => {
     const manifest = await fixture('sine');
     assert.throws(() => validateManifest({ ...manifest, transportInputChannels: 1 }), /unsupported/);
+    assert.throws(() => validateManifest({ ...manifest, transportInputChannels: 1, transportInputNames: ['orbit_reset'] }), /unsupported/);
+    const tapped = await fixture('context-tap');
+    assert.throws(() => validateManifest({ ...tapped, tap: { ...tapped.tap, selectionToken: 0 } }), /unsupported/);
+    assert.throws(() => validateManifest({ ...tapped, outputChannels: 1 }), /unsupported/);
     assert.throws(() => validateManifest({ ...manifest, source: manifest.source + ' ' }), /unsupported/);
     await assert.rejects(renderMaster(manifest, runtime, { seconds: 21 }), /1–20/);
     await assert.rejects(renderMaster(manifest, runtime, { rate: 96000 }), /44.1/);

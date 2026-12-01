@@ -178,7 +178,8 @@ public sealed class FaustGraphCompiler
         var inputNames = new List<string>();
         if (requiresTransportBeat) inputNames.Add("orbit_beat");
         if (requiresTransportReset) inputNames.Add("orbit_reset");
-        var transportChannels = inputNames.Count;
+        var transportNames = Array.AsReadOnly(inputNames.ToArray());
+        var transportChannels = transportNames.Count;
         inputNames.AddRange(actionInputs.Select(input => input.Name));
         var body = inputNames.Count > 0
             ? $"process({string.Join(",", inputNames)}) = {outputExpression} with {{\n{string.Join("\n", definitions)}\n}};\n"
@@ -198,6 +199,7 @@ public sealed class FaustGraphCompiler
             { ReachableLeafNodes = ordered.Count - boundaries - 1, BoundaryRoutes = boundaries,
                 ReachableEdges = reachableEdges,
                 RequiresTransport = requiresTransportBeat || requiresTransportTempo || actionInputs.Any(input => input.Input.Pattern is not null), TransportInputChannels = transportChannels,
+                TransportInputNames = transportNames,
                 RhythmicInputs = actionInputs.Select(input => input.Input).ToArray(), AuditionControls = audition.Manifest,
                 MacroControls = macros?.Manifest ?? Array.Empty<FaustMacroControl>(),
                 MacroTargets = macros?.TargetMeters.Select(target => target with
