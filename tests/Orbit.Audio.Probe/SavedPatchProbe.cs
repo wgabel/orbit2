@@ -131,6 +131,7 @@ internal static class SavedPatchProbe
     {
         Write("sine", 120, false);
         Write("notes", 96, true);
+        Write("pruned", 96, true);
         Write("free", 96, true);
         Write("context", 96, true);
         Write("phase", 96, false);
@@ -195,7 +196,19 @@ internal static class SavedPatchProbe
                 Set(score, NoteSequencerGenerator.StepTimingOffsetKey(2), -.2);
                 Set(voice, OscillatorGenerator.PitchTrackingKey, 1);
                 Wire(score, "pitch-out", voice, OscillatorGenerator.PitchPortKey);
-                Wire(score, "velocity-out", voice, "amplitude-modulation-in", .2);
+                if (name == "pruned")
+                {
+                    // The native graph declares velocity but only consumes pitch
+                    // and trigger, so Faust may remove the unused velocity slider.
+                    var envelope = Add(EnvelopeGenerator.NodeType);
+                    Set(envelope, EnvelopeGenerator.TriggerSourceKey, 1);
+                    Set(envelope, EnvelopeGenerator.AttackKey, 5);
+                    Set(envelope, EnvelopeGenerator.DecayKey, 80);
+                    Wire(score, "trigger-out", envelope, EnvelopeGenerator.EventTriggerPortKey);
+                    Wire(envelope, "envelope-out", voice, "amplitude-modulation-in", .2);
+                }
+                else
+                    Wire(score, "velocity-out", voice, "amplitude-modulation-in", .2);
             }
             if (name == "context")
             {

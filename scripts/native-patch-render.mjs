@@ -79,6 +79,24 @@ function clockBlock(anchor, firstFrame, count, rate) {
     return clock;
 }
 
+// Faust can eliminate declared controls whose signals never reach an output.
+// Match browser initialization semantics, but require proof of a native source
+// declaration for an omitted value and retain the omission in the report.
+export function resolveInitialControls(manifest, paths) {
+    const writes = [], optimizedAwayControls = [];
+    for (const [key, value] of Object.entries(manifest.values)) {
+        const matches = paths.filter(path => path.endsWith('/' + key));
+        if (matches.length === 0 && /^[A-Za-z0-9_]+$/.test(key) &&
+            manifest.source.includes('hslider("' + key + '",')) {
+            optimizedAwayControls.push(key);
+            continue;
+        }
+        if (matches.length !== 1) throw new Error('Missing or ambiguous native control: ' + key);
+        writes.push([matches[0], value]);
+    }
+    return { writes, optimizedAwayControls: optimizedAwayControls.sort() };
+}
+
 /** One continuous fresh native DSP state and one scheduler per saved lane. */
 export async function renderMaster(manifest, runtime, { rate = 48000, seconds = 2, chunkFrames = MAX_CHUNK } = {}) {
     validateManifest(manifest);
@@ -96,11 +114,8 @@ export async function renderMaster(manifest, runtime, { rate = 48000, seconds = 
     if (!processor) throw new Error('Native offline processor creation failed.');
     const bindStart = performance.now();
     const paths = processor.getParams();
-    for (const [key, value] of Object.entries(manifest.values)) {
-        const matches = paths.filter(path => path.endsWith('/' + key));
-        if (matches.length !== 1) throw new Error('Missing or ambiguous native control: ' + key);
-        processor.setParamValue(matches[0], value);
-    }
+    const { writes, optimizedAwayControls } = resolveInitialControls(manifest, paths);
+    for (const [path, value] of writes) processor.setParamValue(path, value);
     const tempoPaths = paths.filter(path => path.endsWith('/orbit_tempo'));
     if (tempoPaths.length > 1) throw new Error('Ambiguous native tempo control.');
     if (tempoPaths.length === 1) processor.setParamValue(tempoPaths[0], manifest.beatsPerMinute);
@@ -148,6 +163,7 @@ export async function renderMaster(manifest, runtime, { rate = 48000, seconds = 
         outputChannels: manifest.outputChannels, outputPlacement: manifest.outputPlacement, sampleFormat: 'float32le',
         transportInputNames: manifest.transportInputNames, tap: manifest.tap,
         beatsPerMinute: manifest.beatsPerMinute, stateOrigin: 'freshTransportZero',
+        optimizedAwayControls,
         compileMs, instanceCreationMs, controlBindingMs, schedulingMs, dspRenderMs, validationAndCopyMs,
         renderIncludingSchedulingAndCopyMs: renderMs, finite: true
     } };

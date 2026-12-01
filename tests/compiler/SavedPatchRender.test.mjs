@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { hash, loadNativeRuntime, renderMaster, sampleBytes, validateManifest } from '../../scripts/native-patch-render.mjs';
+import { hash, loadNativeRuntime, renderMaster, sampleBytes, validateManifest, resolveInitialControls } from '../../scripts/native-patch-render.mjs';
 
 const directory = process.env.ORBIT_GRAPH_PROBE_DIR;
 const runtime = await loadNativeRuntime(process.env.ORBIT_FAUST_DIR);
@@ -135,3 +135,25 @@ test('Reject incompatible manifest, tampered source and oversized requests', asy
     await assert.rejects(renderMaster(manifest, runtime, { rate: 96000 }), /44.1/);
     await assert.rejects(renderMaster(manifest, runtime, { chunkFrames: 129 }), /128-aligned/);
 });
+
+test('Native initialization distinguishes declared optimized-away controls from invalid bindings', () => {
+    const manifest = { source: 'unused = hslider("unused", 0, 0, 1, .001);', values: { used: .5, unused: .2 } };
+    assert.deepEqual(resolveInitialControls(manifest, ['/Orbit/used']),
+        { writes: [['/Orbit/used', .5]], optimizedAwayControls: ['unused'] });
+    assert.throws(() => resolveInitialControls(manifest, ['/Orbit/used', '/Other/used']), /ambiguous/);
+    assert.throws(() => resolveInitialControls({ ...manifest, values: { unknown: 1 } }, []), /Missing/);
+});
+
+for (const rate of [44100, 48000]) {
+    test('Saved pitch and trigger route renders with pruned unused velocity control at ' + rate, async () => {
+        const manifest = await fixture('pruned');
+        const raw = JSON.parse(await readFile(join(directory, 'saved-probe-pruned.orbit2.json'), 'utf8'));
+        const seq = raw.rootGraph.nodes.find(node => node.typeKey === 'generator.note-sequencer');
+        const velocity = seq.parameters.find(parameter => parameter.key === 'pattern-velocity');
+        const control = 'p_' + seq.id.replaceAll('-', '') + '_' + velocity.id.replaceAll('-', '');
+        assert.ok(Object.hasOwn(manifest.values, control), 'native declared velocity control');
+        const a = await renderMaster(manifest, runtime, { rate, seconds: 1 });
+        assert.ok(a.report.optimizedAwayControls.includes(control), 'unused velocity must be reported as pruned');
+        assert.ok(rms(a.samples) > .005, 'pitch and trigger still produce audio');
+    });
+}
