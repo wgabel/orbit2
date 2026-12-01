@@ -26,6 +26,11 @@ function checkedCommand(executable, args) {
 export function summarizeTrials(trials) {
     assert.ok(trials.length >= 3, 'At least three trials required');
     const first = trials[0];
+    assert.ok(trials.every(t => Number.isSafeInteger(t.nodePeakRssKiB) && t.nodePeakRssKiB > 0),
+        'Missing Node memory observation');
+    const nativePeaks = trials.map(t => t.nativePeakBeforeSerializationBytes);
+    assert.ok(nativePeaks.every(value => value == null) ||
+        nativePeaks.every(value => Number.isSafeInteger(value) && value > 0), 'Invalid native memory observation');
     assert.ok(trials.every(t => t.frames === first.frames && t.sampleRateHz === first.sampleRateHz &&
         t.patchSha256 === first.patchSha256 && t.sourceSha256 === first.sourceSha256 &&
         t.sampleSha256 === first.sampleSha256 && t.tapSampleSha256 === first.tapSampleSha256 &&
@@ -43,6 +48,8 @@ export function summarizeTrials(trials) {
             'Missing or invalid timing: ' + key);
         timings[key] = values[0] == null ? null : summarize(values);
     }
+    assert.ok(timings.requestWallMs && timings.renderIncludingSchedulingAndCopyMs && timings.dspRenderMs,
+        'Required processing and request timings missing');
     const request = timings.requestWallMs.median;
     const processing = timings.renderIncludingSchedulingAndCopyMs.median;
     const dsp = timings.dspRenderMs.median;
@@ -116,6 +123,8 @@ async function main() {
             const requestWallMs = performance.now() - start;
             const report = JSON.parse(await readFile(join(sampleDirectory, 'report.json'), 'utf8'));
             assert.equal(report.sourceSha256, actual.sourceSha256);
+            assert.ok(report.nativeExportMetrics && Number.isFinite(report.nativeExportMetrics.readAndRestoreMs),
+                'Rebuild probe to include native export metrics');
             assert.equal(report.patchSha256, patchHash);
             assert.equal(report.frames, Math.round(seconds * rate));
             assert.equal(report.sampleRateHz, rate);
