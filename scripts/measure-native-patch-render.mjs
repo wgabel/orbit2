@@ -14,6 +14,36 @@ const probe = join(root, 'tests/Orbit.Audio.Probe/Orbit.Audio.Probe.csproj');
 const renderer = join(root, 'scripts/native-patch-render.mjs');
 const profiles = ['sine', 'notes', 'context', 'context-tap'];
 
+
+// Reference bytes remain untouched. This is the first of five saved branch
+// outputs feeding the final mix, not a reconstruction or a solo re-render.
+const ironTidePath = join(root, 'docs/examples/foundations/bass-lab-ii/iron-tide.orbit2.json');
+const ironTideTap = ['--tap', 'ba550002-0000-4000-8000-000000000001',
+    'ba550002-0000-4000-8000-00000000009b', 'ba550002-0000-4000-8000-00000000009f', 'output'];
+
+export function selectedProfiles(referenceOnly) {
+    return referenceOnly ? ['iron-tide', 'iron-tide-tap'] : [...profiles];
+}
+
+export function inspectRawSignal(bytes, frames) {
+    assert.ok(Number.isSafeInteger(frames) && frames > 0 && bytes.length === frames * 4, 'Invalid raw sample length');
+    let peak = 0, squares = 0, aboveUnit = 0;
+    for (let i = 0; i < bytes.length; i += 4) {
+        const sample = bytes.readFloatLE(i);
+        assert.ok(Number.isFinite(sample), 'Non-finite raw sample');
+        const magnitude = Math.abs(sample);
+        peak = Math.max(peak, magnitude);
+        squares += sample * sample;
+        if (magnitude > 1) aboveUnit++;
+    }
+    return { peak, rms: Math.sqrt(squares / frames), aboveUnitSampleCount: aboveUnit };
+}
+
+function exportArgs(patch, manifest, tapArgs = []) {
+    return ['run', '--project', probe, '--configuration', 'Release', '--no-build',
+        '--', '--export-saved-patch', patch, manifest, ...tapArgs];
+}
+
 function checkedCommand(executable, args) {
     const start = performance.now();
     const result = spawnSync(executable, args, { cwd: root, encoding: 'utf8',
@@ -81,10 +111,11 @@ function row(report, extra) {
 
 async function main() {
     const [fixtureDirectory, outputDirectory, rateArg = '48000', secondsArg = '20', repeatArg = '3', ...extra] = process.argv.slice(2);
+    const referenceOnly = extra.length === 1 && extra[0] === '--iron-tide';
     const rate = Number(rateArg), seconds = Number(secondsArg), repeats = Number(repeatArg);
-    assert.ok(fixtureDirectory && outputDirectory && !extra.length && [44100, 48000].includes(rate) &&
+    assert.ok(fixtureDirectory && outputDirectory && (!extra.length || referenceOnly) && [44100, 48000].includes(rate) &&
         Number.isFinite(seconds) && seconds >= 1 && seconds <= 20 && Number.isInteger(repeats) && repeats >= 3 && repeats <= 5,
-        'Usage: node scripts/measure-native-patch-render.mjs <fixture-dir> <new-output-dir> [44100|48000] [1–20 seconds] [3–5 repeats]');
+        'Usage: node scripts/measure-native-patch-render.mjs <fixture-dir> <new-output-dir> [44100|48000] [1–20 seconds] [3–5 repeats] [--iron-tide]');
     assert.ok(process.env.ORBIT_FAUST_DIR, 'Set ORBIT_FAUST_DIR to pinned Faust WASM');
     const fixtures = resolve(fixtureDirectory), output = resolve(outputDirectory);
     await mkdir(output);
@@ -92,21 +123,24 @@ async function main() {
     const rows = [];
     // Cold requests use fresh native exporter and Node processes. OS file
     // caches may be warm; no claim about cold disk or installed SDK builds.
-    for (const id of profiles) {
+    for (const id of selectedProfiles(referenceOnly)) {
         const name = id.replace(/-tap$/, '');
-        const patch = join(fixtures, 'saved-probe-' + name + '.orbit2.json');
-        const reference = JSON.parse(await readFile(join(fixtures, 'saved-probe-' + id + '.json'), 'utf8'));
+        const patch = referenceOnly ? ironTidePath : join(fixtures, 'saved-probe-' + name + '.orbit2.json');
+        const referencePath = referenceOnly ? join(output, id + '-reference.json') : join(fixtures, 'saved-probe-' + id + '.json');
+        // Preflight native import and exact source identity outside measured requests.
+        if (referenceOnly) checkedCommand('dotnet', exportArgs(patch, referencePath, id.endsWith('-tap') ? ironTideTap : []));
+        const reference = JSON.parse(await readFile(referencePath, 'utf8'));
         validateManifest(reference);
         const patchHash = hash(await readFile(patch));
         assert.equal(reference.patchSha256, patchHash);
         assert.equal(Boolean(reference.tap), id.endsWith('-tap'));
         const cold = [];
+        let masterSignal = null, tapSignal = null;
         for (let n = 0; n < repeats; n++) {
             const trialDirectory = join(output, id + '-cold-' + n);
             await mkdir(trialDirectory);
             const manifestPath = join(trialDirectory, 'manifest.json');
-            const args = ['run', '--project', probe, '--configuration', 'Release', '--no-build',
-                '--', '--export-saved-patch', patch, manifestPath];
+            const args = exportArgs(patch, manifestPath);
             if (reference.tap) {
                 const tap = reference.tap;
                 args.push('--tap', tap.graphId, tap.nodeId, tap.portId, tap.direction.toLowerCase());
@@ -131,10 +165,18 @@ async function main() {
             const bytes = await readFile(join(sampleDirectory, 'master.f32'));
             assert.equal(bytes.length, report.sampleBytes);
             assert.equal(hash(bytes), report.sampleSha256);
+            if (n === 0) {
+                masterSignal = inspectRawSignal(bytes, report.frames);
+                assert.ok(masterSignal.peak > 0, 'Silent native master');
+            }
             if (actual.tap) {
                 const tapBytes = await readFile(join(sampleDirectory, 'tap.f32'));
                 assert.equal(tapBytes.length, report.tapSampleBytes);
                 assert.equal(hash(tapBytes), report.tapSampleSha256);
+                if (n === 0) {
+                    tapSignal = inspectRawSignal(tapBytes, report.frames);
+                    assert.ok(tapSignal.peak > 0, 'Silent selected native tap');
+                }
             }
             cold.push(row(report, { nativeExportWallMs, nodeRenderProcessWallMs, requestWallMs,
                 nodePeakRssKiB: report.nodePeakRssThroughSampleWriteKiB }));
@@ -165,15 +207,16 @@ async function main() {
         const warmSummary = summarizeTrials(warm);
         assert.equal(coldSummary.sampleSha256, warmSummary.sampleSha256);
         assert.equal(coldSummary.tapSampleSha256, warmSummary.tapSampleSha256);
-        rows.push({ id, cold, coldSummary, warm, warmSummary, warmRuntimeInitializationMs });
+        rows.push({ id, cold, coldSummary, warm, warmSummary, warmRuntimeInitializationMs, masterSignal, tapSignal });
         console.log(id + ': cold ' + coldSummary.requestThroughput.throughputTimesRealtime.toFixed(2) +
             'x, warm ' + warmSummary.requestThroughput.throughputTimesRealtime.toFixed(2) + 'x realtime');
     }
-    const mono = rows.find(row => row.id === 'context');
-    const tap = rows.find(row => row.id === 'context-tap');
+    const pairedId = referenceOnly ? 'iron-tide' : 'context';
+    const mono = rows.find(row => row.id === pairedId);
+    const tap = rows.find(row => row.id === pairedId + '-tap');
     assert.equal(mono.coldSummary.patchSha256, tap.coldSummary.patchSha256);
     assert.equal(mono.coldSummary.sampleSha256, tap.coldSummary.sampleSha256, 'Context capture changed master');
-    const result = { schemaVersion: 1, kind: 'saved-patch-native-feasibility', settings, repeats,
+    const result = { schemaVersion: 1, kind: 'saved-patch-native-feasibility', profileSet: referenceOnly ? 'iron-tide' : 'fixed-fixtures', settings, repeats,
         revision: process.env.ORBIT_REVISION ?? process.env.GITHUB_SHA ?? null,
         environment: { node: process.version, platform: platform(), release: release(), arch: arch(),
             cpu: cpus()[0]?.model ?? null, logicalCpus: cpus().length, ramBytes: totalmem() },

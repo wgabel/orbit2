@@ -174,32 +174,36 @@ jobs:
         run: node --test tests/benchmarks/*.test.mjs
       # Opt-in saved-patch feasibility measurements only; no routine CI cost.
       - name: Measure native saved-patch rendering
-        if: steps.changes.outputs.runtime == 'true' && github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'native-render-feasibility')
+        if: steps.changes.outputs.runtime == 'true' && github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'native-render-feasibility') || contains(github.event.pull_request.labels.*.name, 'native-render-reference'))
         timeout-minutes: 8
         env:
           ORBIT_GRAPH_PROBE_DIR: ${{ runner.temp }}/orbit-graph-probe
           ORBIT_FAUST_DIR: ${{ runner.temp }}/orbit-faust/node_modules/@grame/faustwasm
+          ORBIT_REFERENCE_ONLY: ${{ contains(github.event.pull_request.labels.*.name, 'native-render-reference') }}
         run: |
+          profile_args=()
+          if [[ "$ORBIT_REFERENCE_ONLY" == true ]]; then profile_args+=(--iron-tide); fi
           for rate in 44100 48000; do
             output="$RUNNER_TEMP/orbit-native-feasibility-$rate"
-            node scripts/measure-native-patch-render.mjs "$ORBIT_GRAPH_PROBE_DIR" "$output" "$rate" 20 3
+            node scripts/measure-native-patch-render.mjs "$ORBIT_GRAPH_PROBE_DIR" "$output" "$rate" 20 3 "${profile_args[@]}"
             node --input-type=module - "$output/feasibility.json" <<'JS'
           import { readFileSync } from 'node:fs';
           const report = JSON.parse(readFileSync(process.argv[2], 'utf8'));
           console.log('NATIVE FEASIBILITY ENVIRONMENT ' + JSON.stringify({
-              revision: report.revision, settings: report.settings, repeats: report.repeats,
+              revision: report.revision, profileSet: report.profileSet, settings: report.settings, repeats: report.repeats,
               environment: report.environment, scopes: report.scopes, pairedMasterIdentical: report.pairedMasterIdentical
           }));
           for (const row of report.rows) {
               console.log('NATIVE FEASIBILITY SUMMARY ' + JSON.stringify({
                   id: row.id, rate: report.settings.rate, cold: row.coldSummary,
-                  warm: row.warmSummary, warmRuntimeInitializationMs: row.warmRuntimeInitializationMs
+                  warm: row.warmSummary, warmRuntimeInitializationMs: row.warmRuntimeInitializationMs,
+                  masterSignal: row.masterSignal, tapSignal: row.tapSignal
               }));
           }
           JS
           done
       - name: Upload native saved-patch feasibility reports
-        if: steps.changes.outputs.runtime == 'true' && github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'native-render-feasibility')
+        if: steps.changes.outputs.runtime == 'true' && github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'native-render-feasibility') || contains(github.event.pull_request.labels.*.name, 'native-render-reference'))
         uses: actions/upload-artifact@v4
         with:
           name: native-render-feasibility
