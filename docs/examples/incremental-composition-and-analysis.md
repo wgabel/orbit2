@@ -310,6 +310,8 @@ Fixed technical fixtures exercise beat-only phase, synchronized clock/reset puls
 
 ### S4c1 native feasibility measurements (implementation in review)
 
+Implementation: [PR #264](https://github.com/wgabel/orbit2/pull/264).
+
 S4b2 merged in [PR #263](https://github.com/wgabel/orbit2/pull/263); [CI](https://github.com/wgabel/orbit2/actions/runs/46745474210) passed 173 compiler tests, including paired master identity, contextual dry voice and synchronized delay tail, beat/reset, free-seconds and two-rate chunk continuity. This establishes bounded fixture correctness, not a complete acoustic feasibility verdict.
 
 Use the opt-in fixed-fixture measurement runner, separate from ordinary CI and the Python release:
