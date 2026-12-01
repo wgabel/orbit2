@@ -295,6 +295,8 @@ The existing Audio Probe creates fixed native sine and saved-note technical fixt
 
 ### S4b2 contextual samples and transport inputs (implementation in review)
 
+Implementation: [PR #263](https://github.com/wgabel/orbit2/pull/263).
+
 Manifest schema 2 adds the compiler's explicit ordered transport input names and one optional graph-qualified native tap. Regenerate the temporary manifest with the current probe; the ordinary patch schema and Python Agent Kit are unchanged. The exporter now accepts the native beat-only and beat/reset layouts and uses the existing seven-channel absolute clock and saved BPM to supply the ordered phase lanes before pattern actions. It rejects unknown layouts and continues to reject live/manual action sources. A single native dynamic selector can capture a reachable input or output in the same execution as the master, including inside a composite. Master aliases and unreachable addresses fail explicitly (use master capture for a master alias). No new DSP or separate voice re-render.
 
 ~~~sh
