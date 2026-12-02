@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(orbit_oboe_stress LANGUAGES CXX)
+find_package(oboe REQUIRED CONFIG)
+add_library(orbit_stress SHARED stress.cpp)
+target_compile_features(orbit_stress PRIVATE cxx_std_17)
+target_compile_options(orbit_stress PRIVATE -Wall -Wextra -O3)
+target_link_libraries(orbit_stress PRIVATE oboe::oboe)
