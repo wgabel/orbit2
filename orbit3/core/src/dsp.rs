@@ -31,6 +31,46 @@ pub enum ParameterError {
     FrequencyAboveNyquist,
 }
 
+/// Selectable oscillator calculation for controlled performance comparisons.
+/// Both strategies preserve the same independent phase and parameter state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SineAlgorithm {
+    Direct,
+    InterpolatedTable,
+}
+
+const TABLE_SIZE: usize = 4096;
+
+/// Immutable table owned by a prepared engine, shared by its oscillator kernels.
+/// Preparation allocates; lookup performs no allocation or synchronization.
+struct SineTable(Box<[f32]>);
+
+impl SineTable {
+    fn new() -> Self {
+        Self(
+            (0..=TABLE_SIZE)
+                .map(|i| {
+                    if i == TABLE_SIZE {
+                        0.0
+                    } else {
+                        (i as f64 * std::f64::consts::TAU / TABLE_SIZE as f64).sin() as f32
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    /// Requires phase in [0, 1). The extra endpoint permits wrap interpolation.
+    #[inline]
+    fn sample(&self, phase: f64) -> f32 {
+        let position = phase * TABLE_SIZE as f64;
+        let index = position as usize;
+        let fraction = (position - index as f64) as f32;
+        let left = self.0[index];
+        left + (self.0[index + 1] - left) * fraction
+    }
+}
+
 enum Kernel {
     Sine {
         phase: f64,
@@ -53,6 +93,7 @@ pub struct Engine {
     kernels: Vec<Kernel>,
     buffers: Vec<Vec<f32>>,
     max_frames: usize,
+    sine_table: Option<SineTable>,
     sample_rate: f64,
     indices: BTreeMap<String, usize>,
 }
@@ -65,6 +106,17 @@ impl Engine {
         patch: &Patch,
         sample_rate: f64,
         max_frames: usize,
+    ) -> Result<Self, PrepareError> {
+        Self::prepare_with_sine(patch, sample_rate, max_frames, SineAlgorithm::Direct)
+    }
+
+    /// Selects the oscillator algorithm at preparation time, never in the
+    /// callback. Direct is the unchanged baseline; the table is experimental.
+    pub fn prepare_with_sine(
+        patch: &Patch,
+        sample_rate: f64,
+        max_frames: usize,
+        algorithm: SineAlgorithm,
     ) -> Result<Self, PrepareError> {
         patch.validate().map_err(PrepareError::InvalidGraph)?;
         if !sample_rate.is_finite() || sample_rate <= 0.0 {
@@ -137,6 +189,10 @@ impl Engine {
             kernels,
             buffers,
             max_frames,
+            sine_table: match algorithm {
+                SineAlgorithm::Direct => None,
+                SineAlgorithm::InterpolatedTable => Some(SineTable::new()),
+            },
             sample_rate,
             indices: indices
                 .into_iter()
@@ -219,9 +275,19 @@ impl Engine {
             let block = &mut current[0][..frames];
             match kernel {
                 Kernel::Sine { phase, step } => {
-                    for sample in block {
-                        *sample = (*phase * std::f64::consts::TAU).sin() as f32;
-                        *phase = (*phase + *step).fract();
+                    if let Some(table) = &self.sine_table {
+                        for sample in block {
+                            *sample = table.sample(*phase);
+                            *phase += *step;
+                            if *phase >= 1.0 {
+                                *phase -= 1.0;
+                            }
+                        }
+                    } else {
+                        for sample in block {
+                            *sample = (*phase * std::f64::consts::TAU).sin() as f32;
+                            *phase = (*phase + *step).fract();
+                        }
                     }
                 }
                 Kernel::Gain { input, gain } => match input {
@@ -337,6 +403,31 @@ mod tests {
         assert!((next[0] - 0.25).abs() < 1e-6);
         assert!((next[1] - 0.25 * std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6);
         assert_eq!(engine.kernel_count(), 3);
+    }
+
+    #[test]
+    fn table_matches_direct_across_blocks_and_frequency_changes() {
+        for rate in [44100.0, 48000.0] {
+            let mut direct = Engine::prepare(&patch(), rate, 257).unwrap();
+            let mut table =
+                Engine::prepare_with_sine(&patch(), rate, 257, SineAlgorithm::InterpolatedTable)
+                    .unwrap();
+            let a = direct.parameter_target("osc", "frequency").unwrap();
+            let b = table.parameter_target("osc", "frequency").unwrap();
+            for frequency in [0.0, 1.0, 440.0, 880.0, 12000.0, 20000.0, 123.456] {
+                direct.set_parameter(a, frequency).unwrap();
+                table.set_parameter(b, frequency).unwrap();
+                for size in [1, 128, 257, 17, 256].into_iter().cycle().take(100) {
+                    let mut x = [0.0; 257];
+                    let mut y = [0.0; 257];
+                    direct.render(&mut x[..size]).unwrap();
+                    table.render(&mut y[..size]).unwrap();
+                    for (left, right) in x[..size].iter().zip(&y[..size]) {
+                        assert!((left - right).abs() < 1e-6);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
