@@ -1,6 +1,8 @@
 //! Platform-independent application command boundary.
 //! Callers own transport, persistence and presentation; this crate owns command semantics.
 
+pub mod graph;
+
 use serde::{Deserialize, Serialize};
 
 /// Public command schema version, independent of the executable version.
