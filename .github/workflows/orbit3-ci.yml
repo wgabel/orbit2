@@ -111,7 +111,14 @@ jobs:
         if: steps.scope.outputs.editor == 'true'
         working-directory: orbit3/editor
         run: |
-          npm install --no-audit --no-fund
+          if test -f package-lock.json; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+            echo "ORBIT_EDITOR_LOCK_BEGIN"
+            cat package-lock.json
+            echo "ORBIT_EDITOR_LOCK_END"
+          fi
           npm run build
           npx playwright install chromium --with-deps
           npm test
