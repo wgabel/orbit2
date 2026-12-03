@@ -786,6 +786,76 @@ mod tests {
     }
 
     #[test]
+    fn scratch_reuse_preserves_shared_signals_and_independent_chains() {
+        let mut document = patch();
+        // Insert an independent chain between the two consumers of gain.
+        let mut independent = patch();
+        for node in &mut independent.nodes {
+            node.id.push('b');
+        }
+        for edge in &mut independent.connections {
+            edge.from.node.push('b');
+            edge.to.node.push('b');
+        }
+        document.nodes.extend(independent.nodes);
+        document.connections.extend(independent.connections);
+        let mut extra = document.nodes[0].clone();
+        extra.id = "out2".into();
+        document.nodes.push(extra);
+        let mut edge = document.connections[1].clone();
+        edge.to.node = "out2".into();
+        document.connections.push(edge);
+
+        for (mode, expected_slots) in [
+            (ExecutionMode::Separate, 3),
+            (ExecutionMode::FusedChains, 2),
+        ] {
+            let mut reference = Engine::prepare_with_options(
+                &document,
+                48000.0,
+                257,
+                SineAlgorithm::FixedPointTable,
+                mode,
+            )
+            .unwrap();
+            let mut reused = Engine::prepare_with_storage(
+                &document,
+                48000.0,
+                257,
+                SineAlgorithm::FixedPointTable,
+                mode,
+                BufferMode::Reuse,
+            )
+            .unwrap();
+            assert_eq!(reference.scratch_buffer_count(), 7);
+            assert_eq!(reused.scratch_buffer_count(), expected_slots);
+            assert_eq!(reference.kernel_count(), reused.kernel_count());
+            let a = reference.parameter_target("osc", "frequency").unwrap();
+            let b = reused.parameter_target("osc", "frequency").unwrap();
+            for (i, size) in [0, 17, 128, 257, 3].into_iter().cycle().take(50).enumerate() {
+                let frequency = 110.0 + i as f64 * 333.0;
+                reference.set_parameter(a, frequency).unwrap();
+                reused.set_parameter(b, frequency).unwrap();
+                let mut x = [0.0; 257];
+                let mut y = [0.0; 257];
+                reference.render(&mut x[..size]).unwrap();
+                reused.render(&mut y[..size]).unwrap();
+                assert_eq!(x, y);
+            }
+        }
+        let fused = Engine::prepare_with_storage(
+            &patch(),
+            48000.0,
+            128,
+            SineAlgorithm::FixedPointTable,
+            ExecutionMode::FusedChains,
+            BufferMode::Reuse,
+        )
+        .unwrap();
+        assert_eq!(fused.scratch_buffer_count(), 0);
+    }
+
+    #[test]
     fn empty_patch_renders_silence() {
         let mut engine = Engine::prepare(&Patch::default(), 48000.0, 4).unwrap();
         let mut output = [1.0; 4];
