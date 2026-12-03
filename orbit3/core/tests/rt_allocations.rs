@@ -1,5 +1,5 @@
 //! Dedicated integration test: count heap operations on the rendering thread only.
-use orbit_core::dsp::Engine;
+use orbit_core::dsp::{Engine, SineAlgorithm};
 use orbit_core::graph::Patch;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -65,22 +65,24 @@ fn render_and_parameter_changes_do_not_touch_heap() {
         }"#,
     )
     .unwrap();
-    let mut engine = Engine::prepare(&patch, 48000.0, 128).unwrap();
-    let frequency = engine.parameter_target("osc", "frequency").unwrap();
-    let gain = engine.parameter_target("gain", "gain").unwrap();
-    let mut output = [0.0; 128];
+    for algorithm in [SineAlgorithm::Direct, SineAlgorithm::InterpolatedTable] {
+        let mut engine = Engine::prepare_with_sine(&patch, 48000.0, 128, algorithm).unwrap();
+        let frequency = engine.parameter_target("osc", "frequency").unwrap();
+        let gain = engine.parameter_target("gain", "gain").unwrap();
+        let mut output = [0.0; 128];
 
-    COUNT.with(|count| count.set(Some(0)));
-    for i in 0..1000 {
-        engine
-            .set_parameter(frequency, 220.0 + f64::from(i))
-            .unwrap();
-        engine.set_parameter(gain, 0.5).unwrap();
-        engine.render(&mut output).unwrap();
-        std::hint::black_box(&output);
+        COUNT.with(|count| count.set(Some(0)));
+        for i in 0..1000 {
+            engine
+                .set_parameter(frequency, 220.0 + f64::from(i))
+                .unwrap();
+            engine.set_parameter(gain, 0.5).unwrap();
+            engine.render(&mut output).unwrap();
+            std::hint::black_box(&output);
+        }
+        let operations = COUNT.with(|count| count.replace(None)).unwrap();
+        assert_eq!(operations, 0);
     }
-    let operations = COUNT.with(|count| count.replace(None)).unwrap();
-    assert_eq!(operations, 0);
 }
 
 #[cfg(feature = "faust-instruments")]
