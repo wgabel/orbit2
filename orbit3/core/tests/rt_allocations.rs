@@ -68,8 +68,10 @@ fn render_and_parameter_changes_do_not_touch_heap() {
     for (algorithm, mode) in [
         (SineAlgorithm::Direct, ExecutionMode::Separate),
         (SineAlgorithm::InterpolatedTable, ExecutionMode::Separate),
+        (SineAlgorithm::FixedPointTable, ExecutionMode::Separate),
         (SineAlgorithm::Direct, ExecutionMode::FusedChains),
         (SineAlgorithm::InterpolatedTable, ExecutionMode::FusedChains),
+        (SineAlgorithm::FixedPointTable, ExecutionMode::FusedChains),
     ] {
         let mut engine =
             Engine::prepare_with_options(&patch, 48000.0, 128, algorithm, mode).unwrap();

@@ -7,11 +7,13 @@ import android.os.Bundle;
 import android.media.AudioManager;
 import android.text.InputType;
 import android.view.WindowManager;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 public final class MainActivity extends Activity {
@@ -50,10 +52,17 @@ public final class MainActivity extends Activity {
         audible.setText("Audible stress tone (880 Hz)");
         audible.setChecked(true);
         content.addView(audible);
-        CheckBox table = new CheckBox(this);
-        table.setText("Use interpolated sine table");
-        table.setChecked(true);
-        content.addView(table);
+        TextView algorithmLabel = new TextView(this);
+        algorithmLabel.setText("Oscillator calculation");
+        content.addView(algorithmLabel);
+        Spinner algorithm = new Spinner(this);
+        ArrayAdapter<String> algorithms = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item,
+                new String[]{"Direct sine", "Interpolated table", "Fixed-point table"});
+        algorithms.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        algorithm.setAdapter(algorithms);
+        algorithm.setSelection(2);
+        content.addView(algorithm);
         CheckBox fuse = new CheckBox(this);
         fuse.setText("Combine oscillator/gain/output loops");
         fuse.setChecked(true);
@@ -82,12 +91,12 @@ public final class MainActivity extends Activity {
                 int frames = Integer.parseInt(buffer.getText().toString());
                 if (n < 1 || n > 512 || duration < 1 || duration > 1800 || frames < 0 || frames > 8192)
                     throw new IllegalArgumentException();
-                launch(n, duration, frames, audible.isChecked() ? 1 : 0, table.isChecked() ? 1 : 0, fuse.isChecked() ? 1 : 0);
+                launch(n, duration, frames, audible.isChecked() ? 1 : 0, algorithm.getSelectedItemPosition(), fuse.isChecked() ? 1 : 0);
             } catch (IllegalArgumentException ex) {
                 report.setText("Enter values within the displayed ranges.");
             }
         });
-        reference.setOnClickListener(v -> launch(1, 5, 0, 2, table.isChecked() ? 1 : 0, fuse.isChecked() ? 1 : 0));
+        reference.setOnClickListener(v -> launch(1, 5, 0, 2, algorithm.getSelectedItemPosition(), fuse.isChecked() ? 1 : 0));
         stop.setOnClickListener(v -> cancel());
         copy.setOnClickListener(v -> {
             ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);

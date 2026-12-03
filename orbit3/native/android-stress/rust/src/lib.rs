@@ -42,6 +42,7 @@ pub extern "C" fn orbit_create(
     let algorithm = match algorithm {
         0 => SineAlgorithm::Direct,
         1 => SineAlgorithm::InterpolatedTable,
+        2 => SineAlgorithm::FixedPointTable,
         _ => return std::ptr::null_mut(),
     };
     let execution = match execution {
@@ -129,7 +130,7 @@ mod tests {
         let rms = (expected.iter().map(|s| s * s).sum::<f32>() / 4800.0).sqrt();
         assert!((rms - 0.15 / 2.0_f32.sqrt()).abs() < 1e-5);
 
-        for (algorithm, execution) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        for (algorithm, execution) in [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)] {
             for voices in [1, 32, 128, 256, 512] {
                 let handle = orbit_create(voices, 48000, 1, algorithm, execution);
                 assert!(!handle.is_null());
