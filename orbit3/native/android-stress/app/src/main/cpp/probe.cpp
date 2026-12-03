@@ -5,13 +5,14 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <sstream>
 #include <thread>
 
 struct Renderer;
-extern "C" Renderer* orbit_create(uint32_t voices, uint32_t rate);
+extern "C" Renderer* orbit_create(uint32_t voices, uint32_t rate, uint32_t mode);
 extern "C" bool orbit_render(Renderer*, float*, uint32_t frames);
 extern "C" void orbit_destroy(Renderer*);
 
@@ -30,6 +31,8 @@ struct Probe : oboe::AudioStreamDataCallback, oboe::AudioStreamErrorCallback {
     uint64_t callbacks = 0, frames = 0, minFrames = UINT64_MAX, maxFrames = 0;
     uint64_t totalNs = 0, maxNs = 0, misses = 0, renderErrors = 0;
     std::array<uint64_t, kBuckets> histogram{};
+    double peak = 0.0, sumSquares = 0.0;
+    uint64_t nonzeroSamples = 0, nonfiniteSamples = 0;
     std::atomic<int32_t> streamError{0};
 
     // Stream is opened but not started before setting renderer and rate.
@@ -42,6 +45,18 @@ struct Probe : oboe::AudioStreamDataCallback, oboe::AudioStreamErrorCallback {
         if (!ok) {
             std::fill_n(output, n, 0.0f);
             ++renderErrors;
+        }
+        // Inspect the exact samples submitted to Oboe, without allocating.
+        // Count invalid samples separately and replace them with silence.
+        for (int32_t i = 0; i < n; ++i) {
+            if (!std::isfinite(output[i])) {
+                ++nonfiniteSamples;
+                output[i] = 0.0f;
+            }
+            const double value = static_cast<double>(output[i]);
+            peak = std::max(peak, std::abs(value));
+            sumSquares += value * value;
+            nonzeroSamples += value != 0.0;
         }
         const auto elapsed = static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count());
@@ -80,13 +95,16 @@ std::string failure(const char* stage, int code) {
     return s.str();
 }
 
-std::string run(Control& control, int voices, int seconds, int requestedBuffer) {
+std::string run(Control& control, int voices, int seconds, int requestedBuffer, int mode) {
     if (voices < 1 || voices > 512 || seconds < 1 || seconds > 1800 ||
-        requestedBuffer < 0 || requestedBuffer > 8192) return failure("arguments", -1);
+        requestedBuffer < 0 || requestedBuffer > 8192 || mode < 0 || mode > 2 ||
+        (mode == 2 && voices != 1)) return failure("arguments", -1);
     auto probe = std::make_shared<Probe>();
     std::shared_ptr<oboe::AudioStream> stream;
     oboe::AudioStreamBuilder builder;
     builder.setDirection(oboe::Direction::Output);
+    builder.setUsage(oboe::Usage::Media);
+    builder.setContentType(oboe::ContentType::Music);
     builder.setPerformanceMode(oboe::PerformanceMode::LowLatency);
     builder.setSharingMode(oboe::SharingMode::Exclusive);
     builder.setFormat(oboe::AudioFormat::Float);
@@ -108,6 +126,7 @@ std::string run(Control& control, int voices, int seconds, int requestedBuffer) 
     const int burst = stream->getFramesPerBurst();
     const int capacity = stream->getBufferCapacityInFrames();
     const int api = static_cast<int>(stream->getAudioApi());
+    const int deviceId = stream->getDeviceId();
     const int sharing = static_cast<int>(stream->getSharingMode());
     const int performance = static_cast<int>(stream->getPerformanceMode());
     if (requestedBuffer > 0) {
@@ -118,7 +137,7 @@ std::string run(Control& control, int voices, int seconds, int requestedBuffer) 
         }
     }
     const int buffer = stream->getBufferSizeInFrames();
-    probe->renderer = orbit_create(static_cast<uint32_t>(voices), static_cast<uint32_t>(probe->rate));
+    probe->renderer = orbit_create(static_cast<uint32_t>(voices), static_cast<uint32_t>(probe->rate), static_cast<uint32_t>(mode));
     if (!probe->renderer) {
         stream->close();
         return failure("prepare", -1);
@@ -144,11 +163,18 @@ std::string run(Control& control, int voices, int seconds, int requestedBuffer) 
     probe->renderer = nullptr;
 
     const int streamError = probe->streamError.load(std::memory_order_acquire);
-    const bool success = probe->callbacks > 0 && !probe->renderErrors && !streamError &&
+    const bool success = probe->callbacks > 0 && probe->nonzeroSamples > 0 &&
+        !probe->nonfiniteSamples && !probe->renderErrors && !streamError &&
         stopped == oboe::Result::OK && closed == oboe::Result::OK;
     std::ostringstream s;
     s << "{\"status\":\"" << (success ? "ok" : "error") << "\""
       << ",\"backend\":\"oboe\",\"audio_api\":" << api << ",\"sharing_mode\":" << sharing
+      << ",\"output_device_id\":" << deviceId
+      << ",\"test_mode\":\"" << (mode == 2 ? "reference_880hz" : mode == 1 ? "boosted_stress" : "original_stress") << "\""
+      << ",\"signal_peak\":" << probe->peak
+      << ",\"signal_rms\":" << (probe->frames ? std::sqrt(probe->sumSquares / probe->frames) : 0.0)
+      << ",\"nonzero_samples\":" << probe->nonzeroSamples
+      << ",\"nonfinite_samples\":" << probe->nonfiniteSamples
       << ",\"performance_mode\":" << performance << ",\"sample_rate\":" << probe->rate
       << ",\"voices\":" << voices << ",\"channels\":1,\"frames_per_burst\":" << burst
       << ",\"buffer_capacity_frames\":" << capacity << ",\"buffer_size_frames\":" << buffer
@@ -183,8 +209,8 @@ Java_org_orbit3_stress_MainActivity_nativeCancel(JNIEnv*, jclass, jlong handle) 
 }
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_orbit3_stress_MainActivity_nativeRun(JNIEnv* env, jclass, jlong handle,
-                                             jint voices, jint seconds, jint buffer) {
-    const auto report = run(*reinterpret_cast<Control*>(handle), voices, seconds, buffer);
+                                             jint voices, jint seconds, jint buffer, jint mode) {
+    const auto report = run(*reinterpret_cast<Control*>(handle), voices, seconds, buffer, mode);
     return env->NewStringUTF(report.c_str());
 }
 extern "C" JNIEXPORT void JNICALL
