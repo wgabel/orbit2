@@ -124,3 +124,30 @@ At 300 voices fusion reduced wall p99 18.9%, CPU p99 20.8%, and reported xruns 1
 ## Android v0.5: fixed-point phase comparison
 
 The oscillator calculation selector offers direct sine, the previous floating-point interpolated table, and fixed-point table (default for this diagnostic only). All use independent oscillator state and the same graph, output levels, block sizes and optional fused chains. Fixed-point uses a 64-bit unsigned phase accumulator spanning one cycle; a rounded frequency-dependent increment is calculated during preparation or a parameter edit, and wrapping addition advances phase without a floating-point wrap branch. The top 12 bits address the existing 4096-interval sine table, the next 24 bits supply the interpolation fraction. The table and output samples remain float32; this is not integer audio. At 48 kHz one phase increment unit is about 2.6e-15 Hz (conversion also limited by input floating-point precision); frequency changes retain phase. No extra per-voice tables or audio-thread allocation. No default core behavior change. Tests cover frequency/phase changes, wrap boundary, allocation checks and equivalence in both execution modes. Compare floating table versus fixed-point table with fusion enabled and identical 300-voice, 10-second, default-buffer audible workload; then 256/350 as needed. Reports identify fixed_point_table. Measure before adopting it; no claimed improvement until device results. Buffer lifetime reuse and sustained testing remain open.
+
+
+## Physical Android v0.5 fixed-point comparison (2026-12-03)
+
+Six owner-provided reports from PR #287 APK (Android build 47206129339). All use fused_chains with fused chain count equal to voice count, audible_stress_880hz, AAudio shared low-latency, output device 3, 48000 Hz mono, 256-frame bursts and callback sizes, capacity 2048, actual buffer 512, requested buffer 0, requested duration 10 seconds. All completed without cancellation, nonfinite samples, render/stream errors or stop/close errors. Peak 0.15, RMS 0.106066 throughout. Per-run acoustic observations, temperature and CPU frequency not supplied.
+
+| Algorithm | Voices | Elapsed s | Callbacks | Frames | Nonzero samples | Wall mean ns | Wall p95 upper ns | Wall p99 upper ns | Wall max ns | Wall misses | Render mean ns | Render max ns | Xruns |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Fixed | 300 | 10.012 | 1859 | 475904 | 475110 | 4316150 | 5110000 | 5290000 | 8942769 | 12 | 4278600 | 8867385 | 0 |
+| Float | 300 | 10.007 | 1866 | 477696 | 476103 | 3898630 | 6340000 | 6600000 | 8235692 | 565 | 3874330 | 8166231 | 0 |
+| Float | 350 | 10.0037 | 1864 | 477184 | 475593 | 3919490 | 7340000 | 7480000 | 7825923 | 529 | 3898770 | 7780615 | 1 |
+| Fixed | 350 | 10.0169 | 1866 | 477696 | 476899 | 3961290 | 5780000 | 6010000 | 6718769 | 543 | 3932460 | 6666461 | 0 |
+| Fixed | 500 | 10.0081 | 1830 | 468480 | 467699 | 4070470 | 8100000 | 8300000 | 8580384 | 551 | 4050700 | 8534231 | 33 |
+| Float | 500 | 10.0074 | 1642 | 420352 | 418950 | 4798950 | 11069616 | 11069616 | 11069616 | 565 | 4780740 | 10988307 | 220 |
+
+| Algorithm | Voices | CPU samples | CPU mean ns | CPU p95 upper ns | CPU p99 upper ns | CPU max ns | CPU misses | Off-CPU mean estimate ns | Off-CPU max estimate ns |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Fixed | 300 | 1859 | 4144490 | 4760000 | 4810000 | 7879232 | 2 | 171662 | 1063537 |
+| Float | 300 | 1866 | 3770040 | 6120000 | 6140000 | 7530999 | 533 | 128585 | 1119154 |
+| Float | 350 | 1864 | 3802120 | 7130000 | 7140000 | 7185002 | 504 | 117372 | 1114387 |
+| Fixed | 350 | 1866 | 3819820 | 5530000 | 5560000 | 5608769 | 462 | 141477 | 1110000 |
+| Fixed | 500 | 1830 | 3954310 | 7880000 | 7900000 | 7955080 | 537 | 116159 | 823619 |
+| Float | 500 | 1642 | 4673880 | 10706234 | 10706234 | 10706234 | 559 | 125071 | 1200313 |
+
+At 300 voices fixed point reduces reported wall p99 19.8% and CPU p99 21.7%, but CPU mean increases 9.9%; wall misses fall from 565/1866 to 12/1859 and CPU misses from 533 to 2. At 350 voices wall p99 falls 19.7%, CPU p99 22.1%, xruns from 1 to 0; wall misses remain 543/1866 (29.1%). At 500 voices xruns decrease 220 to 33 (85%), but neither algorithm is reliable. The floating-point 500-voice p95/p99 values hit histogram overflow and are reported as observed maxima, so percentage comparisons of those percentile upper bounds are not exact percentile speedups. The fixed-point path generated 9.76 seconds of samples during 10.0081 wall seconds at 500 voices, compared with 8.7573 seconds during 10.0074 wall seconds for float. Generated sample count is not measured acoustic duration. Over these short tests the highest observed zero-xrun workload rose from 64 direct to 350 fixed/fused (5.46875x ratio of tested counts, not a pure throughput multiplier). Nonmonotonic means and changing callback distributions remain consistent with possible CPU frequency scaling; do not infer a confirmed cause.
+
+Fixed-point is a promising candidate for the production oscillator, but keep the core default unchanged until longer repeated tests and a more representative varying-frequency/mixed-node workload. The 300-voice fixed-point run is near the deadline at p99 (5.29 ms), not at the target of 50% budget. Validate at 128 and 256 voices for headroom, then a sustained run at a workload with adequate margin. Complete the planned buffer lifetime reuse on unfused graphs and compare memory use and callback time independently. Move toward representative instruments/effects/modulation rather than endlessly optimizing identical sine chains. The native 30-minute verification remains open.
