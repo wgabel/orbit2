@@ -3,8 +3,7 @@ use clap::Parser;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SizedSample};
 use orbit_core::dsp::Engine;
-use orbit_core::graph::{Connection, Endpoint, Node, NodeKind, Patch};
-use std::collections::BTreeMap;
+use orbit_stress_common::workload;
 use std::error::Error;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
@@ -25,45 +24,6 @@ struct Options {
     /// Request a fixed device buffer; otherwise use the device default.
     #[arg(long, value_parser = clap::value_parser!(u32).range(16..=8192))]
     buffer_frames: Option<u32>,
-}
-
-fn workload(voices: u32) -> Patch {
-    let mut patch = Patch::default();
-    for index in 0..voices {
-        let osc = format!("osc{index}");
-        let gain = format!("gain{index}");
-        let out = format!("out{index}");
-        patch.nodes.extend([
-            Node {
-                id: osc.clone(),
-                kind: NodeKind::Oscillator,
-                parameters: BTreeMap::from([("frequency".into(), f64::from(220 + index))]),
-            },
-            Node {
-                id: gain.clone(),
-                kind: NodeKind::Gain,
-                parameters: BTreeMap::from([("gain".into(), 0.05 / f64::from(voices))]),
-            },
-            Node {
-                id: out.clone(),
-                kind: NodeKind::Output,
-                parameters: BTreeMap::new(),
-            },
-        ]);
-        for (from, to) in [(&osc, &gain), (&gain, &out)] {
-            patch.connections.push(Connection {
-                from: Endpoint {
-                    node: from.clone(),
-                    port: "audio_out".into(),
-                },
-                to: Endpoint {
-                    node: to.clone(),
-                    port: "audio_in".into(),
-                },
-            });
-        }
-    }
-    patch
 }
 
 /// Converts mono engine output to the device's interleaved channel format.

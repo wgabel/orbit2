@@ -1,0 +1,60 @@
+name: Orbit 3 Android audio
+
+on:
+  pull_request:
+    branches: [orbit3-beta]
+    paths:
+      - 'orbit3/native/android-stress/**'
+      - 'orbit3/native/stress-common/**'
+      - 'orbit3/core/src/**'
+      - 'orbit3/core/Cargo.toml'
+      - 'orbit3/Cargo.toml'
+      - '.github/workflows/orbit3-oboe.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orbit3-oboe-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      NDK_VERSION: '27.2.12479018'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          # Override the obsolete default package named 'tools'.
+          packages: 'platform-tools'
+      - name: Configure SDK and Rust
+        run: |
+          sdkmanager "platforms;android-35" "ndk;$NDK_VERSION" "cmake;3.22.1"
+          rustup target add aarch64-linux-android
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
+      - name: Verify shared workload and Rust bridge
+        working-directory: orbit3/native/android-stress/rust
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+          cargo build --release --target aarch64-linux-android
+      - name: Build installable test APK
+        working-directory: orbit3/native/android-stress
+        run: gradle --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orbit-oboe-stress-apk
+          path: orbit3/native/android-stress/app/build/outputs/apk/debug/app-debug.apk

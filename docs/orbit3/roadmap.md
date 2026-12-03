@@ -12,8 +12,8 @@
 - [x] O3-06c — Faust kernel comparison and performance baseline
 - [x] O3-06d — Reusable Faust-generated Rust voice comparison
 - [x] O3-06e — Precompiled Faust physical instrument integration prototype
-- [ ] O3-07a — Windows WASAPI stress executable (in review)
-- [ ] O3-07b — Android Oboe stress executable
+- [x] O3-07a — Windows WASAPI stress executable
+- [ ] O3-07b — Android Oboe stress executable (in review)
 - [ ] O3-07c — Physical device playback and underrun measurements
 - [ ] O3-08 — Offline renderer and DSP performance measurements
 - [ ] O3-09 — GPU canvas static/dynamic stress prototype

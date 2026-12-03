@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(orbit_oboe_probe LANGUAGES CXX)
+find_package(oboe REQUIRED CONFIG)
+add_library(orbit_rust STATIC IMPORTED)
+set_target_properties(orbit_rust PROPERTIES IMPORTED_LOCATION
+    "${CMAKE_CURRENT_LIST_DIR}/../../../../rust/target/aarch64-linux-android/release/liborbit_oboe_stress.a")
+add_library(orbit_probe SHARED probe.cpp)
+target_compile_features(orbit_probe PRIVATE cxx_std_17)
+target_compile_options(orbit_probe PRIVATE -O2 -Wall -Wextra)
+target_link_libraries(orbit_probe PRIVATE orbit_rust oboe::oboe log android dl m)

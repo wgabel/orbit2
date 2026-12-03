@@ -5,6 +5,7 @@ on:
     branches: [orbit3-beta]
     paths:
       - 'orbit3/native/windows-stress/**'
+      - 'orbit3/native/stress-common/**'
       - 'orbit3/core/src/**'
       - 'orbit3/core/Cargo.toml'
       - 'orbit3/Cargo.toml'
