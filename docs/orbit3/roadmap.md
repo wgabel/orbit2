@@ -7,8 +7,9 @@
 - [x] O3-04 — Typed graph, node catalog, validation and patch serialization
 - [x] O3-05a — Patch commands and transactional batches
 - [x] O3-05b — Undo/redo and persistent sessions
-- [ ] O3-06a — Prepared Rust DSP graph and mono kernels (in review)
-- [ ] O3-06b — Parameter updates, allocation tests and Faust comparison
+- [x] O3-06a — Prepared Rust DSP graph and mono kernels
+- [ ] O3-06b — Parameter updates and allocation tests (in review)
+- [ ] O3-06c — Faust kernel comparison and performance baseline
 - [ ] O3-07 — Native WASAPI and Oboe stress prototypes
 - [ ] O3-08 — Offline renderer and DSP performance measurements
 - [ ] O3-09 — GPU canvas static/dynamic stress prototype
