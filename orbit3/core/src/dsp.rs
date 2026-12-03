@@ -13,6 +13,21 @@ pub enum PrepareError {
 #[derive(Debug, PartialEq, Eq)]
 pub struct BlockTooLarge;
 
+/// A copyable address resolved before transferring an engine to its audio owner.
+/// Valid only for the prepared plan that produced it; discard on graph replacement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParameterTarget {
+    index: usize,
+    kind: NodeKind,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ParameterError {
+    UnknownTarget,
+    OutOfRange,
+    FrequencyAboveNyquist,
+}
+
 enum Kernel {
     Sine { phase: f64, step: f64 },
     Gain { input: Option<usize>, gain: f32 },
@@ -25,6 +40,8 @@ pub struct Engine {
     kernels: Vec<Kernel>,
     buffers: Vec<Vec<f32>>,
     max_frames: usize,
+    sample_rate: f64,
+    indices: BTreeMap<String, usize>,
 }
 
 impl Engine {
@@ -95,7 +112,55 @@ impl Engine {
             kernels,
             buffers,
             max_frames,
+            sample_rate,
+            indices: indices
+                .into_iter()
+                .map(|(id, i)| (id.to_owned(), i))
+                .collect(),
         })
+    }
+
+    /// Resolve a reachable node's parameter on the control thread, before audio ownership.
+    /// Unreachable nodes have no runtime target. No string lookup is needed when applying it.
+    pub fn parameter_target(&self, node: &str, parameter: &str) -> Option<ParameterTarget> {
+        let index = *self.indices.get(node)?;
+        let kind = match self.kernels.get(index)? {
+            Kernel::Sine { .. } if parameter == "frequency" => NodeKind::Oscillator,
+            Kernel::Gain { .. } if parameter == "gain" => NodeKind::Gain,
+            _ => return None,
+        };
+        Some(ParameterTarget { index, kind })
+    }
+
+    /// Applies a value between blocks on the exclusive audio owner. No allocation,
+    /// graph rebuild or phase reset. Invalid values leave state unchanged.
+    /// Targets must belong to this plan. Changes are immediate; smoothing and
+    /// cross-thread command delivery are separate contracts.
+    pub fn set_parameter(
+        &mut self,
+        target: ParameterTarget,
+        value: f64,
+    ) -> Result<(), ParameterError> {
+        let spec = target
+            .kind
+            .spec()
+            .parameters
+            .first()
+            .ok_or(ParameterError::UnknownTarget)?;
+        if !value.is_finite() || value < spec.min || value > spec.max {
+            return Err(ParameterError::OutOfRange);
+        }
+        match (self.kernels.get_mut(target.index), target.kind) {
+            (Some(Kernel::Sine { step, .. }), NodeKind::Oscillator) => {
+                if value >= self.sample_rate / 2.0 {
+                    return Err(ParameterError::FrequencyAboveNyquist);
+                }
+                *step = value / self.sample_rate;
+            }
+            (Some(Kernel::Gain { gain, .. }), NodeKind::Gain) => *gain = value as f32,
+            _ => return Err(ParameterError::UnknownTarget),
+        }
+        Ok(())
     }
 
     /// Overwrites caller-owned mono samples. Preserves oscillator phase between
@@ -206,6 +271,28 @@ mod tests {
         let mut valid = [0.0; 2];
         engine.render(&mut valid).unwrap();
         assert_eq!(valid, [0.0, 0.5]);
+    }
+
+    #[test]
+    fn parameter_updates_preserve_phase_and_reject_invalid_values() {
+        let mut engine = Engine::prepare(&patch(), 48000.0, 4).unwrap();
+        let frequency = engine.parameter_target("osc", "frequency").unwrap();
+        let gain = engine.parameter_target("gain", "gain").unwrap();
+        assert!(engine.parameter_target("unused", "frequency").is_none());
+        assert!(engine.parameter_target("osc", "gain").is_none());
+        let mut first = [0.0; 1];
+        engine.render(&mut first).unwrap();
+        engine.set_parameter(frequency, 6000.0).unwrap();
+        engine.set_parameter(gain, 0.25).unwrap();
+        assert_eq!(
+            engine.set_parameter(gain, f64::NAN),
+            Err(ParameterError::OutOfRange)
+        );
+        let mut next = [0.0; 2];
+        engine.render(&mut next).unwrap();
+        assert!((next[0] - 0.25).abs() < 1e-6);
+        assert!((next[1] - 0.25 * std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6);
+        assert_eq!(engine.kernel_count(), 3);
     }
 
     #[test]
