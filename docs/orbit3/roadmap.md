@@ -1,8 +1,9 @@
 # Orbit 3 roadmap
 
-- [ ] O3-01 — Mandatory architecture, agent entry point and roadmap
-- [ ] O3-02 — Selective CI and safe GitHub Pages beta deployment
-- [ ] O3-03 — Rust workspace, core and CLI bootstrap
+- [x] O3-01 — Mandatory architecture, agent entry point and roadmap
+- [ ] O3-02a — Selective PR CI (in review)
+- [ ] O3-02b — Safe GitHub Pages beta deployment
+- [ ] O3-03 — Rust workspace, core and CLI bootstrap (in review)
 - [ ] O3-04 — Typed graph, node catalog, validation and patch serialization
 - [ ] O3-05 — Commands, batches, undo/redo and persistent sessions
 - [ ] O3-06 — DSP graph and precompiled kernel prototype
