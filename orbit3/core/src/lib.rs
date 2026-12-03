@@ -4,6 +4,8 @@
 pub mod dsp;
 pub mod edits;
 pub mod graph;
+#[cfg(feature = "faust-instruments")]
+mod instrument;
 pub mod session;
 
 use serde::{Deserialize, Serialize};

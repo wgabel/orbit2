@@ -20,3 +20,21 @@ The separate workflow only runs for benchmark-specific PR changes (or manual dis
 ## Reusable Faust-generated Rust voice
 
 The third variant generates one sine/gain kernel using Faust's Rust backend at build time. The Rust host instantiates independent voices and supplies frequency and gain via preallocated audio-rate input buffers. No compiler is involved in rendering. This tests the hybrid integration route, not yet Orbit core integration. It uses Faust's oscillator but retains separate voice execution and mixing. Constants in the fused C++ case can still be optimized more aggressively. Normal CI does not compile generated source. Preserve Faust's physical-model library as a candidate source of precompiled instrument kernels; verify an actual physical instrument separately before committing to this backend. See [Faust compiler options](https://faustdoc.grame.fr/manual/options/).
+
+
+## Verified hybrid result (PR #275)
+
+[CI run 47190273020](https://github.com/wgabel/orbit2/actions/runs/47190273020). All signal checks passed, with zero measured deadline misses.
+
+| Voices | Rust modular mean (µs) | Faust-generated Rust mean (µs) | Faust fused C++ mean (µs) |
+|---|---:|---:|---:|
+| 1 | 1.285 | 0.589 | 0.347 |
+| 32 | 42.759 | 17.812 | 7.683 |
+
+The generated Rust voice is 2.40x faster than this modular baseline at 32 voices, while the fused graph remains faster. This supports investigating hybrid kernels; it does not establish performance of physical instruments or prove the final architecture.
+
+## Experimental physical instrument
+
+The opt-in `faust-instruments` feature compiles Faust's `pm.marimbaBarModel` into Rust during Cargo build. It exposes a normal graph node, `marimba`, with frequency (100–1000 Hz), gate (0–1, rising threshold 0.5), and mono audio output. Strike position is fixed. The model represents the resonating bar, not the complete marimba body or tube. An impulse excites the bar on the next nonempty render block; holding the gate does not sustain excitation. Multiple strikes within a block boundary coalesce. Model state belongs to the audio engine. Frequency and gate changes do not regenerate code or reset state. Prototype supports 44.1/48 kHz. Only the optional build requires Faust; execution does not invoke a compiler.
+
+Build and test: `cd orbit3 && cargo test -p orbit-core --features faust-instruments`. For the CLI: `cargo run -p orbit-cli --features orbit-core/faust-instruments -- nodes`. Without the feature the catalog does not expose this node. Dedicated CI verifies affected core changes. The test checks finite output, nonzero strike response, decay while holding the gate, retriggering, and zero heap operations in the tested render loop. Subjective timbre, dynamic pitch accuracy, sample-accurate event delivery, platform builds and performance remain to be verified.

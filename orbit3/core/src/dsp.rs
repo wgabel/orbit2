@@ -1,5 +1,7 @@
 //! Prepared mono DSP prototype. Preparation allocates; rendering does not.
 use crate::graph::{Node, NodeKind, Patch, ValidationError};
+#[cfg(feature = "faust-instruments")]
+use crate::instrument::Marimba;
 use std::collections::BTreeMap;
 
 #[derive(Debug)]
@@ -19,6 +21,7 @@ pub struct BlockTooLarge;
 pub struct ParameterTarget {
     index: usize,
     kind: NodeKind,
+    parameter: usize,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -29,9 +32,19 @@ pub enum ParameterError {
 }
 
 enum Kernel {
-    Sine { phase: f64, step: f64 },
-    Gain { input: Option<usize>, gain: f32 },
-    Output { input: Option<usize> },
+    Sine {
+        phase: f64,
+        step: f64,
+    },
+    Gain {
+        input: Option<usize>,
+        gain: f32,
+    },
+    Output {
+        input: Option<usize>,
+    },
+    #[cfg(feature = "faust-instruments")]
+    Marimba(Box<Marimba>),
 }
 
 /// Owns mutable kernel state and scratch buffers. Move to the audio owner after
@@ -102,6 +115,18 @@ impl Engine {
                         gain: parameter(node, "gain") as f32,
                     },
                     NodeKind::Output => Kernel::Output { input },
+                    #[cfg(feature = "faust-instruments")]
+                    NodeKind::Marimba => {
+                        if !matches!(sample_rate, 44100.0 | 48000.0) {
+                            return Err(PrepareError::InvalidSampleRate);
+                        }
+                        Kernel::Marimba(Box::new(Marimba::new(
+                            sample_rate as i32,
+                            max_frames,
+                            parameter(node, "frequency") as f32,
+                            parameter(node, "gate") >= 0.5,
+                        )))
+                    }
                 };
                 indices.insert(id, kernels.len());
                 kernels.push(kernel);
@@ -125,11 +150,22 @@ impl Engine {
     pub fn parameter_target(&self, node: &str, parameter: &str) -> Option<ParameterTarget> {
         let index = *self.indices.get(node)?;
         let kind = match self.kernels.get(index)? {
-            Kernel::Sine { .. } if parameter == "frequency" => NodeKind::Oscillator,
-            Kernel::Gain { .. } if parameter == "gain" => NodeKind::Gain,
-            _ => return None,
+            Kernel::Sine { .. } => NodeKind::Oscillator,
+            Kernel::Gain { .. } => NodeKind::Gain,
+            Kernel::Output { .. } => return None,
+            #[cfg(feature = "faust-instruments")]
+            Kernel::Marimba(_) => NodeKind::Marimba,
         };
-        Some(ParameterTarget { index, kind })
+        let parameter = kind
+            .spec()
+            .parameters
+            .iter()
+            .position(|p| p.id == parameter)?;
+        Some(ParameterTarget {
+            index,
+            kind,
+            parameter,
+        })
     }
 
     /// Applies a value between blocks on the exclusive audio owner. No allocation,
@@ -145,7 +181,7 @@ impl Engine {
             .kind
             .spec()
             .parameters
-            .first()
+            .get(target.parameter)
             .ok_or(ParameterError::UnknownTarget)?;
         if !value.is_finite() || value < spec.min || value > spec.max {
             return Err(ParameterError::OutOfRange);
@@ -158,6 +194,12 @@ impl Engine {
                 *step = value / self.sample_rate;
             }
             (Some(Kernel::Gain { gain, .. }), NodeKind::Gain) => *gain = value as f32,
+            #[cfg(feature = "faust-instruments")]
+            (Some(Kernel::Marimba(model)), NodeKind::Marimba) => match spec.id {
+                "frequency" => model.set_frequency(value as f32),
+                "gate" => model.set_gate(value >= 0.5),
+                _ => return Err(ParameterError::UnknownTarget),
+            },
             _ => return Err(ParameterError::UnknownTarget),
         }
         Ok(())
@@ -190,6 +232,8 @@ impl Engine {
                     }
                     None => block.fill(0.0),
                 },
+                #[cfg(feature = "faust-instruments")]
+                Kernel::Marimba(model) => model.render(block),
                 Kernel::Output { input } => {
                     if let Some(source) = input {
                         for (sample, value) in output.iter_mut().zip(&previous[*source][..frames]) {

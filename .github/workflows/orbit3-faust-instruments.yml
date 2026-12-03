@@ -1,0 +1,40 @@
+name: Orbit 3 Faust instruments
+
+on:
+  pull_request:
+    branches: [orbit3-beta]
+    paths:
+      - 'orbit3/core/faust/**'
+      - 'orbit3/core/build.rs'
+      - 'orbit3/core/Cargo.toml'
+      - 'orbit3/core/src/**'
+      - 'orbit3/core/tests/**'
+      - 'orbit3/Cargo.toml'
+      - 'orbit3/Cargo.lock'
+      - '.github/workflows/orbit3-faust-instruments.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orbit3-faust-instruments-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Faust
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends faust
+          faust --version
+      - name: Verify experimental instrument feature
+        working-directory: orbit3
+        run: |
+          cargo clippy -p orbit-core --all-targets --features faust-instruments -- -D warnings
+          cargo test -p orbit-core --features faust-instruments

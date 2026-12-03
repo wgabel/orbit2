@@ -82,3 +82,57 @@ fn render_and_parameter_changes_do_not_touch_heap() {
     let operations = COUNT.with(|count| count.replace(None)).unwrap();
     assert_eq!(operations, 0);
 }
+
+#[cfg(feature = "faust-instruments")]
+#[test]
+fn physical_marimba_rings_without_heap_operations() {
+    let patch: Patch = serde_json::from_str(
+        r#"{
+            "schema_version":1,
+            "nodes":[
+                {"id":"bar","kind":"marimba"},
+                {"id":"out","kind":"output"}
+            ],
+            "connections":[
+                {"from":{"node":"bar","port":"audio_out"},
+                 "to":{"node":"out","port":"audio_in"}}
+            ]
+        }"#,
+    )
+    .unwrap();
+    let mut engine = Engine::prepare(&patch, 48000.0, 128).unwrap();
+    let gate = engine.parameter_target("bar", "gate").unwrap();
+    let frequency = engine.parameter_target("bar", "frequency").unwrap();
+    let mut output = [0.0; 128];
+    engine.render(&mut output).unwrap();
+    assert!(output.iter().all(|&sample| sample == 0.0));
+
+    COUNT.with(|count| count.set(Some(0)));
+    engine.set_parameter(frequency, 330.0).unwrap();
+    engine.set_parameter(gate, 1.0).unwrap();
+    let mut early = 0.0_f64;
+    let mut late = 0.0_f64;
+    let mut finite = true;
+    for block in 0..400 {
+        engine.render(&mut output).unwrap();
+        for sample in output {
+            finite &= sample.is_finite();
+            let energy = f64::from(sample).powi(2);
+            if block < 40 {
+                early += energy;
+            }
+            if block >= 360 {
+                late += energy;
+            }
+        }
+    }
+    engine.set_parameter(gate, 0.0).unwrap();
+    engine.set_parameter(gate, 1.0).unwrap();
+    engine.render(&mut output).unwrap();
+    let operations = COUNT.with(|count| count.replace(None)).unwrap();
+    assert_eq!(operations, 0);
+    assert!(finite);
+    assert!(early > 1e-12, "strike must produce audible-band energy");
+    assert!(late < early * 0.01, "held gate must not sustain excitation");
+    assert!(output.iter().any(|sample| sample.abs() > 1e-8));
+}
