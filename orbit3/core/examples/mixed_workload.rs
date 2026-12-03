@@ -81,7 +81,7 @@ mod benchmark {
                     BufferMode::Reuse,
                 )
             } else {
-                Engine::prepare(patch, RATE, FRAMES)
+                Engine::prepare_with_sine(patch, RATE, FRAMES, SineAlgorithm::Direct)
             }
             .unwrap();
             let gates = (sines..sines + bars)
