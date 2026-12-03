@@ -30,7 +30,11 @@ pub extern "C" fn orbit_create(voices: u32, rate: u32) -> *mut Renderer {
 /// Handle must be live and exclusively owned by this callback. Output must be
 /// writable for frames floats, non-overlapping with the handle, and non-null.
 #[no_mangle]
-pub unsafe extern "C" fn orbit_render(handle: *mut Renderer, output: *mut f32, frames: u32) -> bool {
+pub unsafe extern "C" fn orbit_render(
+    handle: *mut Renderer,
+    output: *mut f32,
+    frames: u32,
+) -> bool {
     if handle.is_null() || output.is_null() || frames > 65536 {
         return false;
     }
