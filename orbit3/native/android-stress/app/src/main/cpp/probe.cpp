@@ -170,7 +170,7 @@ std::string run(Control& control, int voices, int seconds, int requestedBuffer, 
     s << "{\"status\":\"" << (success ? "ok" : "error") << "\""
       << ",\"backend\":\"oboe\",\"audio_api\":" << api << ",\"sharing_mode\":" << sharing
       << ",\"output_device_id\":" << deviceId
-      << ",\"test_mode\":\"" << (mode == 2 ? "reference_880hz" : mode == 1 ? "boosted_stress" : "original_stress") << "\""
+      << ",\"test_mode\":\"" << (mode == 2 ? "reference_880hz" : mode == 1 ? "audible_stress_880hz" : "original_stress") << "\""
       << ",\"signal_peak\":" << probe->peak
       << ",\"signal_rms\":" << (probe->frames ? std::sqrt(probe->sumSquares / probe->frames) : 0.0)
       << ",\"nonzero_samples\":" << probe->nonzeroSamples
