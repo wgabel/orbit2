@@ -3,9 +3,8 @@ use orbit_core::edits::{apply_batch, create_patch, list_nodes, Edit};
 use orbit_core::graph::Patch;
 use orbit_core::{execute, Command};
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{self, BufReader, Write};
 use std::path::PathBuf;
-use std::io::{self, Write};
 use std::process::ExitCode;
 
 #[derive(Parser)]
@@ -24,14 +23,9 @@ enum CliCommand {
     /// Print the node catalog.
     Nodes,
     /// Validate a patch document.
-    Validate {
-        patch: PathBuf,
-    },
+    Validate { patch: PathBuf },
     /// Apply a JSON array of edits, emitting a new patch without modifying input files.
-    Batch {
-        patch: PathBuf,
-        edits: PathBuf,
-    },
+    Batch { patch: PathBuf, edits: PathBuf },
 }
 
 /// Owns the CLI transport only. Core command semantics remain in orbit-core.
