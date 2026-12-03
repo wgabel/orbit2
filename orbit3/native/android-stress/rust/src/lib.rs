@@ -1,5 +1,5 @@
 //! C ABI adapter: C++ owns the handle, Rust owns DSP state and scratch storage.
-use orbit_core::dsp::{Engine, SineAlgorithm};
+use orbit_core::dsp::{Engine, ExecutionMode, SineAlgorithm};
 use orbit_core::graph::NodeKind;
 use orbit_stress_common::workload;
 
@@ -12,7 +12,13 @@ pub struct Renderer {
 
 /// Allocate on the control thread. Null means invalid arguments or preparation failure.
 #[no_mangle]
-pub extern "C" fn orbit_create(voices: u32, rate: u32, mode: u32, algorithm: u32) -> *mut Renderer {
+pub extern "C" fn orbit_create(
+    voices: u32,
+    rate: u32,
+    mode: u32,
+    algorithm: u32,
+    execution: u32,
+) -> *mut Renderer {
     if !(1..=512).contains(&voices) || rate == 0 || mode > 2 || (mode == 2 && voices != 1) {
         return std::ptr::null_mut();
     }
@@ -38,13 +44,32 @@ pub extern "C" fn orbit_create(voices: u32, rate: u32, mode: u32, algorithm: u32
         1 => SineAlgorithm::InterpolatedTable,
         _ => return std::ptr::null_mut(),
     };
-    let Ok(engine) = Engine::prepare_with_sine(&patch, f64::from(rate), CHUNK, algorithm) else {
+    let execution = match execution {
+        0 => ExecutionMode::Separate,
+        1 => ExecutionMode::FusedChains,
+        _ => return std::ptr::null_mut(),
+    };
+    let Ok(engine) =
+        Engine::prepare_with_options(&patch, f64::from(rate), CHUNK, algorithm, execution)
+    else {
         return std::ptr::null_mut();
     };
     Box::into_raw(Box::new(Renderer {
         engine,
         scratch: [0.0; CHUNK],
     }))
+}
+
+/// Read-only preparation diagnostic before starting playback.
+///
+/// # Safety
+/// Handle must be live and exclusively accessible to the management thread.
+#[no_mangle]
+pub unsafe extern "C" fn orbit_fused_chain_count(handle: *const Renderer) -> u32 {
+    if handle.is_null() {
+        return 0;
+    }
+    unsafe { (*handle).engine.fused_chain_count() as u32 }
 }
 
 /// Render into caller-owned mono storage without allocating. Return false on invalid input.
@@ -93,7 +118,7 @@ mod tests {
 
     #[test]
     fn audible_stress_matches_reference_at_every_workload() {
-        let reference = orbit_create(1, 48000, 2, 0);
+        let reference = orbit_create(1, 48000, 2, 0, 0);
         assert!(!reference.is_null());
         let mut expected = [0.0_f32; 4800];
         // SAFETY: sole owner, valid output, no concurrent callbacks.
@@ -104,31 +129,31 @@ mod tests {
         let rms = (expected.iter().map(|s| s * s).sum::<f32>() / 4800.0).sqrt();
         assert!((rms - 0.15 / 2.0_f32.sqrt()).abs() < 1e-5);
 
-        for (algorithm, voices) in [0, 1]
-            .into_iter()
-            .flat_map(|algorithm| [1, 32, 128, 256, 512].map(|voices| (algorithm, voices)))
-        {
-            let handle = orbit_create(voices, 48000, 1, algorithm);
-            assert!(!handle.is_null());
-            let mut actual = [0.0_f32; 4800];
-            // SAFETY: sole owner, valid output, no concurrent callbacks.
-            unsafe {
-                assert_eq!((*handle).engine.kernel_count(), voices as usize * 3);
-                assert!(orbit_render(handle, actual.as_mut_ptr(), 4800));
-                orbit_destroy(handle);
-            }
-            let peak = actual.iter().map(|s| s.abs()).fold(0.0_f32, f32::max);
-            assert!((peak - 0.15).abs() < 1e-5);
-            for (sample, reference) in actual.iter().zip(expected) {
-                assert!((sample - reference).abs() < 1e-5);
+        for (algorithm, execution) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            for voices in [1, 32, 128, 256, 512] {
+                let handle = orbit_create(voices, 48000, 1, algorithm, execution);
+                assert!(!handle.is_null());
+                let mut actual = [0.0_f32; 4800];
+                // SAFETY: sole owner, valid output, no concurrent callbacks.
+                unsafe {
+                    assert_eq!((*handle).engine.kernel_count(), voices as usize * 3);
+                    assert_eq!(orbit_fused_chain_count(handle), voices * execution);
+                    assert!(orbit_render(handle, actual.as_mut_ptr(), 4800));
+                    orbit_destroy(handle);
+                }
+                let peak = actual.iter().map(|s| s.abs()).fold(0.0_f32, f32::max);
+                assert!((peak - 0.15).abs() < 1e-5);
+                for (sample, reference) in actual.iter().zip(expected) {
+                    assert!((sample - reference).abs() < 1e-5);
+                }
             }
         }
-        assert!(orbit_create(32, 48000, 2, 0).is_null());
+        assert!(orbit_create(32, 48000, 2, 0, 0).is_null());
     }
 
     #[test]
     fn bridge_preserves_signal_across_variable_blocks() {
-        let handle = orbit_create(4, 48000, 0, 0);
+        let handle = orbit_create(4, 48000, 0, 0, 0);
         assert!(!handle.is_null());
         let mut actual = [0.0; 257];
         let mut reference = Engine::prepare(&workload(4), 48000.0, 257).unwrap();

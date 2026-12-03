@@ -13,7 +13,8 @@
 #include <time.h>
 
 struct Renderer;
-extern "C" Renderer* orbit_create(uint32_t voices, uint32_t rate, uint32_t mode, uint32_t algorithm);
+extern "C" Renderer* orbit_create(uint32_t voices, uint32_t rate, uint32_t mode, uint32_t algorithm, uint32_t execution);
+extern "C" uint32_t orbit_fused_chain_count(const Renderer*);
 extern "C" bool orbit_render(Renderer*, float*, uint32_t frames);
 extern "C" void orbit_destroy(Renderer*);
 
@@ -134,10 +135,10 @@ std::string failure(const char* stage, int code) {
     return s.str();
 }
 
-std::string run(Control& control, int voices, int seconds, int requestedBuffer, int mode, int algorithm) {
+std::string run(Control& control, int voices, int seconds, int requestedBuffer, int mode, int algorithm, int execution) {
     if (voices < 1 || voices > 512 || seconds < 1 || seconds > 1800 ||
         requestedBuffer < 0 || requestedBuffer > 8192 || mode < 0 || mode > 2 ||
-        (mode == 2 && voices != 1) || algorithm < 0 || algorithm > 1) return failure("arguments", -1);
+        (mode == 2 && voices != 1) || algorithm < 0 || algorithm > 1 || execution < 0 || execution > 1) return failure("arguments", -1);
     auto probe = std::make_shared<Probe>();
     std::shared_ptr<oboe::AudioStream> stream;
     oboe::AudioStreamBuilder builder;
@@ -176,11 +177,12 @@ std::string run(Control& control, int voices, int seconds, int requestedBuffer, 
         }
     }
     const int buffer = stream->getBufferSizeInFrames();
-    probe->renderer = orbit_create(static_cast<uint32_t>(voices), static_cast<uint32_t>(probe->rate), static_cast<uint32_t>(mode), static_cast<uint32_t>(algorithm));
+    probe->renderer = orbit_create(static_cast<uint32_t>(voices), static_cast<uint32_t>(probe->rate), static_cast<uint32_t>(mode), static_cast<uint32_t>(algorithm), static_cast<uint32_t>(execution));
     if (!probe->renderer) {
         stream->close();
         return failure("prepare", -1);
     }
+    const auto fusedChains = orbit_fused_chain_count(probe->renderer);
     const auto initialXruns = stream->getXRunCount();
     const auto started = stream->requestStart();
     if (started != oboe::Result::OK) {
@@ -211,6 +213,8 @@ std::string run(Control& control, int voices, int seconds, int requestedBuffer, 
       << ",\"output_device_id\":" << deviceId
       << ",\"test_mode\":\"" << (mode == 2 ? "reference_880hz" : mode == 1 ? "audible_stress_880hz" : "original_stress") << "\""
       << ",\"sine_algorithm\":\"" << (algorithm == 0 ? "direct" : "interpolated_table") << "\""
+      << ",\"execution_mode\":\"" << (execution == 0 ? "separate" : "fused_chains") << "\""
+      << ",\"fused_chain_count\":" << fusedChains
       << ",\"signal_peak\":" << probe->peak
       << ",\"signal_rms\":" << (probe->frames ? std::sqrt(probe->sumSquares / probe->frames) : 0.0)
       << ",\"nonzero_samples\":" << probe->nonzeroSamples
@@ -265,8 +269,8 @@ Java_org_orbit3_stress_MainActivity_nativeCancel(JNIEnv*, jclass, jlong handle) 
 }
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_orbit3_stress_MainActivity_nativeRun(JNIEnv* env, jclass, jlong handle,
-                                             jint voices, jint seconds, jint buffer, jint mode, jint algorithm) {
-    const auto report = run(*reinterpret_cast<Control*>(handle), voices, seconds, buffer, mode, algorithm);
+                                             jint voices, jint seconds, jint buffer, jint mode, jint algorithm, jint execution) {
+    const auto report = run(*reinterpret_cast<Control*>(handle), voices, seconds, buffer, mode, algorithm, execution);
     return env->NewStringUTF(report.c_str());
 }
 extern "C" JNIEXPORT void JNICALL
