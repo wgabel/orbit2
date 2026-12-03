@@ -1,5 +1,5 @@
 //! Diagnostic release-mode benchmark; not a hard real-time deadline guarantee.
-use orbit_core::dsp::Engine;
+use orbit_core::dsp::{Engine, SineAlgorithm};
 use orbit_core::graph::{Connection, Endpoint, Node, NodeKind, Patch};
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -62,7 +62,13 @@ fn main() {
         .parse()
         .expect("integer voice count");
     assert!(matches!(voices, 1 | 32));
-    let mut engine = Engine::prepare(&workload(voices), f64::from(RATE), FRAMES).unwrap();
+    let mut engine = Engine::prepare_with_sine(
+        &workload(voices),
+        f64::from(RATE),
+        FRAMES,
+        SineAlgorithm::Direct,
+    )
+    .unwrap();
     let mut output = [0.0; FRAMES];
     let mut timings = Vec::with_capacity(BLOCKS);
     for _ in 0..WARMUP {

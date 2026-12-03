@@ -157,7 +157,8 @@ mod tests {
         let handle = orbit_create(4, 48000, 0, 0, 0);
         assert!(!handle.is_null());
         let mut actual = [0.0; 257];
-        let mut reference = Engine::prepare(&workload(4), 48000.0, 257).unwrap();
+        let mut reference =
+            Engine::prepare_with_sine(&workload(4), 48000.0, 257, SineAlgorithm::Direct).unwrap();
         let mut expected = [0.0; 257];
         reference.render(&mut expected).unwrap();
         // SAFETY: valid local buffers, sole owner, no concurrent callbacks.

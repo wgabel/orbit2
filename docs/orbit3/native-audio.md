@@ -165,3 +165,18 @@ Hosted release benchmark, CI run 47208605588: both strategies produced exactly e
 ## Mixed DSP workload comparison
 
 Run `cargo run --release -p orbit-core --features faust-instruments --example mixed_workload` from orbit3 with Faust installed. Compares current core defaults (direct sine, separate loops, dedicated scratch) against fixed-point table, fused eligible chains and reusable scratch. Uses distinct-frequency sine voices with periodically edited gains and physical Faust marimbas with staggered repeated strikes. Three workloads: 16/4, 64/16, 128/32 sine/marimba voices. Each voice has its own gain and output. All state, control targets and timing arrays are prepared before rendering; changes are applied at block boundaries. Alternate execution order, 256 warmup blocks, 3000 measured 128-frame blocks at 48 kHz. Timing includes periodic control updates and DSP, excludes output analysis. Validate finite output, nonzero mixed energy, expected fusion/scratch counts and maximum sample difference below 1e-5. Report mean/p95/p99/max, nominal budget misses, peak/RMS and buffer counts. This is an intentionally bounded mixed-kernel diagnostic, not a finished musical patch, filter/reverb/modulation engine, physical-device measurement or guarantee of realtime performance. No default changes. Existing Faust CI runs this release benchmark when its source or workflow changes; no new workflow. Results pending.
+
+## Mixed workload results and engine defaults
+
+PR #290 verified successfully. Two paired hosted release runs (47211514853 and 47212707826) compared original and optimized engines. All waveforms agreed within 5.22e-8 maximum absolute sample error. Scratch buffers decreased from 60/240/480 to two for the respective workloads.
+
+| Run | Sines / marimbas | Original mean ns | Optimized mean ns | Original p99 ns | Optimized p99 ns | Original / optimized budget misses |
+|---|---|---:|---:|---:|---:|---:|
+| 47211514853 | 16 / 4 | 204834.37 | 183422.97 | 228042 | 206800 | 0 / 0 |
+| 47211514853 | 64 / 16 | 814793.66 | 737517.81 | 880945 | 808136 | 0 / 0 |
+| 47211514853 | 128 / 32 | 1638517.55 | 1480401.21 | 1825229 | 1714934 | 0 / 0 |
+| 47212707826 | 16 / 4 | 267814.17 | 243104.27 | 293217 | 268410 | 0 / 0 |
+| 47212707826 | 64 / 16 | 1067016.51 | 972984.29 | 1230833 | 1161423 | 0 / 0 |
+| 47212707826 | 128 / 32 | 2119869.11 | 1928620.35 | 2270389 | 2089813 | 8 / 3 |
+
+Both runs show lower mean and p99 with optimization; largest workload exceeds half of the 2.667 ms nominal budget and the second run has deadline misses. Hosted timing is not a physical audio guarantee. Together with the Android oscillator comparisons and exact scratch reuse tests, this justifies adopting fixed-point sine, eligible isolated-chain fusion and lifetime-based scratch reuse as the current prototype defaults in Engine::prepare. Explicit comparison constructors retain the original independent/dedicated behavior, so historic benchmarks remain comparable. Windows and offline callers use the new default; Android diagnostic retains its explicit algorithm and execution selection with dedicated scratch to preserve past comparisons. The physical mixed workload and 30-minute native stability check remain open; this is a reversible implementation choice, not a final claim of production performance. Next advance offline throughput verification and GPU editor stress prototype rather than further optimizing identical oscillators.

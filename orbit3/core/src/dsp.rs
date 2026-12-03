@@ -243,17 +243,25 @@ pub struct Engine {
 impl Engine {
     /// Validates and prepares reachable nodes in dependency order. Mono outputs
     /// are summed without clipping. Unconnected inputs produce silence.
+    /// Defaults to measured fixed-point sine, eligible fusion and scratch reuse.
     /// Supports the current single-input, acyclic graph contract only.
     pub fn prepare(
         patch: &Patch,
         sample_rate: f64,
         max_frames: usize,
     ) -> Result<Self, PrepareError> {
-        Self::prepare_with_sine(patch, sample_rate, max_frames, SineAlgorithm::Direct)
+        Self::prepare_with_storage(
+            patch,
+            sample_rate,
+            max_frames,
+            SineAlgorithm::FixedPointTable,
+            ExecutionMode::FusedChains,
+            BufferMode::Reuse,
+        )
     }
 
     /// Selects the oscillator algorithm at preparation time, never in the
-    /// callback. Direct is the unchanged baseline; the table is experimental.
+    /// callback. Uses separate steps and dedicated scratch for comparisons.
     pub fn prepare_with_sine(
         patch: &Patch,
         sample_rate: f64,
@@ -628,6 +636,30 @@ mod tests {
     }
 
     #[test]
+    fn default_engine_uses_measured_optimizations() {
+        let mut engine = Engine::prepare(&patch(), 48000.0, 128).unwrap();
+        assert_eq!(engine.kernel_count(), 3);
+        assert_eq!(engine.fused_chain_count(), 1);
+        assert_eq!(engine.scratch_buffer_count(), 0);
+        let mut explicit = Engine::prepare_with_storage(
+            &patch(),
+            48000.0,
+            128,
+            SineAlgorithm::FixedPointTable,
+            ExecutionMode::FusedChains,
+            BufferMode::Reuse,
+        )
+        .unwrap();
+        let mut a = [0.0; 128];
+        let mut b = [0.0; 128];
+        for _ in 0..20 {
+            engine.render(&mut a).unwrap();
+            explicit.render(&mut b).unwrap();
+            assert_eq!(a, b);
+        }
+    }
+
+    #[test]
     fn schedules_reachable_nodes_and_preserves_phase() {
         let mut engine = Engine::prepare(&patch(), 48000.0, 4).unwrap();
         assert_eq!(engine.kernel_count(), 3);
@@ -680,7 +712,8 @@ mod tests {
     #[test]
     fn table_matches_direct_across_blocks_and_frequency_changes() {
         for rate in [44100.0, 48000.0] {
-            let mut direct = Engine::prepare(&patch(), rate, 257).unwrap();
+            let mut direct =
+                Engine::prepare_with_sine(&patch(), rate, 257, SineAlgorithm::Direct).unwrap();
             let mut table =
                 Engine::prepare_with_sine(&patch(), rate, 257, SineAlgorithm::InterpolatedTable)
                     .unwrap();
