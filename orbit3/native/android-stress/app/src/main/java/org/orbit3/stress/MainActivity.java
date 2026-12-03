@@ -17,7 +17,7 @@ import android.widget.TextView;
 public final class MainActivity extends Activity {
     static { System.loadLibrary("orbit_probe"); }
     private static native long nativeCreate();
-    private static native String nativeRun(long handle, int voices, int seconds, int buffer, int mode);
+    private static native String nativeRun(long handle, int voices, int seconds, int buffer, int mode, int algorithm);
     private static native void nativeCancel(long handle);
     private static native void nativeDestroy(long handle);
 
@@ -50,6 +50,10 @@ public final class MainActivity extends Activity {
         audible.setText("Audible stress tone (880 Hz)");
         audible.setChecked(true);
         content.addView(audible);
+        CheckBox table = new CheckBox(this);
+        table.setText("Use interpolated sine table");
+        table.setChecked(true);
+        content.addView(table);
         reference = new Button(this);
         reference.setText("Play reference tone (5 seconds)");
         content.addView(reference);
@@ -74,12 +78,12 @@ public final class MainActivity extends Activity {
                 int frames = Integer.parseInt(buffer.getText().toString());
                 if (n < 1 || n > 512 || duration < 1 || duration > 1800 || frames < 0 || frames > 8192)
                     throw new IllegalArgumentException();
-                launch(n, duration, frames, audible.isChecked() ? 1 : 0);
+                launch(n, duration, frames, audible.isChecked() ? 1 : 0, table.isChecked() ? 1 : 0);
             } catch (IllegalArgumentException ex) {
                 report.setText("Enter values within the displayed ranges.");
             }
         });
-        reference.setOnClickListener(v -> launch(1, 5, 0, 2));
+        reference.setOnClickListener(v -> launch(1, 5, 0, 2, table.isChecked() ? 1 : 0));
         stop.setOnClickListener(v -> cancel());
         copy.setOnClickListener(v -> {
             ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -98,7 +102,7 @@ public final class MainActivity extends Activity {
         return input;
     }
 
-    private void launch(int voices, int seconds, int buffer, int mode) {
+    private void launch(int voices, int seconds, int buffer, int mode, int algorithm) {
         if (handle != 0) return;
         final long current = nativeCreate();
         handle = current;
@@ -108,7 +112,7 @@ public final class MainActivity extends Activity {
         report.setText("Playing…");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         new Thread(() -> {
-            String result = nativeRun(current, voices, seconds, buffer, mode);
+            String result = nativeRun(current, voices, seconds, buffer, mode, algorithm);
             runOnUiThread(() -> {
                 nativeDestroy(current);
                 handle = 0;
