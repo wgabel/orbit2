@@ -544,6 +544,51 @@ mod tests {
     }
 
     #[test]
+    fn fusion_preserves_samples_controls_and_fanout() {
+        let original = patch();
+        let mut shared = original.clone();
+        let mut extra = shared.nodes.iter().find(|n| n.id == "out").unwrap().clone();
+        extra.id = "out2".into();
+        shared.nodes.push(extra);
+        let mut edge = shared.connections[1].clone();
+        edge.to.node = "out2".into();
+        shared.connections.push(edge);
+        for (document, count) in [(&original, 1), (&shared, 0)] {
+            for algorithm in [SineAlgorithm::Direct, SineAlgorithm::InterpolatedTable] {
+                let mut baseline =
+                    Engine::prepare_with_sine(document, 48000.0, 257, algorithm).unwrap();
+                let mut fused = Engine::prepare_with_options(
+                    document,
+                    48000.0,
+                    257,
+                    algorithm,
+                    ExecutionMode::FusedChains,
+                )
+                .unwrap();
+                assert_eq!(fused.fused_chain_count(), count);
+                assert_eq!(fused.kernel_count(), baseline.kernel_count());
+                let a = baseline.parameter_target("osc", "frequency").unwrap();
+                let b = fused.parameter_target("osc", "frequency").unwrap();
+                let ga = baseline.parameter_target("gain", "gain").unwrap();
+                let gb = fused.parameter_target("gain", "gain").unwrap();
+                for (i, size) in [0, 17, 128, 257, 3].into_iter().cycle().take(50).enumerate() {
+                    let frequency = 110.0 + i as f64 * 333.0;
+                    let gain = i as f64 / 20.0;
+                    baseline.set_parameter(a, frequency).unwrap();
+                    fused.set_parameter(b, frequency).unwrap();
+                    baseline.set_parameter(ga, gain).unwrap();
+                    fused.set_parameter(gb, gain).unwrap();
+                    let mut x = [0.0; 257];
+                    let mut y = [0.0; 257];
+                    baseline.render(&mut x[..size]).unwrap();
+                    fused.render(&mut y[..size]).unwrap();
+                    assert_eq!(x, y);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn empty_patch_renders_silence() {
         let mut engine = Engine::prepare(&Patch::default(), 48000.0, 4).unwrap();
         let mut output = [1.0; 4];
