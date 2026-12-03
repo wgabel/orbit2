@@ -3,6 +3,7 @@
 
 pub mod edits;
 pub mod graph;
+pub mod session;
 
 use serde::{Deserialize, Serialize};
 
