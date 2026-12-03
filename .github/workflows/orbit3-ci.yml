@@ -3,6 +3,12 @@ name: Orbit 3 CI
 on:
   pull_request:
     branches: [orbit3-beta]
+  push:
+    branches: [orbit3-beta]
+    paths:
+      - 'orbit3/editor/**'
+      - '!orbit3/editor/**/*.md'
+      - '.github/workflows/orbit3-ci.yml'
   workflow_dispatch:
 
 permissions:
@@ -28,6 +34,7 @@ jobs:
         id: scope
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
         run: |
           python3 - <<'PY'
           import os, subprocess
@@ -52,14 +59,18 @@ jobs:
               or p == ".github/workflows/orbit3-ci.yml"
               for p in (paths or [])
           )
+          # Push events are publication-only and already path-filtered.
+          # Rebuild and smoke-test the exact merged web sources, not Rust.
+          publication_push = os.environ["EVENT"] == "push"
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              print(f"rust={str(rust).lower()}", file=out)
+              print(f"rust={str(rust and not publication_push).lower()}", file=out)
               bench = paths is None or "orbit3/core/examples/buffer_reuse.rs" in paths
-              print(f"buffer_benchmark={str(bench).lower()}", file=out)
+              print(f"buffer_benchmark={str(bench and not publication_push).lower()}", file=out)
               offline = paths is None or "orbit3/core/examples/offline_duration.rs" in paths
-              print(f"offline_benchmark={str(offline).lower()}", file=out)
-              editor = paths is None or any(
-                  p.startswith("orbit3/editor/") and not p.lower().endswith(".md")
+              print(f"offline_benchmark={str(offline and not publication_push).lower()}", file=out)
+              editor = publication_push or paths is None or any(
+                  (p.startswith("orbit3/editor/") and not p.lower().endswith(".md"))
+                  or p == ".github/workflows/orbit3-ci.yml"
                   for p in (paths or [])
               )
               print(f"editor={str(editor).lower()}", file=out)
@@ -121,3 +132,76 @@ jobs:
           name: orbit3-gpu-editor
           path: orbit3/editor/dist/
           if-no-files-found: error
+      - name: Record published beta identity
+        if: steps.scope.outputs.editor == 'true' && github.ref == 'refs/heads/orbit3-beta' && github.event_name != 'pull_request'
+        working-directory: orbit3/editor
+        run: |
+          python3 -c 'import json, os; print(json.dumps({"application":"orbit3","commit":os.environ["GITHUB_SHA"]}))' > dist/orbit3-build.json
+          test -s dist/index.html
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.scope.outputs.editor == 'true' && github.ref == 'refs/heads/orbit3-beta' && github.event_name != 'pull_request'
+        with:
+          path: orbit3/editor/dist
+
+  deploy:
+    needs: verify
+    if: github.ref == 'refs/heads/orbit3-beta' && github.event_name != 'pull_request' && needs.verify.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check that the verified web inputs are current
+        id: current-beta
+        run: |
+          git fetch --no-tags origin +refs/heads/orbit3-beta:refs/remotes/origin/orbit3-beta
+          latest="$(git rev-parse refs/remotes/origin/orbit3-beta)"
+          if git diff --quiet "$GITHUB_SHA" "$latest" -- orbit3/editor .github/workflows/orbit3-ci.yml ':(exclude,glob)orbit3/editor/**/*.md'; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "A newer beta web build supersedes this deployment."
+          fi
+      - uses: actions/configure-pages@v5
+        if: steps.current-beta.outputs.deploy == 'true'
+      - name: Publish Orbit 3 beta at the existing Pages root
+        id: deployment
+        if: steps.current-beta.outputs.deploy == 'true'
+        uses: actions/deploy-pages@v4
+      - name: Verify the public HTTPS build identity
+        if: steps.current-beta.outputs.deploy == 'true'
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request
+          url = os.environ["PAGE_URL"].rstrip("/") + "/orbit3-build.json"
+          expected = {"application": "orbit3", "commit": os.environ["GITHUB_SHA"]}
+          if not url.startswith("https://"):
+              raise RuntimeError("Pages must be served over HTTPS")
+          for attempt in range(12):
+              try:
+                  request = urllib.request.Request(
+                      f"{url}?check={time.time_ns()}",
+                      headers={"Cache-Control": "no-cache"},
+                  )
+                  with urllib.request.urlopen(request, timeout=10) as response:
+                      if json.load(response) == expected:
+                          print("Verified live Orbit 3 build:", expected["commit"])
+                          break
+              except (OSError, ValueError) as error:
+                  print("Publication check:", error)
+              if attempt == 11:
+                  raise RuntimeError("Published beta build identity not confirmed")
+              time.sleep(5)
+          PY
