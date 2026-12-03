@@ -32,9 +32,17 @@ pub enum ParameterError {
 }
 
 enum Kernel {
-    Sine { phase: f64, step: f64 },
-    Gain { input: Option<usize>, gain: f32 },
-    Output { input: Option<usize> },
+    Sine {
+        phase: f64,
+        step: f64,
+    },
+    Gain {
+        input: Option<usize>,
+        gain: f32,
+    },
+    Output {
+        input: Option<usize>,
+    },
     #[cfg(feature = "faust-instruments")]
     Marimba(Box<Marimba>),
 }
