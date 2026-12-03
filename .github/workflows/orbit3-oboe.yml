@@ -36,6 +36,9 @@ jobs:
         with:
           gradle-version: '8.9'
       - uses: android-actions/setup-android@v3
+        with:
+          # Override the obsolete default package named 'tools'.
+          packages: 'platform-tools'
       - name: Configure SDK and Rust
         run: |
           sdkmanager "platforms;android-35" "ndk;$NDK_VERSION" "cmake;3.22.1"
