@@ -99,3 +99,24 @@ At 128 voices the table lowers mean wall duration by 27.8%, p99 wall by 57.4%, p
 ## Android v0.4: controlled loop fusion
 
 Enable the sine table and use the same audible 880 Hz workload, buffer and duration. Toggle Combine oscillator/gain/output loops to compare separate processing and fused chains. Preparation recognizes only contiguous oscillator → gain → output triples whose oscillator and gain each have exactly one reachable consumer. Fan-out, other topologies and physical instruments use the ordinary schedule. Original kernel identities, parameter targets, phase state, output summation order and independent oscillator calculations are retained. The fused loop calculates one sample, multiplies by gain and adds directly to the mono destination. It does not read or write intermediate sample buffers for that triple; buffers remain allocated in both modes to isolate the loop/traffic change. No graph changes, runtime compilation, identical-oscillator merging or buffer reuse allocator are introduced. Core default remains separate/direct. Android defaults to table/fused. Reports identify execution_mode and fused_chain_count; for the stress graph expect N fused chains or zero in separate mode. Tests check identical samples across parameter changes and block lengths, fan-out fallback, all four strategy combinations without allocations, and reference equivalence at multiple voice counts. Physical performance unverified until repeated same-device measurements. Compare 256 voices, 10 seconds, default buffer, with fusion off/on; then test 300/512 as headroom permits. Buffer lifetime reuse is a separate follow-up.
+
+
+## Physical Android v0.4 loop fusion comparison (2026-12-03)
+
+Four owner-provided reports using the successful Android build from PR #285 (run 47204369735). Identical audible_stress_880hz waveform, interpolated_table, AAudio shared low-latency, output device 3, 48000 Hz mono, 256-frame bursts and callback sizes, capacity 2048, actual buffer 512, requested buffer 0, requested duration 10 seconds. All runs completed without cancellation, nonfinite samples, render/stream errors or stop/close errors; peak 0.15 and RMS 0.106066. Per-run acoustic observations, temperature and CPU frequency not supplied.
+
+| Execution | Voices | Fused chains | Elapsed s | Callbacks | Frames | Nonzero samples | Wall mean ns | Wall p95 upper ns | Wall p99 upper ns | Wall max ns | Wall misses | Render mean ns | Render max ns | Xruns |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Separate | 300 | 0 | 10.017 | 1852 | 474112 | 472531 | 3835640 | 8020000 | 8190000 | 9028923 | 479 | 3813920 | 8985000 | 16 |
+| Fused | 300 | 300 | 10.0087 | 1865 | 477440 | 475848 | 3817290 | 6360000 | 6640000 | 7957308 | 522 | 3792860 | 7887770 | 0 |
+| Fused | 350 | 350 | 10.0019 | 1864 | 477184 | 475593 | 3854650 | 7340000 | 7560000 | 8053153 | 514 | 3833790 | 8004923 | 1 |
+| Fused | 365 | 365 | 10.0041 | 1858 | 475648 | 474062 | 3945550 | 7640000 | 7860000 | 8304308 | 524 | 3924610 | 8258769 | 5 |
+
+| Execution | Voices | CPU samples | CPU mean ns | CPU p95 upper ns | CPU p99 upper ns | CPU max ns | CPU misses | Off-CPU mean estimate ns | Off-CPU max estimate ns |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Separate | 300 | 1852 | 3719540 | 7800000 | 7830000 | 7937074 | 452 | 116100 | 1742077 |
+| Fused | 300 | 1865 | 3693360 | 6120000 | 6200000 | 7760384 | 490 | 123932 | 1317693 |
+| Fused | 350 | 1864 | 3737950 | 7130000 | 7150000 | 7454384 | 490 | 116695 | 1194692 |
+| Fused | 365 | 1858 | 3823480 | 7430000 | 7450000 | 7490078 | 497 | 122069 | 1336540 |
+
+At 300 voices fusion reduced wall p99 18.9%, CPU p99 20.8%, and reported xruns 16 to 0; CPU mean decreased only 0.7%. Wall misses increased from 479 to 522 (28.0% of fused callbacks), so no sustained headroom claim. 350 and 365 voices report 1 and 5 xruns respectively. Highest tested zero-xrun workload progressed from 64 direct to 256 table to 300 table/fused, a 4.6875x ratio of observed short-run workload counts, not a measured sustained capacity or pure throughput multiplier. Buffering and CPU scaling may affect the results. Next measure buffer lifetime reuse on graphs that cannot be fused, while preserving the fused baseline. For the isolated stress graph, all intermediates already bypass memory during fused rendering; removing their allocations is a memory footprint improvement, not necessarily a meaningful callback speedup. Additional promising work is fixed-point phase accumulation and interpolation, compared against the existing table oscillator with equal graph and execution settings. Keep the 30-minute physical check open.
