@@ -29,3 +29,34 @@ test("static and dynamic GPU workloads initialize and measure", async ({ page })
   console.log("GPU diagnostic (software WebGL):", JSON.stringify(result));
   expect(errors).toEqual([]);
 });
+
+test("WebGPU selection reports actual backend and explicit fallback", async ({ page }) => {
+  // Deterministic compatibility scenario even when CI exposes a software adapter.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+  });
+  await page.goto("/?renderer=webgpu&workload=dynamic");
+  const status = page.locator("#status");
+  await expect(status).toHaveAttribute("data-ready", "true", { timeout: 20000 });
+  await expect(status).toHaveAttribute("data-renderer", "webgl");
+  await expect(status).toHaveAttribute("data-requested-renderer", "webgpu");
+  await expect(status).toContainText("WEBGL (fallback from WEBGPU)");
+  await expect(page.getByLabel("Renderer")).toHaveValue("webgpu");
+  await expect(status).toContainText("500 nodes");
+  await page.getByLabel("Renderer").selectOption("webgl");
+  await expect(status).toHaveAttribute("data-requested-renderer", "webgl");
+  await expect(status).toHaveAttribute("data-ready", "true");
+  await expect(status).toContainText("500 nodes");
+});
+
+test("WebGPU request initializes supported renderer or reports fallback", async ({ page }) => {
+  await page.goto("/?renderer=webgpu");
+  const status = page.locator("#status");
+  await expect(status).toHaveAttribute("data-ready", "true", { timeout: 20000 });
+  await expect(status).toHaveAttribute("data-requested-renderer", "webgpu");
+  await expect(status).toHaveAttribute("data-renderer", /^(webgpu|webgl)$/);
+  const actual = await status.getAttribute("data-renderer");
+  if (actual === "webgl") await expect(status).toContainText("fallback from WEBGPU");
+  else await expect(status).toContainText("WEBGPU · 1000 nodes");
+  console.log("WebGPU request on CI: actual renderer =", actual);
+});
