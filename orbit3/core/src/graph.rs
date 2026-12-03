@@ -190,7 +190,10 @@ impl Patch {
     pub fn validate(&self) -> Result<(), ValidationError> {
         use ErrorCode::*;
         if self.schema_version != PATCH_VERSION {
-            return Err(ValidationError::new(UnsupportedVersion, "unsupported patch schema"));
+            return Err(ValidationError::new(
+                UnsupportedVersion,
+                "unsupported patch schema",
+            ));
         }
         let mut nodes = BTreeMap::new();
         for node in &self.nodes {
@@ -213,15 +216,23 @@ impl Patch {
         let mut indegree: BTreeMap<&str, usize> = nodes.keys().map(|&id| (id, 0)).collect();
         let mut outgoing: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for edge in &self.connections {
-            let from = nodes.get(edge.from.node.as_str()).ok_or_else(|| {
-                ValidationError::new(UnknownNode, &edge.from.node)
-            })?;
-            let to = nodes.get(edge.to.node.as_str()).ok_or_else(|| {
-                ValidationError::new(UnknownNode, &edge.to.node)
-            })?;
-            let output = from.spec().outputs.iter().find(|p| p.id == edge.from.port)
+            let from = nodes
+                .get(edge.from.node.as_str())
+                .ok_or_else(|| ValidationError::new(UnknownNode, &edge.from.node))?;
+            let to = nodes
+                .get(edge.to.node.as_str())
+                .ok_or_else(|| ValidationError::new(UnknownNode, &edge.to.node))?;
+            let output = from
+                .spec()
+                .outputs
+                .iter()
+                .find(|p| p.id == edge.from.port)
                 .ok_or_else(|| ValidationError::new(UnknownPort, &edge.from.port))?;
-            let input = to.spec().inputs.iter().find(|p| p.id == edge.to.port)
+            let input = to
+                .spec()
+                .inputs
+                .iter()
+                .find(|p| p.id == edge.to.port)
                 .ok_or_else(|| ValidationError::new(UnknownPort, &edge.to.port))?;
             if output.signal != input.signal {
                 return Err(ValidationError::new(SignalMismatch, "incompatible signals"));
@@ -233,10 +244,16 @@ impl Patch {
                 return Err(ValidationError::new(OccupiedInput, "input already connected"));
             }
             *indegree.get_mut(edge.to.node.as_str()).expect("validated node") += 1;
-            outgoing.entry(edge.from.node.as_str()).or_default().push(edge.to.node.as_str());
+            outgoing
+                .entry(edge.from.node.as_str())
+                .or_default()
+                .push(edge.to.node.as_str());
         }
         // Iterative topological validation avoids recursion on deep user graphs.
-        let mut ready: Vec<&str> = indegree.iter().filter_map(|(&id, &n)| (n == 0).then_some(id)).collect();
+        let mut ready: Vec<&str> = indegree
+            .iter()
+            .filter_map(|(&id, &n)| (n == 0).then_some(id))
+            .collect();
         let mut visited = 0;
         while let Some(id) = ready.pop() {
             visited += 1;
@@ -260,24 +277,38 @@ mod tests {
     use super::*;
 
     fn node(id: &str, kind: NodeKind) -> Node {
-        Node { id: id.into(), kind, parameters: BTreeMap::new() }
+        Node {
+            id: id.into(),
+            kind,
+            parameters: BTreeMap::new(),
+        }
     }
 
     fn edge(from: &str, to: &str) -> Connection {
         Connection {
-            from: Endpoint { node: from.into(), port: "audio_out".into() },
-            to: Endpoint { node: to.into(), port: "audio_in".into() },
+            from: Endpoint {
+                node: from.into(),
+                port: "audio_out".into(),
+            },
+            to: Endpoint {
+                node: to.into(),
+                port: "audio_in".into(),
+            },
         }
     }
 
     #[test]
     fn valid_patch_round_trips() {
         let patch = Patch {
-            nodes: vec![node("osc", NodeKind::Oscillator), node("out", NodeKind::Output)],
+            nodes: vec![
+                node("osc", NodeKind::Oscillator),
+                node("out", NodeKind::Output),
+            ],
             connections: vec![edge("osc", "out")],
             ..Patch::default()
         };
-        let decoded: Patch = serde_json::from_str(&serde_json::to_string(&patch).unwrap()).unwrap();
+        let decoded: Patch =
+            serde_json::from_str(&serde_json::to_string(&patch).unwrap()).unwrap();
         assert_eq!(decoded, patch);
         assert!(decoded.validate().is_ok());
     }
@@ -295,7 +326,10 @@ mod tests {
         assert_eq!(patch.validate().unwrap_err().code, ErrorCode::UnknownNode);
         patch.connections.clear();
         patch.nodes[0].parameters.insert("gain".into(), f64::NAN);
-        assert_eq!(patch.validate().unwrap_err().code, ErrorCode::ParameterOutOfRange);
+        assert_eq!(
+            patch.validate().unwrap_err().code,
+            ErrorCode::ParameterOutOfRange
+        );
         patch.nodes[0].parameters.clear();
         patch.nodes.push(node("a", NodeKind::Output));
         assert_eq!(patch.validate().unwrap_err().code, ErrorCode::DuplicateNode);
