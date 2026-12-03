@@ -11,6 +11,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 ARCH = Path(__file__).with_name("architecture.cpp")
+RUST_ARCH = Path(__file__).with_name("rust_architecture.rs")
+VOICE = Path(__file__).with_name("voice.dsp")
 
 
 def run(*args):
@@ -28,6 +30,22 @@ def check(result, voices):
     assert 0 <= result["p95_ns"] <= result["p99_ns"] <= result["max_ns"], result
 
 
+def build_rust_voice(work):
+    """Compile a single reusable Faust voice into an isolated Rust executable."""
+    crate = work / "rust-voice"
+    (crate / "src").mkdir(parents=True)
+    (crate / "Cargo.toml").write_text(
+        '[package]\nname = "faust-voice-baseline"\nversion = "0.1.0"\nedition = "2021"\n'
+        '[dependencies]\nlibm = "0.2"\nnum-traits = "0.2"\nserde_json = "1"\n',
+        encoding="utf-8",
+    )
+    run("faust", "-lang", "rust", "-rnt", "-cn", "BenchmarkVoice",
+        "-a", str(RUST_ARCH), str(VOICE), "-o", str(crate / "src/main.rs"))
+    subprocess.run(["cargo", "build", "--release", "--manifest-path",
+                    str(crate / "Cargo.toml")], cwd=ROOT, check=True)
+    return crate / "target/release/faust-voice-baseline"
+
+
 def main():
     report = {"rustc": run("rustc", "--version").strip(),
               "faust": run("faust", "--version").strip(),
@@ -37,6 +55,7 @@ def main():
                     "--example", "dsp_baseline"], cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
+        rust_voice = build_rust_voice(work)
         for voices in (1, 32):
             source = work / "workload.dsp"
             source.write_text(
@@ -52,10 +71,14 @@ def main():
                 str(generated), "-o", str(executable))
             rust = json.loads(run(str(ROOT / "target/release/examples/dsp_baseline"), str(voices)))
             faust = json.loads(run(str(executable)))
+            hybrid = json.loads(run(str(rust_voice), str(voices)))
             check(rust, voices)
             check(faust, voices)
+            check(hybrid, voices)
             report["cases"].append({"voices": voices, "rust": rust, "faust": faust,
-                                    "rust_over_faust_mean": rust["mean_ns"] / faust["mean_ns"]})
+                                    "hybrid": hybrid,
+                                    "rust_over_faust_mean": rust["mean_ns"] / faust["mean_ns"],
+                                    "rust_over_hybrid_mean": rust["mean_ns"] / hybrid["mean_ns"]})
     print(json.dumps(report, indent=2))
 
 
