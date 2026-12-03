@@ -222,6 +222,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         "{}",
         serde_json::json!({
         "backend": "wasapi_shared_cpal",
+        "sine_algorithm": "fixed_point_table",
+        "execution_mode": "fused_chains",
+        "buffer_mode": "reuse",
         "device": device.name()?,
         "sample_rate": config.sample_rate.0,
         "channels": config.channels,
