@@ -2,7 +2,7 @@
 
 - [x] O3-01 — Mandatory architecture, agent entry point and roadmap
 - [x] O3-02a — Selective PR CI
-- [ ] O3-02b — Safe GitHub Pages beta deployment
+- [ ] O3-02b — Direct GitHub Pages beta deployment (in review)
 - [x] O3-03 — Rust workspace, core and CLI bootstrap
 - [x] O3-04 — Typed graph, node catalog, validation and patch serialization
 - [x] O3-05a — Patch commands and transactional batches
@@ -25,7 +25,7 @@
 - [x] O3-08a — Offline WAV renderer and CLI
 - [x] O3-08b — Long-duration offline performance benchmark
 - [x] O3-09a — GPU canvas static/dynamic stress prototype
-- [ ] O3-09b.1 — Camera gestures, renderer selection and copyable device diagnostics (in review)
+- [x] O3-09b.1 — Camera gestures, renderer selection and copyable device diagnostics
 - [ ] O3-09b.2 — WebGL/WebGPU physical-device comparison and renderer selection
 - [ ] O3-09b.3 — GPU editor labels, detail levels and gesture measurements
 - [ ] O3-10 — Transport, modulation, sequencing and composites
