@@ -1,5 +1,5 @@
 //! Dedicated integration test: count heap operations on the rendering thread only.
-use orbit_core::dsp::{Engine, ExecutionMode, SineAlgorithm};
+use orbit_core::dsp::{BufferMode, Engine, ExecutionMode, SineAlgorithm};
 use orbit_core::graph::Patch;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -74,7 +74,8 @@ fn render_and_parameter_changes_do_not_touch_heap() {
         (SineAlgorithm::FixedPointTable, ExecutionMode::FusedChains),
     ] {
         let mut engine =
-            Engine::prepare_with_options(&patch, 48000.0, 128, algorithm, mode).unwrap();
+            Engine::prepare_with_storage(&patch, 48000.0, 128, algorithm, mode, BufferMode::Reuse)
+                .unwrap();
         let frequency = engine.parameter_target("osc", "frequency").unwrap();
         let gain = engine.parameter_target("gain", "gain").unwrap();
         let mut output = [0.0; 128];
