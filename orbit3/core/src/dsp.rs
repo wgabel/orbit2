@@ -32,11 +32,12 @@ pub enum ParameterError {
 }
 
 /// Selectable oscillator calculation for controlled performance comparisons.
-/// Both strategies preserve the same independent phase and parameter state.
+/// All strategies preserve the same independent phase and parameter state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SineAlgorithm {
     Direct,
     InterpolatedTable,
+    FixedPointTable,
 }
 
 /// Execution strategy selected during preparation, not during parameter edits.
@@ -52,7 +53,15 @@ enum RenderStep {
     SineGainOutput(usize),
 }
 
-const TABLE_SIZE: usize = 4096;
+const TABLE_BITS: u32 = 12;
+const TABLE_SIZE: usize = 1 << TABLE_BITS;
+const PHASE_SCALE: f64 = 18446744073709551616.0; // 2^64
+
+/// Convert a validated nonnegative frequency ratio (below Nyquist) once,
+/// outside the sample loop. Rounding error is at most half a phase unit.
+fn fixed_step(ratio: f64) -> u64 {
+    (ratio * PHASE_SCALE).round() as u64
+}
 
 /// Immutable table owned by a prepared engine, shared by its oscillator kernels.
 /// Preparation allocates; lookup performs no allocation or synchronization.
@@ -82,12 +91,29 @@ impl SineTable {
         let left = self.0[index];
         left + (self.0[index + 1] - left) * fraction
     }
+
+    /// The high bits address the table; the next 24 bits interpolate.
+    /// Integer overflow wraps phase exactly once per cycle.
+    #[inline]
+    fn sample_fixed(&self, phase: u64) -> f32 {
+        const FRACTION_BITS: u32 = 24;
+        let index = (phase >> (64 - TABLE_BITS)) as usize;
+        let fraction_bits =
+            (phase >> (64 - TABLE_BITS - FRACTION_BITS)) & ((1 << FRACTION_BITS) - 1);
+        let fraction = fraction_bits as f32 * (1.0 / (1 << FRACTION_BITS) as f32);
+        let left = self.0[index];
+        left + (self.0[index + 1] - left) * fraction
+    }
 }
 
 enum Kernel {
     Sine {
         phase: f64,
         step: f64,
+    },
+    FixedSine {
+        phase: u64,
+        step: u64,
     },
     Gain {
         input: Option<usize>,
@@ -126,7 +152,7 @@ fn render_steps(kernels: &[Kernel], mode: ExecutionMode) -> Vec<RenderStep> {
             && matches!(
                 kernels.get(i..i + 3),
                 Some([
-                    Kernel::Sine { .. },
+                    Kernel::Sine { .. } | Kernel::FixedSine { .. },
                     Kernel::Gain { input: Some(a), .. },
                     Kernel::Output { input: Some(b) }
                 ]) if *a == i && *b == i + 1
@@ -231,9 +257,16 @@ impl Engine {
                         if frequency >= sample_rate / 2.0 {
                             return Err(PrepareError::FrequencyAboveNyquist);
                         }
-                        Kernel::Sine {
-                            phase: 0.0,
-                            step: frequency / sample_rate,
+                        if algorithm == SineAlgorithm::FixedPointTable {
+                            Kernel::FixedSine {
+                                phase: 0,
+                                step: fixed_step(frequency / sample_rate),
+                            }
+                        } else {
+                            Kernel::Sine {
+                                phase: 0.0,
+                                step: frequency / sample_rate,
+                            }
                         }
                     }
                     NodeKind::Gain => Kernel::Gain {
@@ -267,7 +300,9 @@ impl Engine {
             max_frames,
             sine_table: match algorithm {
                 SineAlgorithm::Direct => None,
-                SineAlgorithm::InterpolatedTable => Some(SineTable::new()),
+                SineAlgorithm::InterpolatedTable | SineAlgorithm::FixedPointTable => {
+                    Some(SineTable::new())
+                }
             },
             sample_rate,
             indices: indices
@@ -282,7 +317,7 @@ impl Engine {
     pub fn parameter_target(&self, node: &str, parameter: &str) -> Option<ParameterTarget> {
         let index = *self.indices.get(node)?;
         let kind = match self.kernels.get(index)? {
-            Kernel::Sine { .. } => NodeKind::Oscillator,
+            Kernel::Sine { .. } | Kernel::FixedSine { .. } => NodeKind::Oscillator,
             Kernel::Gain { .. } => NodeKind::Gain,
             Kernel::Output { .. } => return None,
             #[cfg(feature = "faust-instruments")]
@@ -325,6 +360,12 @@ impl Engine {
                 }
                 *step = value / self.sample_rate;
             }
+            (Some(Kernel::FixedSine { step, .. }), NodeKind::Oscillator) => {
+                if value >= self.sample_rate / 2.0 {
+                    return Err(ParameterError::FrequencyAboveNyquist);
+                }
+                *step = fixed_step(value / self.sample_rate);
+            }
             (Some(Kernel::Gain { gain, .. }), NodeKind::Gain) => *gain = value as f32,
             #[cfg(feature = "faust-instruments")]
             (Some(Kernel::Marimba(model)), NodeKind::Marimba) => match spec.id {
@@ -352,25 +393,37 @@ impl Engine {
                 RenderStep::SineGainOutput(index) => {
                     // The preparation schedule proves these three indices form
                     // an isolated chain. Keep phase and gain in original slots.
-                    let [Kernel::Sine { phase, step }, Kernel::Gain { gain, .. }, Kernel::Output { .. }] =
+                    let [oscillator, Kernel::Gain { gain, .. }, Kernel::Output { .. }] =
                         &mut self.kernels[index..index + 3]
                     else {
                         unreachable!("invalid prepared render step");
                     };
-                    if let Some(table) = &self.sine_table {
-                        for sample in output.iter_mut() {
-                            *sample += table.sample(*phase) * *gain;
-                            *phase += *step;
-                            if *phase >= 1.0 {
-                                *phase -= 1.0;
+                    match oscillator {
+                        Kernel::FixedSine { phase, step } => {
+                            let table = self.sine_table.as_ref().expect("fixed sine table");
+                            for sample in output.iter_mut() {
+                                *sample += table.sample_fixed(*phase) * *gain;
+                                *phase = phase.wrapping_add(*step);
                             }
                         }
-                    } else {
-                        for sample in output.iter_mut() {
-                            let sine = (*phase * std::f64::consts::TAU).sin() as f32;
-                            *sample += sine * *gain;
-                            *phase = (*phase + *step).fract();
+                        Kernel::Sine { phase, step } => {
+                            if let Some(table) = &self.sine_table {
+                                for sample in output.iter_mut() {
+                                    *sample += table.sample(*phase) * *gain;
+                                    *phase += *step;
+                                    if *phase >= 1.0 {
+                                        *phase -= 1.0;
+                                    }
+                                }
+                            } else {
+                                for sample in output.iter_mut() {
+                                    let sine = (*phase * std::f64::consts::TAU).sin() as f32;
+                                    *sample += sine * *gain;
+                                    *phase = (*phase + *step).fract();
+                                }
+                            }
                         }
+                        _ => unreachable!("invalid prepared oscillator"),
                     }
                     continue;
                 }
@@ -393,6 +446,13 @@ impl Engine {
                             *sample = (*phase * std::f64::consts::TAU).sin() as f32;
                             *phase = (*phase + *step).fract();
                         }
+                    }
+                }
+                Kernel::FixedSine { phase, step } => {
+                    let table = self.sine_table.as_ref().expect("fixed sine table");
+                    for sample in block {
+                        *sample = table.sample_fixed(*phase);
+                        *phase = phase.wrapping_add(*step);
                     }
                 }
                 Kernel::Gain { input, gain } => match input {
@@ -544,6 +604,36 @@ mod tests {
     }
 
     #[test]
+    fn fixed_phase_matches_float_table_over_frequency_changes() {
+        for rate in [44100.0, 48000.0, 96000.0] {
+            let mut reference =
+                Engine::prepare_with_sine(&patch(), rate, 257, SineAlgorithm::InterpolatedTable)
+                    .unwrap();
+            let mut fixed =
+                Engine::prepare_with_sine(&patch(), rate, 257, SineAlgorithm::FixedPointTable)
+                    .unwrap();
+            let a = reference.parameter_target("osc", "frequency").unwrap();
+            let b = fixed.parameter_target("osc", "frequency").unwrap();
+            for frequency in [0.0, 0.001, 440.0, 880.0, 12000.0, 20000.0, 123.456] {
+                reference.set_parameter(a, frequency).unwrap();
+                fixed.set_parameter(b, frequency).unwrap();
+                for size in [1, 128, 257, 17, 256].into_iter().cycle().take(500) {
+                    let mut x = [0.0; 257];
+                    let mut y = [0.0; 257];
+                    reference.render(&mut x[..size]).unwrap();
+                    fixed.render(&mut y[..size]).unwrap();
+                    for (left, right) in x[..size].iter().zip(&y[..size]) {
+                        assert!((left - right).abs() < 1e-6);
+                    }
+                }
+            }
+        }
+        let table = SineTable::new();
+        assert_eq!(table.sample_fixed(0), 0.0);
+        assert!(table.sample_fixed(u64::MAX).abs() < 1e-6);
+    }
+
+    #[test]
     fn fusion_preserves_samples_controls_and_fanout() {
         let original = patch();
         let mut shared = original.clone();
@@ -554,7 +644,11 @@ mod tests {
         edge.to.node = "out2".into();
         shared.connections.push(edge);
         for (document, count) in [(&original, 1), (&shared, 0)] {
-            for algorithm in [SineAlgorithm::Direct, SineAlgorithm::InterpolatedTable] {
+            for algorithm in [
+                SineAlgorithm::Direct,
+                SineAlgorithm::InterpolatedTable,
+                SineAlgorithm::FixedPointTable,
+            ] {
                 let mut baseline =
                     Engine::prepare_with_sine(document, 48000.0, 257, algorithm).unwrap();
                 let mut fused = Engine::prepare_with_options(
