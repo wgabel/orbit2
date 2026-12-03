@@ -9,7 +9,9 @@
 - [x] O3-05b — Undo/redo and persistent sessions
 - [x] O3-06a — Prepared Rust DSP graph and mono kernels
 - [x] O3-06b — Parameter updates and allocation tests
-- [ ] O3-06c — Faust kernel comparison and performance baseline (in review)
+- [x] O3-06c — Faust kernel comparison and performance baseline
+- [ ] O3-06d — Reusable Faust-generated Rust voice comparison (in review)
+- [ ] O3-06e — Precompiled Faust physical instrument integration prototype
 - [ ] O3-07 — Native WASAPI and Oboe stress prototypes
 - [ ] O3-08 — Offline renderer and DSP performance measurements
 - [ ] O3-09 — GPU canvas static/dynamic stress prototype
