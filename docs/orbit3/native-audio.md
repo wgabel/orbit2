@@ -38,3 +38,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 CI builds the APK and tests the Rust bridge without a device. No actual playback, latency or xrun measurements are implied by a successful build. Native device testing is O3-07c.
+
+
+## Android physical-device report and audibility follow-up
+
+First owner report, 2026-12-03: 32 voices, AAudio shared low-latency, 48 kHz, 256-frame bursts and 512-frame buffer. Cancelled after 3.14757 seconds; 580 callbacks, 148480 frames, mean processing 519659 ns, p95 upper 660000 ns, p99 upper 710000 ns, max 765846 ns, zero budget misses, render/stream errors and reported xruns. The owner heard no sound. Do not mark audible playback or long-duration verification complete.
+
+The original 32-voice workload has a theoretical long-term RMS of 0.00625 (-44.08 dBFS), with frequencies 220–251 Hz. Low signal level and speaker response are hypotheses, not confirmed causes. The revised app provides a five-second 880 Hz reference tone at 0.15 peak, using the same Rust engine, and a selectable 4x stress volume boost (0.20 combined theoretical peak, enabled by default). Turn boost off to preserve the original Windows-comparable signal. Start at low media volume. The app explicitly requests media/music usage and maps volume buttons to media volume. Reports include test mode, output device ID, peak, RMS, nonzero and nonfinite sample counts measured at the submitted mono output buffer. Silent or invalid output fails the diagnostic. Signal analysis is included in callback timing, so comparisons against earlier timing results must account for instrumentation. Nonzero samples still do not establish acoustic playback. Run the reference tone first, then original and boosted stress tests; check media volume and output routing if none is audible.
