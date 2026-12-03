@@ -8,8 +8,8 @@
 - [x] O3-05a — Patch commands and transactional batches
 - [x] O3-05b — Undo/redo and persistent sessions
 - [x] O3-06a — Prepared Rust DSP graph and mono kernels
-- [ ] O3-06b — Parameter updates and allocation tests (in review)
-- [ ] O3-06c — Faust kernel comparison and performance baseline
+- [x] O3-06b — Parameter updates and allocation tests
+- [ ] O3-06c — Faust kernel comparison and performance baseline (in review)
 - [ ] O3-07 — Native WASAPI and Oboe stress prototypes
 - [ ] O3-08 — Offline renderer and DSP performance measurements
 - [ ] O3-09 — GPU canvas static/dynamic stress prototype
