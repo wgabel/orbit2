@@ -35,6 +35,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
       - name: Configure SDK and Rust
         run: |
           sdkmanager "platforms;android-35" "ndk;$NDK_VERSION" "cmake;3.22.1"
