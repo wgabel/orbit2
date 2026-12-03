@@ -1,6 +1,7 @@
 //! Platform-independent application command boundary.
 //! Callers own transport, persistence and presentation; this crate owns command semantics.
 
+pub mod dsp;
 pub mod edits;
 pub mod graph;
 pub mod session;
