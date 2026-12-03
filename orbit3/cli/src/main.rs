@@ -1,9 +1,10 @@
 use clap::{Parser, Subcommand};
 use orbit_core::edits::{apply_batch, create_patch, list_nodes, Edit};
 use orbit_core::graph::Patch;
+use orbit_core::session::{Session, SessionCommand};
 use orbit_core::{execute, Command};
 use std::fs::File;
-use std::io::{self, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -26,6 +27,8 @@ enum CliCommand {
     Validate { patch: PathBuf },
     /// Apply a JSON array of edits, emitting a new patch without modifying input files.
     Batch { patch: PathBuf, edits: PathBuf },
+    /// Keep a document in memory and accept newline-delimited JSON commands on stdin.
+    Session { patch: Option<PathBuf> },
 }
 
 /// Owns the CLI transport only. Core command semantics remain in orbit-core.
@@ -46,8 +49,41 @@ fn run(args: Args, mut output: impl Write) -> Result<(), Box<dyn std::error::Err
             let result = apply_batch(&document, &edits)?;
             serde_json::to_writer(&mut output, &result)?;
         }
+        CliCommand::Session { patch } => {
+            let document = match patch {
+                Some(path) => serde_json::from_reader(BufReader::new(File::open(path)?))?,
+                None => create_patch(),
+            };
+            let mut session = Session::new(document, 100)?;
+            return run_session(&mut session, io::stdin().lock(), output);
+        }
     }
     writeln!(output)?;
+    Ok(())
+}
+
+/// Transport contract: one reply per input line, flushed before reading the next.
+/// Malformed requests do not end the session; IO failures do. EOF drops the session.
+/// The caller must export snapshots explicitly if persistence across process exits is needed.
+fn run_session(
+    session: &mut Session,
+    input: impl BufRead,
+    mut output: impl Write,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for line in input.lines() {
+        let line = line?;
+        match serde_json::from_str::<SessionCommand>(&line) {
+            Ok(command) => serde_json::to_writer(&mut output, &session.execute(command))?,
+            Err(error) => serde_json::to_writer(
+                &mut output,
+                &serde_json::json!({"status": "error", "error": {
+                    "code": "invalid_request", "detail": error.to_string()
+                }}),
+            )?,
+        }
+        writeln!(output)?;
+        output.flush()?;
+    }
     Ok(())
 }
 
@@ -64,6 +100,22 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_recovers_from_invalid_request() {
+        let mut session = Session::new(create_patch(), 10).unwrap();
+        let input = b"invalid\n{\"command\":\"snapshot\"}\n";
+        let mut output = Vec::new();
+        run_session(&mut session, &input[..], &mut output).unwrap();
+        let replies: Vec<serde_json::Value> = std::str::from_utf8(&output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(replies.len(), 2);
+        assert_eq!(replies[0]["error"]["code"], "invalid_request");
+        assert_eq!(replies[1]["status"], "snapshot");
+    }
 
     #[test]
     fn info_writes_one_json_record() {

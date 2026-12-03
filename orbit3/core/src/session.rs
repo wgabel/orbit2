@@ -1,0 +1,155 @@
+//! Application-thread session ownership and bounded document history.
+use crate::edits::{apply_batch, Edit, EditError};
+use crate::graph::{Patch, ValidationError};
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+
+/// A session owns its validated document and history. Callers serialize access.
+/// History is bounded by snapshot count, not bytes; never use on the audio thread.
+pub struct Session {
+    patch: Patch,
+    undo: VecDeque<Patch>,
+    redo: VecDeque<Patch>,
+    history_limit: usize,
+}
+
+/// Requests are processed in arrival order by the transport. One batch is one
+/// history entry. Queries and rejected/no-op edits do not change history.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SessionCommand {
+    Snapshot,
+    Apply { edits: Vec<Edit> },
+    Undo,
+    Redo,
+}
+
+/// A compact acknowledgement avoids serializing the whole graph for every edit.
+#[derive(Debug, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum SessionReply<'a> {
+    Snapshot { patch: &'a Patch },
+    Applied { changed: bool },
+    Error { error: EditError },
+}
+
+impl Session {
+    /// Takes ownership only after validation. A zero limit disables undo history.
+    pub fn new(patch: Patch, history_limit: usize) -> Result<Self, ValidationError> {
+        patch.validate()?;
+        Ok(Self {
+            patch,
+            undo: VecDeque::new(),
+            redo: VecDeque::new(),
+            history_limit,
+        })
+    }
+
+    /// The borrowed reply cannot outlive this session borrow. No IO is performed.
+    pub fn execute(&mut self, command: SessionCommand) -> SessionReply<'_> {
+        match command {
+            SessionCommand::Snapshot => SessionReply::Snapshot { patch: &self.patch },
+            SessionCommand::Apply { edits } => match apply_batch(&self.patch, &edits) {
+                Ok(next) if next == self.patch => SessionReply::Applied { changed: false },
+                Ok(next) => {
+                    let previous = std::mem::replace(&mut self.patch, next);
+                    remember(&mut self.undo, previous, self.history_limit);
+                    self.redo.clear();
+                    SessionReply::Applied { changed: true }
+                }
+                Err(error) => SessionReply::Error { error },
+            },
+            SessionCommand::Undo => SessionReply::Applied {
+                changed: move_snapshot(
+                    &mut self.patch,
+                    &mut self.undo,
+                    &mut self.redo,
+                    self.history_limit,
+                ),
+            },
+            SessionCommand::Redo => SessionReply::Applied {
+                changed: move_snapshot(
+                    &mut self.patch,
+                    &mut self.redo,
+                    &mut self.undo,
+                    self.history_limit,
+                ),
+            },
+        }
+    }
+}
+
+fn remember(history: &mut VecDeque<Patch>, patch: Patch, limit: usize) {
+    if limit == 0 {
+        return;
+    }
+    if history.len() == limit {
+        history.pop_front();
+    }
+    history.push_back(patch);
+}
+
+fn move_snapshot(
+    current: &mut Patch,
+    source: &mut VecDeque<Patch>,
+    target: &mut VecDeque<Patch>,
+    limit: usize,
+) -> bool {
+    if let Some(next) = source.pop_back() {
+        remember(target, std::mem::replace(current, next), limit);
+        true
+    } else {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::NodeKind;
+
+    fn add(id: &str) -> SessionCommand {
+        SessionCommand::Apply {
+            edits: vec![Edit::AddNode {
+                id: id.into(),
+                kind: NodeKind::Oscillator,
+            }],
+        }
+    }
+
+    fn changed(reply: SessionReply<'_>) -> bool {
+        matches!(reply, SessionReply::Applied { changed: true })
+    }
+
+    #[test]
+    fn history_is_bounded_and_new_edit_discards_redo() {
+        let mut session = Session::new(Patch::default(), 1).unwrap();
+        assert!(changed(session.execute(add("a"))));
+        assert!(changed(session.execute(add("b"))));
+        assert!(changed(session.execute(SessionCommand::Undo)));
+        assert!(!changed(session.execute(SessionCommand::Undo)));
+        assert_eq!(session.patch.nodes.len(), 1);
+        assert!(changed(session.execute(SessionCommand::Redo)));
+        assert_eq!(session.patch.nodes.len(), 2);
+        assert!(changed(session.execute(SessionCommand::Undo)));
+        assert!(changed(session.execute(add("c"))));
+        assert!(!changed(session.execute(SessionCommand::Redo)));
+    }
+
+    #[test]
+    fn rejected_and_empty_edits_preserve_redo() {
+        let mut session = Session::new(Patch::default(), 2).unwrap();
+        assert!(changed(session.execute(add("a"))));
+        assert!(changed(session.execute(add("b"))));
+        assert!(changed(session.execute(SessionCommand::Undo)));
+        assert!(matches!(
+            session.execute(add("a")),
+            SessionReply::Error { .. }
+        ));
+        assert!(!changed(
+            session.execute(SessionCommand::Apply { edits: vec![] })
+        ));
+        assert!(changed(session.execute(SessionCommand::Redo)));
+        assert_eq!(session.patch.nodes.len(), 2);
+    }
+}

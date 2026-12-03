@@ -5,8 +5,8 @@
 - [ ] O3-02b — Safe GitHub Pages beta deployment
 - [x] O3-03 — Rust workspace, core and CLI bootstrap
 - [x] O3-04 — Typed graph, node catalog, validation and patch serialization
-- [ ] O3-05a — Patch commands and transactional batches (in review)
-- [ ] O3-05b — Undo/redo and persistent sessions
+- [x] O3-05a — Patch commands and transactional batches
+- [ ] O3-05b — Undo/redo and persistent sessions (in review)
 - [ ] O3-06 — DSP graph and precompiled kernel prototype
 - [ ] O3-07 — Native WASAPI and Oboe stress prototypes
 - [ ] O3-08 — Offline renderer and DSP performance measurements
