@@ -138,7 +138,7 @@ std::string failure(const char* stage, int code) {
 std::string run(Control& control, int voices, int seconds, int requestedBuffer, int mode, int algorithm, int execution) {
     if (voices < 1 || voices > 512 || seconds < 1 || seconds > 1800 ||
         requestedBuffer < 0 || requestedBuffer > 8192 || mode < 0 || mode > 2 ||
-        (mode == 2 && voices != 1) || algorithm < 0 || algorithm > 1 || execution < 0 || execution > 1) return failure("arguments", -1);
+        (mode == 2 && voices != 1) || algorithm < 0 || algorithm > 2 || execution < 0 || execution > 1) return failure("arguments", -1);
     auto probe = std::make_shared<Probe>();
     std::shared_ptr<oboe::AudioStream> stream;
     oboe::AudioStreamBuilder builder;
@@ -212,7 +212,7 @@ std::string run(Control& control, int voices, int seconds, int requestedBuffer, 
       << ",\"backend\":\"oboe\",\"audio_api\":" << api << ",\"sharing_mode\":" << sharing
       << ",\"output_device_id\":" << deviceId
       << ",\"test_mode\":\"" << (mode == 2 ? "reference_880hz" : mode == 1 ? "audible_stress_880hz" : "original_stress") << "\""
-      << ",\"sine_algorithm\":\"" << (algorithm == 0 ? "direct" : "interpolated_table") << "\""
+      << ",\"sine_algorithm\":\"" << (algorithm == 0 ? "direct" : algorithm == 1 ? "interpolated_table" : "fixed_point_table") << "\""
       << ",\"execution_mode\":\"" << (execution == 0 ? "separate" : "fused_chains") << "\""
       << ",\"fused_chain_count\":" << fusedChains
       << ",\"signal_peak\":" << probe->peak
