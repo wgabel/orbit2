@@ -1,4 +1,4 @@
-import { Application } from "pixi.js";
+import { Application, RendererType } from "pixi.js";
 import { Scene } from "./scene";
 import { Camera, CameraGesture } from "./camera";
 import { FrameMeasurement } from "./measure";
@@ -14,23 +14,57 @@ async function start(): Promise<void> {
   const viewport = element<HTMLDivElement>("viewport");
   const status = element<HTMLOutputElement>("status");
   const selector = element<HTMLSelectElement>("workload");
+  const rendererSelector = element<HTMLSelectElement>("renderer");
   const measureButton = element<HTMLButtonElement>("measure");
   const stopButton = element<HTMLButtonElement>("stop");
   const copyButton = element<HTMLButtonElement>("copy");
   const report = element<HTMLTextAreaElement>("report");
-  const app = new Application();
-  await app.init({
-    preference: "webgl",
+  const params = new URLSearchParams(location.search);
+  const requested = params.get("renderer") === "webgpu" ? "webgpu" : "webgl";
+  selector.value = params.get("workload") === "dynamic" ? "dynamic" : "static";
+  rendererSelector.value = requested;
+  const webgpuExposed = Boolean(Reflect.get(navigator, "gpu"));
+  let fallbackReason: string | null = null;
+  let app = new Application();
+  const options = {
     background: 0x10151d,
     antialias: false,
     autoStart: false,
     resolution: 1,
     width: Math.max(1, viewport.clientWidth),
     height: Math.max(1, viewport.clientHeight),
+  };
+  if (requested === "webgpu" && !webgpuExposed) {
+    fallbackReason = "WebGPU API unavailable in this browser or context";
+  }
+  try {
+    await app.init({ ...options, preference: fallbackReason ? "webgl" : requested });
+  } catch (error) {
+    if (requested !== "webgpu" || fallbackReason) throw error;
+    fallbackReason = "WebGPU initialization failed: " + String(error);
+    // A renderer owns its GPU context and textures. Never reuse a partially
+    // initialized application or transfer display objects across backends.
+    if (app.renderer) app.destroy(true, { children: true });
+    app = new Application();
+    await app.init({ ...options, preference: "webgl" });
+  }
+  const renderer = app.renderer.type === RendererType.WEBGPU ? "webgpu" :
+    app.renderer.type === RendererType.WEBGL ? "webgl" : "unknown";
+  if (renderer !== requested && !fallbackReason) {
+    fallbackReason = "Requested renderer unavailable; Pixi selected " + renderer;
+  }
+  status.dataset.renderer = renderer;
+  status.dataset.requestedRenderer = requested;
+  rendererSelector.addEventListener("change", () => {
+    // A fresh page isolates renderer resources and makes each trial start at fit.
+    const url = new URL(location.href);
+    url.searchParams.set("renderer", rendererSelector.value);
+    url.searchParams.set("workload", selector.value);
+    location.assign(url.href);
   });
   app.stop();
   viewport.appendChild(app.canvas);
-  let scene = new Scene(createWorkload("static"));
+  let scene = new Scene(createWorkload(selector.value as WorkloadKind));
   app.stage.addChild(scene.root);
   let dirty = true;
   let measurement: FrameMeasurement | null = null;
@@ -50,7 +84,9 @@ async function start(): Promise<void> {
   let reportValid = true;
 
   function summary(): string {
-    return scene.workload.positions.length + " nodes · " +
+    const backend = renderer.toUpperCase() +
+      (fallbackReason ? " (fallback from " + requested.toUpperCase() + ")" : "");
+    return backend + " · " + scene.workload.positions.length + " nodes · " +
       scene.workload.edges.length + " cables · " +
       scene.visibleNodeCount + " visible · " +
       scene.visibleControlCount + " animated controls";
@@ -73,6 +109,7 @@ async function start(): Promise<void> {
     measureButton.disabled = false;
     stopButton.disabled = true;
     selector.disabled = false;
+    rendererSelector.disabled = false;
     const details = {
       ...result,
       valid: reportValid,
@@ -89,7 +126,11 @@ async function start(): Promise<void> {
       viewportHeight: viewport.clientHeight,
       devicePixelRatio: window.devicePixelRatio,
       renderResolution: app.renderer.resolution,
-      renderer: "webgl",
+      renderer,
+      requestedRenderer: requested,
+      fallbackReason,
+      webgpuExposed,
+      secureContext: window.isSecureContext,
       userAgent: navigator.userAgent,
     };
     status.dataset.measurement = JSON.stringify(details);
@@ -143,6 +184,7 @@ async function start(): Promise<void> {
     measureButton.disabled = true;
     stopButton.disabled = false;
     selector.disabled = true;
+    rendererSelector.disabled = true;
     delete status.dataset.measurement;
     status.textContent = "Measuring… " + summary();
   });
