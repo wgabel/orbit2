@@ -106,15 +106,15 @@ mod benchmark {
         // in measured time. Analyze samples only after the timed block.
         fn block(&mut self, index: usize, measured: bool) {
             let start = Instant::now();
-            if index % 64 == 0 {
+            if index.is_multiple_of(64) {
                 for (i, &gate) in self.gates.iter().enumerate() {
                     self.engine.set_parameter(gate, 0.0).unwrap();
-                    if (index / 64 + i) % 4 == 0 {
+                    if (index / 64 + i).is_multiple_of(4) {
                         self.engine.set_parameter(gate, 1.0).unwrap();
                     }
                 }
             }
-            if index % 16 == 0 {
+            if index.is_multiple_of(16) {
                 for (i, &gain) in self.gains.iter().enumerate() {
                     let level = 0.1 + 0.05 * ((i + index / 16) % 4) as f64;
                     self.engine
@@ -175,9 +175,9 @@ mod benchmark {
             assert_eq!(optimized.engine.fused_chain_count(), sines);
             assert_eq!(optimized.engine.scratch_buffer_count(), 2);
             let mut max_error = 0.0_f32;
-            for index in 0..BLOCKS + 256 {
+            for index in 0..(BLOCKS + 256) {
                 let measured = index >= 256;
-                if index % 2 == 0 {
+                if index.is_multiple_of(2) {
                     baseline.block(index, measured);
                     optimized.block(index, measured);
                 } else {
