@@ -16,20 +16,18 @@ pub extern "C" fn orbit_create(voices: u32, rate: u32, mode: u32) -> *mut Render
     if !(1..=512).contains(&voices) || rate == 0 || mode > 2 || (mode == 2 && voices != 1) {
         return std::ptr::null_mut();
     }
-    // Mode 0 preserves the original cross-platform workload. Mode 1 raises
-    // its maximum amplitude to 0.20. Mode 2 is a single 880 Hz reference
-    // tone at 0.15 peak, independent of the stress workload.
+    // Mode 0 preserves the original cross-platform workload. Modes 1 and 2
+    // use the proven audible 880 Hz tone at 0.15 combined peak. Every
+    // oscillator remains an independent prepared kernel in stress mode.
+    // Mode 2 restricts the workload to one reference oscillator.
     let mut patch = workload(voices);
     for node in &mut patch.nodes {
         match (mode, node.kind) {
-            (1, NodeKind::Gain) => {
+            (1 | 2, NodeKind::Gain) => {
                 node.parameters
-                    .insert("gain".into(), 0.20 / f64::from(voices));
+                    .insert("gain".into(), 0.15 / f64::from(voices));
             }
-            (2, NodeKind::Gain) => {
-                node.parameters.insert("gain".into(), 0.15);
-            }
-            (2, NodeKind::Oscillator) => {
+            (1 | 2, NodeKind::Oscillator) => {
                 node.parameters.insert("frequency".into(), 880.0);
             }
             _ => {}
@@ -89,21 +87,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reference_and_boost_generate_bounded_nonzero_audio() {
-        for (voices, mode, limit) in [(1, 2, 0.15), (32, 1, 0.20)] {
-            let handle = orbit_create(voices, 48000, mode);
+    fn audible_stress_matches_reference_at_every_workload() {
+        let reference = orbit_create(1, 48000, 2);
+        assert!(!reference.is_null());
+        let mut expected = [0.0_f32; 4800];
+        // SAFETY: sole owner, valid output, no concurrent callbacks.
+        unsafe {
+            assert!(orbit_render(reference, expected.as_mut_ptr(), 4800));
+            orbit_destroy(reference);
+        }
+        let rms = (expected.iter().map(|s| s * s).sum::<f32>() / 4800.0).sqrt();
+        assert!((rms - 0.15 / 2.0_f32.sqrt()).abs() < 1e-5);
+
+        for voices in [1, 32, 128, 256, 512] {
+            let handle = orbit_create(voices, 48000, 1);
             assert!(!handle.is_null());
-            let mut output = [0.0_f32; 4800];
+            let mut actual = [0.0_f32; 4800];
             // SAFETY: sole owner, valid output, no concurrent callbacks.
             unsafe {
-                assert!(orbit_render(handle, output.as_mut_ptr(), 4800));
+                assert_eq!((*handle).engine.kernel_count(), voices as usize * 3);
+                assert!(orbit_render(handle, actual.as_mut_ptr(), 4800));
                 orbit_destroy(handle);
             }
-            let peak = output.iter().map(|s| s.abs()).fold(0.0_f32, f32::max);
-            assert!(peak > 0.01 && peak <= limit + 1e-6);
-            if mode == 2 {
-                let rms = (output.iter().map(|s| s * s).sum::<f32>() / 4800.0).sqrt();
-                assert!((rms - 0.15 / 2.0_f32.sqrt()).abs() < 1e-5);
+            let peak = actual.iter().map(|s| s.abs()).fold(0.0_f32, f32::max);
+            assert!((peak - 0.15).abs() < 1e-5);
+            for (sample, reference) in actual.iter().zip(expected) {
+                assert!((sample - reference).abs() < 1e-5);
             }
         }
         assert!(orbit_create(32, 48000, 2).is_null());
