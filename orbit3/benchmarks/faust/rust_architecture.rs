@@ -51,8 +51,8 @@ impl Voice {
     fn new(index: usize, count: usize) -> Self {
         let mut dsp = Box::new(BenchmarkVoice::new());
         dsp.init(RATE);
-        assert_eq!(dsp.get_num_inputs(), 2);
-        assert_eq!(dsp.get_num_outputs(), 1);
+        assert_eq!(FAUST_INPUTS, 2);
+        assert_eq!(FAUST_OUTPUTS, 1);
         Self {
             dsp,
             frequency: [220.0 + 17.0 * index as f32; FRAMES],
