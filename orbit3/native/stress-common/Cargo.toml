@@ -1,0 +1,10 @@
+[package]
+name = "orbit-stress-common"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+orbit-core = { path = "../../core" }
