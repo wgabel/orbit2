@@ -545,7 +545,8 @@ impl Engine {
                             .buffers
                             .get_disjoint_mut([slot, source_slot])
                             .expect("prepared gain buffers must be distinct");
-                        for (sample, value) in destination[..frames].iter_mut().zip(&source[..frames])
+                        for (sample, value) in
+                            destination[..frames].iter_mut().zip(&source[..frames])
                         {
                             *sample = value * *gain;
                         }
@@ -832,7 +833,12 @@ mod tests {
             assert_eq!(reference.kernel_count(), reused.kernel_count());
             let a = reference.parameter_target("osc", "frequency").unwrap();
             let b = reused.parameter_target("osc", "frequency").unwrap();
-            for (i, size) in [0, 17, 128, 257, 3].into_iter().cycle().take(50).enumerate() {
+            for (i, size) in [0, 17, 128, 257, 3]
+                .into_iter()
+                .cycle()
+                .take(50)
+                .enumerate()
+            {
                 let frequency = 110.0 + i as f64 * 333.0;
                 reference.set_parameter(a, frequency).unwrap();
                 reused.set_parameter(b, frequency).unwrap();
