@@ -53,6 +53,8 @@ jobs:
           )
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               print(f"rust={str(rust).lower()}", file=out)
+              bench = paths is None or "orbit3/core/examples/buffer_reuse.rs" in paths
+              print(f"buffer_benchmark={str(bench).lower()}", file=out)
           PY
       - name: Check mandatory documentation
         run: |
@@ -83,3 +85,7 @@ jobs:
           cargo test --workspace
           cargo build --workspace
           cargo run --quiet -p orbit-cli -- info
+      - name: Compare scratch storage
+        if: steps.scope.outputs.buffer_benchmark == 'true'
+        working-directory: orbit3
+        run: cargo run --release -p orbit-core --example buffer_reuse
