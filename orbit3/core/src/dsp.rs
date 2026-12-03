@@ -39,6 +39,19 @@ pub enum SineAlgorithm {
     InterpolatedTable,
 }
 
+/// Execution strategy selected during preparation, not during parameter edits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExecutionMode {
+    Separate,
+    FusedChains,
+}
+
+#[derive(Clone, Copy)]
+enum RenderStep {
+    Single(usize),
+    SineGainOutput(usize),
+}
+
 const TABLE_SIZE: usize = 4096;
 
 /// Immutable table owned by a prepared engine, shared by its oscillator kernels.
@@ -87,10 +100,53 @@ enum Kernel {
     Marimba(Box<Marimba>),
 }
 
+/// Build the schedule once. Only contiguous, unshared oscillator/gain/output
+/// chains qualify. Keep original kernel indices and output summation order.
+/// Fan-out and all other topologies use the existing independent steps.
+fn render_steps(kernels: &[Kernel], mode: ExecutionMode) -> Vec<RenderStep> {
+    let mut consumers = vec![0_usize; kernels.len()];
+    for kernel in kernels {
+        if let Kernel::Gain {
+            input: Some(source),
+            ..
+        }
+        | Kernel::Output {
+            input: Some(source),
+        } = kernel
+        {
+            consumers[*source] += 1;
+        }
+    }
+    let mut steps = Vec::with_capacity(kernels.len());
+    let mut i = 0;
+    while i < kernels.len() {
+        let eligible = mode == ExecutionMode::FusedChains
+            && consumers[i] == 1
+            && consumers.get(i + 1) == Some(&1)
+            && matches!(
+                kernels.get(i..i + 3),
+                Some([
+                    Kernel::Sine { .. },
+                    Kernel::Gain { input: Some(a), .. },
+                    Kernel::Output { input: Some(b) }
+                ]) if *a == i && *b == i + 1
+            );
+        if eligible {
+            steps.push(RenderStep::SineGainOutput(i));
+            i += 3;
+        } else {
+            steps.push(RenderStep::Single(i));
+            i += 1;
+        }
+    }
+    steps
+}
+
 /// Owns mutable kernel state and scratch buffers. Move to the audio owner after
 /// preparation; callers must serialize rendering and retire it off the callback.
 pub struct Engine {
     kernels: Vec<Kernel>,
+    steps: Vec<RenderStep>,
     buffers: Vec<Vec<f32>>,
     max_frames: usize,
     sine_table: Option<SineTable>,
@@ -117,6 +173,24 @@ impl Engine {
         sample_rate: f64,
         max_frames: usize,
         algorithm: SineAlgorithm,
+    ) -> Result<Self, PrepareError> {
+        Self::prepare_with_options(
+            patch,
+            sample_rate,
+            max_frames,
+            algorithm,
+            ExecutionMode::Separate,
+        )
+    }
+
+    /// Prepare a fixed execution schedule without changing document or parameter
+    /// identity. Fusion is opt-in; buffers are retained for controlled comparison.
+    pub fn prepare_with_options(
+        patch: &Patch,
+        sample_rate: f64,
+        max_frames: usize,
+        algorithm: SineAlgorithm,
+        mode: ExecutionMode,
     ) -> Result<Self, PrepareError> {
         patch.validate().map_err(PrepareError::InvalidGraph)?;
         if !sample_rate.is_finite() || sample_rate <= 0.0 {
@@ -185,8 +259,10 @@ impl Engine {
             }
         }
         let buffers = vec![vec![0.0; max_frames]; kernels.len()];
+        let steps = render_steps(&kernels, mode);
         Ok(Self {
             kernels,
+            steps,
             buffers,
             max_frames,
             sine_table: match algorithm {
@@ -270,7 +346,36 @@ impl Engine {
             return Err(BlockTooLarge);
         }
         output.fill(0.0);
-        for (index, kernel) in self.kernels.iter_mut().enumerate() {
+        for &step in &self.steps {
+            let index = match step {
+                RenderStep::Single(index) => index,
+                RenderStep::SineGainOutput(index) => {
+                    // The preparation schedule proves these three indices form
+                    // an isolated chain. Keep phase and gain in original slots.
+                    let [Kernel::Sine { phase, step }, Kernel::Gain { gain, .. }, Kernel::Output { .. }] =
+                        &mut self.kernels[index..index + 3]
+                    else {
+                        unreachable!("invalid prepared render step");
+                    };
+                    if let Some(table) = &self.sine_table {
+                        for sample in output.iter_mut() {
+                            *sample += table.sample(*phase) * *gain;
+                            *phase += *step;
+                            if *phase >= 1.0 {
+                                *phase -= 1.0;
+                            }
+                        }
+                    } else {
+                        for sample in output.iter_mut() {
+                            let sine = (*phase * std::f64::consts::TAU).sin() as f32;
+                            *sample += sine * *gain;
+                            *phase = (*phase + *step).fract();
+                        }
+                    }
+                    continue;
+                }
+            };
+            let kernel = &mut self.kernels[index];
             let (previous, current) = self.buffers.split_at_mut(index);
             let block = &mut current[0][..frames];
             match kernel {
@@ -310,6 +415,14 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    /// Number of isolated three-node chains executed in a single loop.
+    pub fn fused_chain_count(&self) -> usize {
+        self.steps
+            .iter()
+            .filter(|step| matches!(step, RenderStep::SineGainOutput(_)))
+            .count()
     }
 
     /// Count of reachable prepared kernels, including output sinks.
