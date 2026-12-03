@@ -92,7 +92,7 @@ impl PreparedRender {
             self.engine
                 .render(block)
                 .map_err(|_| io::Error::other("prepared block size exceeded"))?;
-            for (sample, bytes) in block.iter().zip(self.bytes.chunks_exact_mut(4)) {
+            for (sample, bytes) in block.iter().zip(self.bytes.as_chunks_mut::<4>().0) {
                 if !sample.is_finite() {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
@@ -103,7 +103,7 @@ impl PreparedRender {
                 peak = peak.max(value.abs());
                 energy += value * value;
                 above += u64::from(value.abs() > 1.0);
-                bytes.copy_from_slice(&sample.to_le_bytes());
+                *bytes = sample.to_le_bytes();
             }
             writer.write_all(&self.bytes[..count * 4])?;
             remaining -= count as u64;
