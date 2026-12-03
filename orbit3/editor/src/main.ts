@@ -110,6 +110,7 @@ async function start(): Promise<void> {
     app.stage.addChild(scene.root);
     fit();
     lastTelemetry = -Infinity;
+    lastStatus = -Infinity;
     delete status.dataset.measurement;
     copyButton.disabled = true;
     report.hidden = true;
@@ -149,14 +150,12 @@ async function start(): Promise<void> {
 
   app.canvas.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
-    const box = app.canvas.getBoundingClientRect();
-    if (gesture.down(event.pointerId, event.clientX - box.left, event.clientY - box.top)) {
+    if (gesture.down(event.pointerId, event.offsetX, event.offsetY)) {
       app.canvas.setPointerCapture(event.pointerId);
     }
   });
   app.canvas.addEventListener("pointermove", (event) => {
-    const box = app.canvas.getBoundingClientRect();
-    if (gesture.move(event.pointerId, event.clientX - box.left, event.clientY - box.top)) {
+    if (gesture.move(event.pointerId, event.offsetX, event.offsetY)) {
       invalidateCamera();
     }
   });
@@ -166,9 +165,8 @@ async function start(): Promise<void> {
   app.canvas.addEventListener("lostpointercapture", release);
   app.canvas.addEventListener("wheel", (event) => {
     event.preventDefault();
-    const box = app.canvas.getBoundingClientRect();
-    const x = event.clientX - box.left;
-    const y = event.clientY - box.top;
+    const x = event.offsetX;
+    const y = event.offsetY;
     camera.zoom(x, y, x, y, Math.exp(-event.deltaY * 0.001));
     invalidateCamera();
   }, { passive: false });
