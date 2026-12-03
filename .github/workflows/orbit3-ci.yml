@@ -47,7 +47,7 @@ jobs:
                   if diff.returncode == 0:
                       paths = diff.stdout.decode().split("\0")
           rust = paths is None or any(
-              (p.startswith("orbit3/") and not p.lower().endswith(".md"))
+              (p.startswith("orbit3/") and not p.startswith("orbit3/editor/") and not p.lower().endswith(".md"))
               or p == ".github/workflows/orbit3-ci.yml"
               for p in (paths or [])
           )
@@ -57,6 +57,11 @@ jobs:
               print(f"buffer_benchmark={str(bench).lower()}", file=out)
               offline = paths is None or "orbit3/core/examples/offline_duration.rs" in paths
               print(f"offline_benchmark={str(offline).lower()}", file=out)
+              editor = paths is None or any(
+                  p.startswith("orbit3/editor/") and not p.lower().endswith(".md")
+                  for p in (paths or [])
+              )
+              print(f"editor={str(editor).lower()}", file=out)
           PY
       - name: Check mandatory documentation
         run: |
@@ -97,3 +102,21 @@ jobs:
         run: |
           cargo build --release -p orbit-core --example offline_duration
           /usr/bin/time -f 'peak_rss_kib=%M' target/release/examples/offline_duration 3600
+      - uses: actions/setup-node@v4
+        if: steps.scope.outputs.editor == 'true'
+        with:
+          node-version: '22'
+      - name: Build and verify GPU prototype
+        if: steps.scope.outputs.editor == 'true'
+        working-directory: orbit3/editor
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          npx playwright install chromium --with-deps
+          npm test
+      - uses: actions/upload-artifact@v4
+        if: steps.scope.outputs.editor == 'true'
+        with:
+          name: orbit3-gpu-editor
+          path: orbit3/editor/dist/
+          if-no-files-found: error
