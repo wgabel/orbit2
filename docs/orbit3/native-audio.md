@@ -19,3 +19,22 @@ Try default buffering first, then fixed buffer sizes only if accepted by the dev
 The report includes actual callback frame counts, average/max calculation and channel-copy time, p95/p99 upper bounds from 10-microsecond buckets (overflow uses maximum), processing budget misses, render errors and CPAL stream errors. Callback-to-playback estimates are device-clock predictions, not measured acoustic latency. A processing budget miss is not proof of a hardware underrun; CPAL does not expose a reliable hardware underrun count here, so that field is null. A successful process exit does not guarantee glitch-free playback. Record physical machine, audio device, buffer setting, workload and observed glitches alongside JSON. Bluetooth and wired output should be measured separately.
 
 This is a diagnostic program, not production playback or a replacement for the CLI command system. Native device testing, exclusive mode, explicit hardware underrun instrumentation, device-loss recovery and Android Oboe remain outstanding. No performance threshold is asserted by hosted Windows CI.
+
+
+## Android Oboe
+
+A standalone, installable arm64-v8a test APK (Android 8 or later) uses Java only for three input fields, start/stop and a copyable JSON report; this is not the final Kotlin application. Oboe 1.9.3 requests a mono float low-latency output stream, preferring exclusive mode and retrying shared mode when open fails. The actual API, mode, rate, burst and buffer are reported. The C++ callback supplies the OS buffer to a small Rust C ABI bridge. Both Windows and Android construct the same sine/gain chains through the shared stress-common crate. The Rust bridge allocates on preparation and releases its engine after the stream closes, never inside render. No Faust compiler is needed for this sine workload.
+
+The report includes callback counts, timing distribution, processing budget misses, render/stream errors and the difference between Oboe's initial and final xrun counts when both are supported (otherwise null). This is an audio-stream counter, not an acoustic glitch detector. The C++ worker owns stream stop/close; callback errors are signalled atomically. Stop or leaving the foreground requests cancellation. Use low speaker volume, select 32 voices/10 seconds/default buffer first, then 128 voices/60 seconds and test smaller buffers. Record actual sample rate, API, sharing mode, hardware, wired/Bluetooth and audible glitches with the JSON. A 30-minute test remains a physical-device checkpoint. The APK requests no recording or network permissions.
+
+Build on Linux with JDK 17, Gradle 8.9, Android SDK 35, NDK 27.2.12479018, CMake 3.22.1 and Rust stable:
+```sh
+cd orbit3/native/android-stress
+rustup target add aarch64-linux-android
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+cargo build --manifest-path rust/Cargo.toml --release --target aarch64-linux-android
+gradle :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+CI builds the APK and tests the Rust bridge without a device. No actual playback, latency or xrun measurements are implied by a successful build. Native device testing is O3-07c.
