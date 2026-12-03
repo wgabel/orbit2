@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Orbit 3 GPU editor prototype</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #10151d; color: #e2e8f0; font: 14px system-ui, sans-serif; }
+    #app { height: 100dvh; display: flex; flex-direction: column; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; background: #202a36; }
+    button, select { font: inherit; background: #344255; color: inherit; border: 1px solid #53677f; border-radius: 5px; padding: 8px; }
+    #viewport { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; }
+    canvas { display: block; touch-action: none; }
+    #status { padding: 8px 10px; font-variant-numeric: tabular-nums; min-height: 34px; }
+  </style>
+</head>
+<body>
+  <main id="app">
+    <header>
+      <strong>Orbit 3 · GPU prototype</strong>
+      <select id="workload" aria-label="Workload">
+        <option value="static">1,000 static nodes</option>
+        <option value="dynamic">500 dynamic nodes</option>
+      </select>
+      <button id="fit">Fit</button>
+      <button id="measure">Measure 5 s</button>
+      <button id="stop" disabled>Stop</button>
+    </header>
+    <div id="viewport"></div>
+    <output id="status" aria-live="polite">Initializing WebGL…</output>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
