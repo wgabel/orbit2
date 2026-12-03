@@ -44,7 +44,11 @@ export class CameraGesture {
   private first: Contact | null = null;
   private second: Contact | null = null;
 
-  constructor(private readonly camera: Camera) {}
+  private readonly camera: Camera;
+
+  constructor(camera: Camera) {
+    this.camera = camera;
+  }
 
   down(id: number, x: number, y: number): boolean {
     if (this.first?.id === id || this.second?.id === id) return false;
