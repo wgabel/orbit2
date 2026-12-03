@@ -241,9 +241,14 @@ impl Patch {
                 return Err(ValidationError::new(DuplicateConnection, "duplicate edge"));
             }
             if !inputs.insert(&edge.to) {
-                return Err(ValidationError::new(OccupiedInput, "input already connected"));
+                return Err(ValidationError::new(
+                    OccupiedInput,
+                    "input already connected",
+                ));
             }
-            *indegree.get_mut(edge.to.node.as_str()).expect("validated node") += 1;
+            *indegree
+                .get_mut(edge.to.node.as_str())
+                .expect("validated node") += 1;
             outgoing
                 .entry(edge.from.node.as_str())
                 .or_default()
@@ -307,8 +312,7 @@ mod tests {
             connections: vec![edge("osc", "out")],
             ..Patch::default()
         };
-        let decoded: Patch =
-            serde_json::from_str(&serde_json::to_string(&patch).unwrap()).unwrap();
+        let decoded: Patch = serde_json::from_str(&serde_json::to_string(&patch).unwrap()).unwrap();
         assert_eq!(decoded, patch);
         assert!(decoded.validate().is_ok());
     }
