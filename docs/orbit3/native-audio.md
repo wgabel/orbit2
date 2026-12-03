@@ -74,3 +74,24 @@ Each oscillator currently evaluates double-precision sin and fractional phase wr
 Use the same audible waveform, voice count, duration and buffer for both runs. Uncheck Use interpolated sine table for direct sine evaluation, check it for the experimental 4096-interval linearly interpolated table. Both use the same prepared graph and separate oscillator phase state; the table is shared read-only within the engine and built before playback. The experimental table also replaces fractional phase wrapping with conditional subtraction. Engine::prepare continues to select direct sine by default; no patch schema changes. The test app defaults to the table. Automated checks compare samples across frequencies, sample rates, block boundaries and parameter changes, verify no heap operations during rendering, and verify identical audible stress amplitude and independent kernel counts for both algorithms.
 
 The report identifies sine_algorithm and separates mean/max render wall time from full callback wall time. CLOCK_THREAD_CPUTIME_ID measures CPU time spent executing on the callback thread; report sample count, mean, p95/p99 upper bounds, max and budget misses, or null when unavailable. The clamped wall-minus-CPU estimate includes measurement overhead and is not a direct scheduler trace. Timing includes existing signal analysis and additional clock instrumentation, so compare direct and table in the same version rather than assuming old timings are identical. Histogram overflow uses the observed maximum. Alternate 128 and 256 voice tests, 10 seconds initially, identical requested buffer (0), then longer repeated runs if stable. No promised speedup or sustained playback result before device measurements.
+
+
+## Physical Android v0.3 comparison (2026-12-03)
+
+Four owner-provided reports from PR #283 APK. Same AAudio shared low-latency output device ID 3, 48000 Hz mono, 256-frame bursts and callback sizes, 2048-frame capacity and 512-frame buffer; requested buffer 0 and duration 10 seconds. All completed without cancellation, nonfinite samples, render/stream errors or stop/close errors. Audible stress 880 Hz, peak 0.15; RMS 0.106066 except 256 table voices (0.106065). Per-run acoustic glitch observations, device temperature and CPU frequency are not supplied.
+
+| Algorithm | Voices | Elapsed s | Callbacks | Frames | Nonzero samples | Wall mean ns | Wall p95 upper ns | Wall p99 upper ns | Wall max ns | Wall misses | Render mean ns | Render max ns | Xruns |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Direct | 128 | 10.0169 | 1722 | 440832 | 440831 | 4392260 | 9200000 | 9400000 | 10047615 | 557 | 4372270 | 9831077 | 143 |
+| Table | 128 | 10.0095 | 1863 | 476928 | 475338 | 3169930 | 3610000 | 4000000 | 5394539 | 1 | 3127550 | 5353308 | 0 |
+| Table | 256 | 10.0198 | 1868 | 478208 | 476613 | 3841370 | 6800000 | 7080000 | 8129000 | 532 | 3816450 | 8073231 | 0 |
+| Table | 300 | 10.0126 | 1866 | 477696 | 476103 | 3745590 | 7910000 | 8180000 | 9105846 | 442 | 3724060 | 9055154 | 15 |
+
+| Algorithm | Voices | CPU samples | CPU mean ns | CPU p95 upper ns | CPU p99 upper ns | CPU max ns | CPU misses | Off-CPU mean estimate ns | Off-CPU max estimate ns |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Direct | 128 | 1722 | 4263900 | 8930000 | 9010000 | 9053461 | 544 | 128363 | 1290696 |
+| Table | 128 | 1863 | 3032710 | 3340000 | 3550000 | 5308923 | 0 | 137212 | 831231 |
+| Table | 256 | 1868 | 3712480 | 6570000 | 6610000 | 7932616 | 504 | 128884 | 1056540 |
+| Table | 300 | 1866 | 3628250 | 7680000 | 7720000 | 7801925 | 415 | 117339 | 1303921 |
+
+At 128 voices the table lowers mean wall duration by 27.8%, p99 wall by 57.4%, p99 CPU by 60.6%, and measured xruns from 143 to 0 in these individual runs. The comparison includes conditional phase wrapping, not solely table lookup. At 256 table voices zero reported xruns coexist with 532 wall misses (28.5% of callbacks); at 300 table voices 442 wall misses (23.7%) and 15 reported xruns. Lower average duration at higher voice counts does not imply less computation. CPU frequency scaling and workload scheduling remain hypotheses. CPU budget misses track most wall misses, and mean estimated off-CPU duration is 0.117–0.137 ms; computational cost is the stronger immediate bottleneck. A 10-second test does not establish a sustained capacity or a precise threshold. The 256-voice short-run xrun target was observed once, but headroom remains insufficient. No 512-voice result yet. Next compare reusable-buffer planning and oscillator/gain/output loop fusion independently with the same graph and parameter semantics; retain unfused baseline and avoid combining identical oscillators as a test shortcut. Verify 128/256 voices with longer repeated runs after optimization.
