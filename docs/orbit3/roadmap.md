@@ -15,7 +15,8 @@
 - [x] O3-07a — Windows WASAPI stress executable
 - [x] O3-07b — Android Oboe stress executable
 - [ ] O3-07c — Physical device playback and underrun measurements
-- [ ] O3-08a — Offline WAV renderer and CLI (in review)
+- [ ] O3-07d — Android sine table and CPU-time comparison (in review)
+- [x] O3-08a — Offline WAV renderer and CLI
 - [ ] O3-08b — Long-duration offline performance benchmark
 - [ ] O3-09 — GPU canvas static/dynamic stress prototype
 - [ ] O3-10 — Transport, modulation, sequencing and composites

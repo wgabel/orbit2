@@ -1,5 +1,5 @@
 //! C ABI adapter: C++ owns the handle, Rust owns DSP state and scratch storage.
-use orbit_core::dsp::Engine;
+use orbit_core::dsp::{Engine, SineAlgorithm};
 use orbit_core::graph::NodeKind;
 use orbit_stress_common::workload;
 
@@ -12,7 +12,7 @@ pub struct Renderer {
 
 /// Allocate on the control thread. Null means invalid arguments or preparation failure.
 #[no_mangle]
-pub extern "C" fn orbit_create(voices: u32, rate: u32, mode: u32) -> *mut Renderer {
+pub extern "C" fn orbit_create(voices: u32, rate: u32, mode: u32, algorithm: u32) -> *mut Renderer {
     if !(1..=512).contains(&voices) || rate == 0 || mode > 2 || (mode == 2 && voices != 1) {
         return std::ptr::null_mut();
     }
@@ -33,7 +33,12 @@ pub extern "C" fn orbit_create(voices: u32, rate: u32, mode: u32) -> *mut Render
             _ => {}
         }
     }
-    let Ok(engine) = Engine::prepare(&patch, f64::from(rate), CHUNK) else {
+    let algorithm = match algorithm {
+        0 => SineAlgorithm::Direct,
+        1 => SineAlgorithm::InterpolatedTable,
+        _ => return std::ptr::null_mut(),
+    };
+    let Ok(engine) = Engine::prepare_with_sine(&patch, f64::from(rate), CHUNK, algorithm) else {
         return std::ptr::null_mut();
     };
     Box::into_raw(Box::new(Renderer {
@@ -88,7 +93,7 @@ mod tests {
 
     #[test]
     fn audible_stress_matches_reference_at_every_workload() {
-        let reference = orbit_create(1, 48000, 2);
+        let reference = orbit_create(1, 48000, 2, 0);
         assert!(!reference.is_null());
         let mut expected = [0.0_f32; 4800];
         // SAFETY: sole owner, valid output, no concurrent callbacks.
@@ -99,8 +104,11 @@ mod tests {
         let rms = (expected.iter().map(|s| s * s).sum::<f32>() / 4800.0).sqrt();
         assert!((rms - 0.15 / 2.0_f32.sqrt()).abs() < 1e-5);
 
-        for voices in [1, 32, 128, 256, 512] {
-            let handle = orbit_create(voices, 48000, 1);
+        for (algorithm, voices) in [0, 1]
+            .into_iter()
+            .flat_map(|algorithm| [1, 32, 128, 256, 512].map(|voices| (algorithm, voices)))
+        {
+            let handle = orbit_create(voices, 48000, 1, algorithm);
             assert!(!handle.is_null());
             let mut actual = [0.0_f32; 4800];
             // SAFETY: sole owner, valid output, no concurrent callbacks.
@@ -115,12 +123,12 @@ mod tests {
                 assert!((sample - reference).abs() < 1e-5);
             }
         }
-        assert!(orbit_create(32, 48000, 2).is_null());
+        assert!(orbit_create(32, 48000, 2, 0).is_null());
     }
 
     #[test]
     fn bridge_preserves_signal_across_variable_blocks() {
-        let handle = orbit_create(4, 48000, 0);
+        let handle = orbit_create(4, 48000, 0, 0);
         assert!(!handle.is_null());
         let mut actual = [0.0; 257];
         let mut reference = Engine::prepare(&workload(4), 48000.0, 257).unwrap();

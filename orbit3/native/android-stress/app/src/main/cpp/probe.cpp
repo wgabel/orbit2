@@ -10,9 +10,10 @@
 #include <memory>
 #include <sstream>
 #include <thread>
+#include <time.h>
 
 struct Renderer;
-extern "C" Renderer* orbit_create(uint32_t voices, uint32_t rate, uint32_t mode);
+extern "C" Renderer* orbit_create(uint32_t voices, uint32_t rate, uint32_t mode, uint32_t algorithm);
 extern "C" bool orbit_render(Renderer*, float*, uint32_t frames);
 extern "C" void orbit_destroy(Renderer*);
 
@@ -20,6 +21,15 @@ namespace {
 using Clock = std::chrono::steady_clock;
 constexpr uint64_t kBucketNs = 10000;
 constexpr size_t kBuckets = 1001;
+
+// Thread CPU clock excludes time spent descheduled. Failure is reported
+// as missing data, not a misleading zero measurement.
+bool threadCpuNs(uint64_t& value) {
+    timespec t{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) != 0) return false;
+    value = static_cast<uint64_t>(t.tv_sec) * 1000000000ULL + static_cast<uint64_t>(t.tv_nsec);
+    return true;
+}
 
 struct Control {
     std::atomic<bool> stop{false};
@@ -30,7 +40,10 @@ struct Probe : oboe::AudioStreamDataCallback, oboe::AudioStreamErrorCallback {
     int32_t rate = 0;
     uint64_t callbacks = 0, frames = 0, minFrames = UINT64_MAX, maxFrames = 0;
     uint64_t totalNs = 0, maxNs = 0, misses = 0, renderErrors = 0;
-    std::array<uint64_t, kBuckets> histogram{};
+    std::array<uint64_t, kBuckets> histogram{}, cpuHistogram{};
+    uint64_t cpuCount = 0, cpuTotalNs = 0, cpuMaxNs = 0, cpuMisses = 0;
+    uint64_t renderTotalNs = 0, renderMaxNs = 0;
+    uint64_t offCpuTotalNs = 0, offCpuMaxNs = 0;
     double peak = 0.0, sumSquares = 0.0;
     uint64_t nonzeroSamples = 0, nonfiniteSamples = 0;
     std::atomic<int32_t> streamError{0};
@@ -41,7 +54,14 @@ struct Probe : oboe::AudioStreamDataCallback, oboe::AudioStreamErrorCallback {
         auto* output = static_cast<float*>(data);
         if (n <= 0) return oboe::DataCallbackResult::Continue;
         const auto start = Clock::now();
+        uint64_t cpuStart = 0, cpuEnd = 0;
+        const bool cpuStarted = threadCpuNs(cpuStart);
+        const auto renderStart = Clock::now();
         const bool ok = orbit_render(renderer, output, static_cast<uint32_t>(n));
+        const auto renderNs = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - renderStart).count());
+        renderTotalNs += renderNs;
+        renderMaxNs = std::max(renderMaxNs, renderNs);
         if (!ok) {
             std::fill_n(output, n, 0.0f);
             ++renderErrors;
@@ -58,6 +78,7 @@ struct Probe : oboe::AudioStreamDataCallback, oboe::AudioStreamErrorCallback {
             sumSquares += value * value;
             nonzeroSamples += value != 0.0;
         }
+        const bool cpuFinished = threadCpuNs(cpuEnd);
         const auto elapsed = static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count());
         ++callbacks;
@@ -66,7 +87,21 @@ struct Probe : oboe::AudioStreamDataCallback, oboe::AudioStreamErrorCallback {
         maxFrames = std::max(maxFrames, static_cast<uint64_t>(n));
         totalNs += elapsed;
         maxNs = std::max(maxNs, elapsed);
-        if (elapsed > static_cast<uint64_t>(n) * 1000000000ULL / rate) ++misses;
+        const auto budget = static_cast<uint64_t>(n) * 1000000000ULL / rate;
+        if (elapsed > budget) ++misses;
+        if (cpuStarted && cpuFinished && cpuEnd >= cpuStart) {
+            const auto cpu = cpuEnd - cpuStart;
+            ++cpuCount;
+            cpuTotalNs += cpu;
+            cpuMaxNs = std::max(cpuMaxNs, cpu);
+            if (cpu > budget) ++cpuMisses;
+            ++cpuHistogram[std::min<uint64_t>(cpu / kBucketNs, kBuckets - 1)];
+            // CPU and wall intervals are not identical; this is an estimate,
+            // not a scheduler trace. Clamp clock/measurement overhead.
+            const auto offCpu = elapsed > cpu ? elapsed - cpu : 0;
+            offCpuTotalNs += offCpu;
+            offCpuMaxNs = std::max(offCpuMaxNs, offCpu);
+        }
         ++histogram[std::min<uint64_t>(elapsed / kBucketNs, kBuckets - 1)];
         return ok ? oboe::DataCallbackResult::Continue : oboe::DataCallbackResult::Stop;
     }
@@ -78,14 +113,18 @@ struct Probe : oboe::AudioStreamDataCallback, oboe::AudioStreamErrorCallback {
         return true;
     }
 
-    uint64_t percentile(unsigned percent) const {
-        const auto rank = (callbacks * percent + 99) / 100;
+    static uint64_t percentile(const std::array<uint64_t, kBuckets>& buckets,
+                               uint64_t count, uint64_t maximum, unsigned percent) {
+        if (!count) return 0;
+        const auto rank = (count * percent + 99) / 100;
         uint64_t cumulative = 0;
-        for (size_t i = 0; i < histogram.size(); ++i) {
-            cumulative += histogram[i];
-            if (cumulative >= rank) return std::min((i + 1) * kBucketNs, maxNs);
+        for (size_t i = 0; i < buckets.size(); ++i) {
+            cumulative += buckets[i];
+            if (cumulative >= rank)
+                return i + 1 == buckets.size() ? maximum :
+                    std::min((i + 1) * kBucketNs, maximum);
         }
-        return maxNs;
+        return maximum;
     }
 };
 
@@ -95,10 +134,10 @@ std::string failure(const char* stage, int code) {
     return s.str();
 }
 
-std::string run(Control& control, int voices, int seconds, int requestedBuffer, int mode) {
+std::string run(Control& control, int voices, int seconds, int requestedBuffer, int mode, int algorithm) {
     if (voices < 1 || voices > 512 || seconds < 1 || seconds > 1800 ||
         requestedBuffer < 0 || requestedBuffer > 8192 || mode < 0 || mode > 2 ||
-        (mode == 2 && voices != 1)) return failure("arguments", -1);
+        (mode == 2 && voices != 1) || algorithm < 0 || algorithm > 1) return failure("arguments", -1);
     auto probe = std::make_shared<Probe>();
     std::shared_ptr<oboe::AudioStream> stream;
     oboe::AudioStreamBuilder builder;
@@ -137,7 +176,7 @@ std::string run(Control& control, int voices, int seconds, int requestedBuffer, 
         }
     }
     const int buffer = stream->getBufferSizeInFrames();
-    probe->renderer = orbit_create(static_cast<uint32_t>(voices), static_cast<uint32_t>(probe->rate), static_cast<uint32_t>(mode));
+    probe->renderer = orbit_create(static_cast<uint32_t>(voices), static_cast<uint32_t>(probe->rate), static_cast<uint32_t>(mode), static_cast<uint32_t>(algorithm));
     if (!probe->renderer) {
         stream->close();
         return failure("prepare", -1);
@@ -171,6 +210,7 @@ std::string run(Control& control, int voices, int seconds, int requestedBuffer, 
       << ",\"backend\":\"oboe\",\"audio_api\":" << api << ",\"sharing_mode\":" << sharing
       << ",\"output_device_id\":" << deviceId
       << ",\"test_mode\":\"" << (mode == 2 ? "reference_880hz" : mode == 1 ? "audible_stress_880hz" : "original_stress") << "\""
+      << ",\"sine_algorithm\":\"" << (algorithm == 0 ? "direct" : "interpolated_table") << "\""
       << ",\"signal_peak\":" << probe->peak
       << ",\"signal_rms\":" << (probe->frames ? std::sqrt(probe->sumSquares / probe->frames) : 0.0)
       << ",\"nonzero_samples\":" << probe->nonzeroSamples
@@ -185,10 +225,26 @@ std::string run(Control& control, int voices, int seconds, int requestedBuffer, 
       << ",\"min_callback_frames\":" << (probe->callbacks ? probe->minFrames : 0)
       << ",\"max_callback_frames\":" << probe->maxFrames
       << ",\"mean_callback_ns\":" << (probe->callbacks ? double(probe->totalNs) / probe->callbacks : 0.0)
-      << ",\"p95_callback_upper_ns\":" << probe->percentile(95)
-      << ",\"p99_callback_upper_ns\":" << probe->percentile(99)
+      << ",\"p95_callback_upper_ns\":" << Probe::percentile(probe->histogram, probe->callbacks, probe->maxNs, 95)
+      << ",\"p99_callback_upper_ns\":" << Probe::percentile(probe->histogram, probe->callbacks, probe->maxNs, 99)
       << ",\"max_callback_ns\":" << probe->maxNs << ",\"processing_budget_misses\":" << probe->misses
-      << ",\"render_errors\":" << probe->renderErrors << ",\"stream_error\":" << streamError
+      << ",\"mean_render_wall_ns\":" << (probe->callbacks ? double(probe->renderTotalNs) / probe->callbacks : 0.0)
+      << ",\"max_render_wall_ns\":" << probe->renderMaxNs
+      << ",\"thread_cpu_samples\":" << probe->cpuCount;
+    if (probe->cpuCount) {
+        s << ",\"mean_callback_cpu_ns\":" << double(probe->cpuTotalNs) / probe->cpuCount
+          << ",\"p95_callback_cpu_upper_ns\":" << Probe::percentile(probe->cpuHistogram, probe->cpuCount, probe->cpuMaxNs, 95)
+          << ",\"p99_callback_cpu_upper_ns\":" << Probe::percentile(probe->cpuHistogram, probe->cpuCount, probe->cpuMaxNs, 99)
+          << ",\"max_callback_cpu_ns\":" << probe->cpuMaxNs
+          << ",\"cpu_budget_misses\":" << probe->cpuMisses
+          << ",\"mean_off_cpu_estimate_ns\":" << double(probe->offCpuTotalNs) / probe->cpuCount
+          << ",\"max_off_cpu_estimate_ns\":" << probe->offCpuMaxNs;
+    } else {
+        s << ",\"mean_callback_cpu_ns\":null,\"p95_callback_cpu_upper_ns\":null"
+          << ",\"p99_callback_cpu_upper_ns\":null,\"max_callback_cpu_ns\":null"
+          << ",\"cpu_budget_misses\":null,\"mean_off_cpu_estimate_ns\":null,\"max_off_cpu_estimate_ns\":null";
+    }
+    s << ",\"render_errors\":" << probe->renderErrors << ",\"stream_error\":" << streamError
       << ",\"stop_result\":" << static_cast<int>(stopped) << ",\"close_result\":" << static_cast<int>(closed)
       << ",\"hardware_underruns\":";
     if (initialXruns && finalXruns && finalXruns.value() >= initialXruns.value())
@@ -209,8 +265,8 @@ Java_org_orbit3_stress_MainActivity_nativeCancel(JNIEnv*, jclass, jlong handle) 
 }
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_orbit3_stress_MainActivity_nativeRun(JNIEnv* env, jclass, jlong handle,
-                                             jint voices, jint seconds, jint buffer, jint mode) {
-    const auto report = run(*reinterpret_cast<Control*>(handle), voices, seconds, buffer, mode);
+                                             jint voices, jint seconds, jint buffer, jint mode, jint algorithm) {
+    const auto report = run(*reinterpret_cast<Control*>(handle), voices, seconds, buffer, mode, algorithm);
     return env->NewStringUTF(report.c_str());
 }
 extern "C" JNIEXPORT void JNICALL
