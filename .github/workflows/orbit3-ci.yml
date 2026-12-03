@@ -16,7 +16,8 @@ jobs:
   verify:
     name: Orbit 3 verification
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/orbit3-beta'
-    runs-on: ubuntu-latest
+    # Playwright 1.51.1 supports Ubuntu 24.04, not the newer ubuntu-latest image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
