@@ -46,10 +46,10 @@ public final class MainActivity extends Activity {
         EditText voices = field(content, "Oscillators (1–512)", "32");
         EditText seconds = field(content, "Duration (seconds, 1–1800)", "10");
         EditText buffer = field(content, "Requested buffer frames (0 = default)", "0");
-        CheckBox boost = new CheckBox(this);
-        boost.setText("Boost stress volume (4×)");
-        boost.setChecked(true);
-        content.addView(boost);
+        CheckBox audible = new CheckBox(this);
+        audible.setText("Audible stress tone (880 Hz)");
+        audible.setChecked(true);
+        content.addView(audible);
         reference = new Button(this);
         reference.setText("Play reference tone (5 seconds)");
         content.addView(reference);
@@ -74,7 +74,7 @@ public final class MainActivity extends Activity {
                 int frames = Integer.parseInt(buffer.getText().toString());
                 if (n < 1 || n > 512 || duration < 1 || duration > 1800 || frames < 0 || frames > 8192)
                     throw new IllegalArgumentException();
-                launch(n, duration, frames, boost.isChecked() ? 1 : 0);
+                launch(n, duration, frames, audible.isChecked() ? 1 : 0);
             } catch (IllegalArgumentException ex) {
                 report.setText("Enter values within the displayed ranges.");
             }
