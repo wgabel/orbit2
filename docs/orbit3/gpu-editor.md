@@ -1,0 +1,13 @@
+# GPU editor prototype
+
+O3-09a isolates visual performance from audio and command processing. TypeScript strict mode, PixiJS 8 WebGL and Vite. Run from orbit3/editor with npm install and npm run dev; npm run build produces a relative-URL static bundle. This is a standalone diagnostic, not yet the application's Svelte shell or a musical editor. No deployment until Pages coexistence is established.
+
+## Rendering and ownership
+
+The synthetic model owns deterministic grid coordinates and edge endpoints; the scene owns Pixi display objects and releases them on workload replacement. Shared white textures remain renderer-owned. Static node backgrounds and cable geometry are created once. Rectangular sprite bodies and bars share a texture, cables are grouped in bounded 32-edge graphics batches. Camera pan and wheel zoom change a root transform; camera/resize invalidation recalculates node and conservative edge-batch visibility. Offscreen indicators receive no telemetry updates. No node layout or cable geometry rebuild on animation. One requestAnimationFrame loop updates visible bars at approximately 30 Hz; static scene is rendered only when dirty or measuring. During a five-second benchmark render each display tick to measure frame intervals; CPU time covers synchronous update and render submission, not GPU completion. Timing storage is bounded, percentile sorting happens after the run. Renderer uses resolution 1 CSS pixel per physical buffer pixel; record device and viewport when interpreting results. Pan/zoom remains interactive during measurement. Fit makes all nodes visible, deliberately keeps controls at low zoom to exercise full stress workload.
+
+Static workload: 1000 nodes, 2000 cables. Dynamic workload: 500 nodes, 1000 cables, 2000 animated bars. These are synthetic visual graphs, not validated audio patches. CI smoke test builds, loads WebGL using Chromium software rendering, switches workloads and checks measurement results. Its timings are diagnostics, not GPU hardware targets. Static output is an artifact only; no Pages deployment. Dependencies pinned directly; transitive npm lockfile still needs capturing from a verified install before reproducible builds.
+
+## Remaining work
+
+Physical desktop/mobile frame measurements, text/label caching and detail levels, pinch zoom, node manipulation, telemetry delivery and actual engine integration remain separate steps. No audio, labels, keyboard control editing or full editor UX in this slice. Compare static/dynamic workloads at fit and close zoom; report frame p95/max and CPU p95 plus visible controls. Add gesture and actual-control tests before declaring O3-09 complete. Do not equate synthetic FPS with Harbour Lights performance.
