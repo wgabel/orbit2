@@ -20,6 +20,10 @@
   <main id="app">
     <header>
       <strong>Orbit 3 · GPU prototype</strong>
+      <select id="renderer" aria-label="Renderer">
+        <option value="webgl">WebGL</option>
+        <option value="webgpu">WebGPU</option>
+      </select>
       <select id="workload" aria-label="Workload">
         <option value="static">1,000 static nodes</option>
         <option value="dynamic">500 dynamic nodes</option>
@@ -31,7 +35,7 @@
       <button id="actual-size">100%</button>
     </header>
     <div id="viewport"></div>
-    <output id="status" aria-live="polite">Initializing WebGL…</output>
+    <output id="status" aria-live="polite">Initializing renderer…</output>
     <textarea id="report" hidden readonly aria-label="Measurement report"></textarea>
   </main>
   <script type="module" src="/src/main.ts"></script>
