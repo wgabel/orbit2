@@ -1,7 +1,5 @@
-# Orbit 2 — agent entry point
+# Orbit 3 — mandatory agent entry point
 
-For every Orbit 2 request (including read-only questions, short follow-ups, research, planning, review and delegated work), first read the [canonical contributor instructions](docs/agents/contributor-instructions.md) and complete the [mandatory initialization protocol](docs/agents/contributor-instructions.md#mandatory-initialization) before substantive work.
+For every task on orbit3-beta or its feature branches, including read-only requests, delegated tasks and follow-ups, read the entire [Orbit 3 architecture and engineering contract](docs/orbit3/architecture.md) and [Orbit 3 roadmap](docs/orbit3/roadmap.md) before substantive work. Reinitialize on every task. Inspect current source, tests and relevant open PRs before changes.
 
-Apply its [repository-first response policy](docs/agents/contributor-instructions.md#repository-first-response-policy) before relying on conversation memory or answering. Follow its documentation routes, scope-change and delegation rules, verification policy and handoff requirements. Do not load unrelated documentation.
-
-If this entry point is not automatically discovered, the coordinating agent must explicitly provide it. This file is a discovery entry point, not a second copy of the detailed policy.
+Explicit owner instructions take precedence, followed by the Orbit 3 architecture contract, roadmap and Orbit 3 subsystem specifications. Existing Orbit 2 Markdown is reference only; conflicting architecture, development procedures and paradigms are superseded. Never target main with Orbit 3 PRs. If required documents cannot be read, report the blocker.
