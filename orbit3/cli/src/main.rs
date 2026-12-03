@@ -90,7 +90,7 @@ fn run(args: Args, mut output: impl Write) -> Result<(), Box<dyn std::error::Err
                     // Only remove a file created by this command, never an existing destination.
                     if let Err(cleanup) = std::fs::remove_file(&destination) {
                         return Err(
-                            format!("render failed: {error}; cleanup failed: {cleanup}").into(),
+                            format!("render failed: {error}; cleanup failed: {cleanup}").into()
                         );
                     }
                     return Err(error.into());
