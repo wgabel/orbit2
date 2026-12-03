@@ -182,6 +182,41 @@ mod tests {
     }
 
     #[test]
+    fn render_creates_wav_and_refuses_existing_destination() {
+        let root = std::env::temp_dir().join(format!(
+            "orbit-render-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let patch = root.join("patch.json");
+        let wav = root.join("audio.wav");
+        std::fs::write(&patch, serde_json::to_vec(&create_patch()).unwrap()).unwrap();
+        let args = || {
+            Args::parse_from([
+                "orbit",
+                "render",
+                patch.to_str().unwrap(),
+                wav.to_str().unwrap(),
+                "--frames",
+                "129",
+            ])
+        };
+        let mut output = Vec::new();
+        run(args(), &mut output).unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(report["report"]["frames"], 129);
+        let original = std::fs::read(&wav).unwrap();
+        assert_eq!(original.len(), 56 + 129 * 4);
+        assert!(run(args(), Vec::new()).is_err());
+        assert_eq!(std::fs::read(&wav).unwrap(), original);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn info_writes_one_json_record() {
         let mut bytes = Vec::new();
         run(Args::parse_from(["orbit", "info"]), &mut bytes).unwrap();
