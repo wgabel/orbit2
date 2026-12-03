@@ -571,7 +571,12 @@ mod tests {
                 let b = fused.parameter_target("osc", "frequency").unwrap();
                 let ga = baseline.parameter_target("gain", "gain").unwrap();
                 let gb = fused.parameter_target("gain", "gain").unwrap();
-                for (i, size) in [0, 17, 128, 257, 3].into_iter().cycle().take(50).enumerate() {
+                for (i, size) in [0, 17, 128, 257, 3]
+                    .into_iter()
+                    .cycle()
+                    .take(50)
+                    .enumerate()
+                {
                     let frequency = 110.0 + i as f64 * 333.0;
                     let gain = i as f64 / 20.0;
                     baseline.set_parameter(a, frequency).unwrap();
