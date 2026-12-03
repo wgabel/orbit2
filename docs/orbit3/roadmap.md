@@ -25,8 +25,9 @@
 - [x] O3-08a — Offline WAV renderer and CLI
 - [x] O3-08b — Long-duration offline performance benchmark
 - [x] O3-09a — GPU canvas static/dynamic stress prototype
-- [ ] O3-09b.1 — Camera gestures and copyable device diagnostics (in review)
-- [ ] O3-09b.2 — GPU editor labels, detail levels and physical-device measurements
+- [ ] O3-09b.1 — Camera gestures, renderer selection and copyable device diagnostics (in review)
+- [ ] O3-09b.2 — WebGL/WebGPU physical-device comparison and renderer selection
+- [ ] O3-09b.3 — GPU editor labels, detail levels and gesture measurements
 - [ ] O3-10 — Transport, modulation, sequencing and composites
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
 - [ ] O3-12 — Desktop Tauri integration
