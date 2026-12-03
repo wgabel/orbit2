@@ -3,6 +3,7 @@ import { NODE_HEIGHT, NODE_WIDTH, type Workload } from "./workload";
 
 interface NodeVisual {
   readonly root: Container;
+  readonly index: number;
   readonly indicators: readonly Sprite[];
 }
 
@@ -84,7 +85,7 @@ export class Scene {
         root.addChild(marker);
         if (workload.dynamic) indicators.push(marker);
       }
-      this.nodes.push({ root, indicators });
+      this.nodes.push({ root, index: this.nodes.length, indicators });
       bodies.addChild(root);
     }
   }
@@ -115,8 +116,8 @@ export class Scene {
 
   /** Called by the central scheduler at most 30 Hz; no per-node timers. */
   updateIndicators(seconds: number): void {
-    let i = 0;
     for (const node of this.visible) {
+      let i = node.index * 4;
       for (const marker of node.indicators) {
         marker.width = 4 + 128 * (0.5 + 0.5 * Math.sin(seconds * 3 + i * 0.17));
         i++;

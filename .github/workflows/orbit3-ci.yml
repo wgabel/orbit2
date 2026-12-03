@@ -111,7 +111,7 @@ jobs:
         if: steps.scope.outputs.editor == 'true'
         working-directory: orbit3/editor
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run build
           npx playwright install chromium --with-deps
           npm test

@@ -12,6 +12,7 @@
     button, select { font: inherit; background: #344255; color: inherit; border: 1px solid #53677f; border-radius: 5px; padding: 8px; }
     #viewport { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; }
     canvas { display: block; touch-action: none; }
+    #report { width: 100%; height: 100px; background: #10151d; color: inherit; }
     #status { padding: 8px 10px; font-variant-numeric: tabular-nums; min-height: 34px; }
   </style>
 </head>
@@ -19,6 +20,10 @@
   <main id="app">
     <header>
       <strong>Orbit 3 · GPU prototype</strong>
+      <select id="renderer" aria-label="Renderer">
+        <option value="webgl">WebGL</option>
+        <option value="webgpu">WebGPU</option>
+      </select>
       <select id="workload" aria-label="Workload">
         <option value="static">1,000 static nodes</option>
         <option value="dynamic">500 dynamic nodes</option>
@@ -26,9 +31,12 @@
       <button id="fit">Fit</button>
       <button id="measure">Measure 5 s</button>
       <button id="stop" disabled>Stop</button>
+      <button id="copy" disabled>Copy report</button>
+      <button id="actual-size">100%</button>
     </header>
     <div id="viewport"></div>
-    <output id="status" aria-live="polite">Initializing WebGL…</output>
+    <output id="status" aria-live="polite">Initializing renderer…</output>
+    <textarea id="report" hidden readonly aria-label="Measurement report"></textarea>
   </main>
   <script type="module" src="/src/main.ts"></script>
 </body>
