@@ -1,12 +1,14 @@
 use clap::{Parser, Subcommand};
 use orbit_core::edits::{apply_batch, create_patch, list_nodes, Edit};
 use orbit_core::graph::Patch;
+use orbit_core::offline::{PreparedRender, RenderOptions};
 use orbit_core::session::{Session, SessionCommand};
 use orbit_core::{execute, Command};
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Instant;
 
 #[derive(Parser)]
 #[command(name = "orbit", version, about = "Orbit 3 headless audio application")]
@@ -27,6 +29,17 @@ enum CliCommand {
     Validate { patch: PathBuf },
     /// Apply a JSON array of edits, emitting a new patch without modifying input files.
     Batch { patch: PathBuf, edits: PathBuf },
+    /// Render a patch to a new mono float WAV file, without an audio device.
+    Render {
+        patch: PathBuf,
+        destination: PathBuf,
+        #[arg(long)]
+        frames: u64,
+        #[arg(long, default_value_t = 48000)]
+        sample_rate: u32,
+        #[arg(long, default_value_t = 128)]
+        block_frames: usize,
+    },
     /// Keep a document in memory and accept newline-delimited JSON commands on stdin.
     Session { patch: Option<PathBuf> },
 }
@@ -48,6 +61,57 @@ fn run(args: Args, mut output: impl Write) -> Result<(), Box<dyn std::error::Err
             let edits: Vec<Edit> = serde_json::from_reader(BufReader::new(File::open(edits)?))?;
             let result = apply_batch(&document, &edits)?;
             serde_json::to_writer(&mut output, &result)?;
+        }
+        CliCommand::Render {
+            patch,
+            destination,
+            frames,
+            sample_rate,
+            block_frames,
+        } => {
+            let document: Patch = serde_json::from_reader(BufReader::new(File::open(patch)?))?;
+            let options = RenderOptions {
+                sample_rate,
+                frames,
+                block_frames,
+            };
+            let started = Instant::now();
+            let prepared = PreparedRender::new(&document, options)?;
+            let preparation_seconds = started.elapsed().as_secs_f64();
+            let file = File::options()
+                .write(true)
+                .create_new(true)
+                .open(&destination)?;
+            let started = Instant::now();
+            let result = prepared.write_wav(BufWriter::new(file));
+            let report = match result {
+                Ok(report) => report,
+                Err(error) => {
+                    // Only remove a file created by this command, never an existing destination.
+                    if let Err(cleanup) = std::fs::remove_file(&destination) {
+                        return Err(
+                            format!("render failed: {error}; cleanup failed: {cleanup}").into()
+                        );
+                    }
+                    return Err(error.into());
+                }
+            };
+            let render_seconds = started.elapsed().as_secs_f64();
+            let audio_seconds = frames as f64 / f64::from(sample_rate);
+            serde_json::to_writer(
+                &mut output,
+                &serde_json::json!({
+                    "report": report,
+                    "preparation_seconds": preparation_seconds,
+                    "render_seconds": render_seconds,
+                    "audio_seconds": audio_seconds,
+                    "realtime_factor": if render_seconds > 0.0 {
+                        Some(audio_seconds / render_seconds)
+                    } else {
+                        None
+                    }
+                }),
+            )?;
         }
         CliCommand::Session { patch } => {
             let document = match patch {
@@ -115,6 +179,41 @@ mod tests {
         assert_eq!(replies.len(), 2);
         assert_eq!(replies[0]["error"]["code"], "invalid_request");
         assert_eq!(replies[1]["status"], "snapshot");
+    }
+
+    #[test]
+    fn render_creates_wav_and_refuses_existing_destination() {
+        let root = std::env::temp_dir().join(format!(
+            "orbit-render-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let patch = root.join("patch.json");
+        let wav = root.join("audio.wav");
+        std::fs::write(&patch, serde_json::to_vec(&create_patch()).unwrap()).unwrap();
+        let args = || {
+            Args::parse_from([
+                "orbit",
+                "render",
+                patch.to_str().unwrap(),
+                wav.to_str().unwrap(),
+                "--frames",
+                "129",
+            ])
+        };
+        let mut output = Vec::new();
+        run(args(), &mut output).unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(report["report"]["frames"], 129);
+        let original = std::fs::read(&wav).unwrap();
+        assert_eq!(original.len(), 56 + 129 * 4);
+        assert!(run(args(), Vec::new()).is_err());
+        assert_eq!(std::fs::read(&wav).unwrap(), original);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

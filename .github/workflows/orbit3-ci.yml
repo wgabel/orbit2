@@ -30,14 +30,26 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, subprocess
+          # PR checkout is a synthetic merge; its first parent is the
+          # actual base used by this run, even if the event's SHA is stale.
+          # If the comparison is unavailable, run full Rust verification.
           base = os.environ.get("BASE")
-          paths = subprocess.check_output(
-              ["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD"]
-          ).decode().split("\0") if base else []
-          rust = not base or any(
+          paths = None
+          if base:
+              parents = subprocess.check_output(
+                  ["git", "rev-list", "--parents", "-n", "1", "HEAD"]
+              ).decode().split()
+              if len(parents) == 3:
+                  diff = subprocess.run(
+                      ["git", "diff", "--name-only", "--no-renames", "-z", parents[1], "HEAD"],
+                      capture_output=True,
+                  )
+                  if diff.returncode == 0:
+                      paths = diff.stdout.decode().split("\0")
+          rust = paths is None or any(
               (p.startswith("orbit3/") and not p.lower().endswith(".md"))
               or p == ".github/workflows/orbit3-ci.yml"
-              for p in paths
+              for p in (paths or [])
           )
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               print(f"rust={str(rust).lower()}", file=out)
