@@ -1,0 +1,39 @@
+name: Orbit 3 DSP baseline
+
+on:
+  pull_request:
+    branches: [orbit3-beta]
+    paths:
+      - 'orbit3/benchmarks/faust/**'
+      - 'orbit3/core/examples/dsp_baseline.rs'
+      - '.github/workflows/orbit3-dsp-baseline.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orbit3-dsp-baseline-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/orbit3-beta'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Faust compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends faust
+      - name: Run paired DSP baseline
+        run: |
+          set -o pipefail
+          python3 orbit3/benchmarks/faust/compare.py | tee dsp-baseline.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orbit3-dsp-baseline
+          path: dsp-baseline.json
