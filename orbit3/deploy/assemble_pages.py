@@ -31,7 +31,7 @@ def assemble(orbit2: Path, orbit3: Path, destination: Path) -> None:
     source code or a crawl. No network, credentials or deployment privileges.
     A collision, invalid input, or existing destination fails closed.
     """
-    for root in (orbit2, orbit3):
+    for root in (orbit2, orbit3, destination):
         if root.is_symlink():
             raise ValueError(f"Symlink not permitted: {root}")
     orbit2, orbit3, destination = (
