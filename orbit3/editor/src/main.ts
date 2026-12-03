@@ -1,5 +1,6 @@
 import { Application } from "pixi.js";
 import { Scene } from "./scene";
+import { Camera, CameraGesture } from "./camera";
 import { FrameMeasurement } from "./measure";
 import { createWorkload, type WorkloadKind } from "./workload";
 
@@ -15,6 +16,8 @@ async function start(): Promise<void> {
   const selector = element<HTMLSelectElement>("workload");
   const measureButton = element<HTMLButtonElement>("measure");
   const stopButton = element<HTMLButtonElement>("stop");
+  const copyButton = element<HTMLButtonElement>("copy");
+  const report = element<HTMLTextAreaElement>("report");
   const app = new Application();
   await app.init({
     preference: "webgl",
@@ -34,9 +37,17 @@ async function start(): Promise<void> {
   let measurementStart = 0;
   let lastTelemetry = -Infinity;
   let nextFrame = 0;
-  let pointer: number | null = null;
-  let lastX = 0;
-  let lastY = 0;
+  const camera = new Camera();
+  const gesture = new CameraGesture(camera);
+  let cameraDirty = true;
+  let minVisible = Infinity;
+  let maxVisible = 0;
+  let minControls = Infinity;
+  let maxControls = 0;
+  let minZoom = Infinity;
+  let maxZoom = 0;
+  let lastStatus = -Infinity;
+  let reportValid = true;
 
   function summary(): string {
     return scene.workload.positions.length + " nodes · " +
@@ -46,20 +57,12 @@ async function start(): Promise<void> {
   }
 
   function invalidateCamera(): void {
-    scene.updateVisibility(viewport.clientWidth, viewport.clientHeight);
-    dirty = true;
+    cameraDirty = true;
   }
 
   function fit(): void {
-    const { width, height } = scene.workload;
-    const scale = Math.max(0.01, Math.min(1,
-      (viewport.clientWidth - 24) / width,
-      (viewport.clientHeight - 24) / height));
-    scene.root.scale.set(scale);
-    scene.root.position.set(
-      (viewport.clientWidth - width * scale) / 2,
-      (viewport.clientHeight - height * scale) / 2,
-    );
+    camera.fit(viewport.clientWidth, viewport.clientHeight,
+      scene.workload.width, scene.workload.height);
     invalidateCamera();
   }
 
@@ -70,8 +73,29 @@ async function start(): Promise<void> {
     measureButton.disabled = false;
     stopButton.disabled = true;
     selector.disabled = false;
-    status.dataset.measurement = JSON.stringify(result);
-    status.textContent = summary() + " | " +
+    const details = {
+      ...result,
+      valid: reportValid,
+      workload: selector.value,
+      nodes: scene.workload.positions.length,
+      cables: scene.workload.edges.length,
+      minVisibleNodes: Number.isFinite(minVisible) ? minVisible : 0,
+      maxVisibleNodes: maxVisible,
+      minVisibleControls: Number.isFinite(minControls) ? minControls : 0,
+      maxVisibleControls: maxControls,
+      minZoom: Number.isFinite(minZoom) ? minZoom : camera.scale,
+      maxZoom,
+      viewportWidth: viewport.clientWidth,
+      viewportHeight: viewport.clientHeight,
+      devicePixelRatio: window.devicePixelRatio,
+      renderResolution: app.renderer.resolution,
+      renderer: "webgl",
+      userAgent: navigator.userAgent,
+    };
+    status.dataset.measurement = JSON.stringify(details);
+    report.value = JSON.stringify(details, null, 2);
+    copyButton.disabled = false;
+    status.textContent = (reportValid ? "" : "Interrupted: ") + summary() + " | " +
       result.fps.toFixed(1) + " FPS · p95 frame " +
       result.p95FrameMs.toFixed(2) + " ms · max " +
       result.maxFrameMs.toFixed(2) + " ms · p95 CPU " +
@@ -87,12 +111,34 @@ async function start(): Promise<void> {
     fit();
     lastTelemetry = -Infinity;
     delete status.dataset.measurement;
+    copyButton.disabled = true;
+    report.hidden = true;
     status.textContent = summary();
   });
   element<HTMLButtonElement>("fit").addEventListener("click", fit);
+  element<HTMLButtonElement>("actual-size").addEventListener("click", () => {
+    camera.zoom(viewport.clientWidth / 2, viewport.clientHeight / 2,
+      viewport.clientWidth / 2, viewport.clientHeight / 2, 1 / camera.scale);
+    invalidateCamera();
+  });
+  copyButton.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(report.value);
+      copyButton.textContent = "Copied";
+    } catch {
+      report.hidden = false;
+      report.select();
+    }
+  });
   measureButton.addEventListener("click", () => {
     measurement = new FrameMeasurement();
     measurementStart = performance.now();
+    minVisible = minControls = minZoom = Infinity;
+    maxVisible = maxControls = maxZoom = 0;
+    reportValid = !document.hidden;
+    report.hidden = true;
+    copyButton.disabled = true;
+    copyButton.textContent = "Copy report";
     measureButton.disabled = true;
     stopButton.disabled = false;
     selector.disabled = true;
@@ -102,25 +148,19 @@ async function start(): Promise<void> {
   stopButton.addEventListener("click", finish);
 
   app.canvas.addEventListener("pointerdown", (event) => {
-    if (pointer !== null || event.button !== 0) return;
-    pointer = event.pointerId;
-    lastX = event.clientX;
-    lastY = event.clientY;
-    app.canvas.setPointerCapture(pointer);
+    if (event.button !== 0) return;
+    const box = app.canvas.getBoundingClientRect();
+    if (gesture.down(event.pointerId, event.clientX - box.left, event.clientY - box.top)) {
+      app.canvas.setPointerCapture(event.pointerId);
+    }
   });
   app.canvas.addEventListener("pointermove", (event) => {
-    if (event.pointerId !== pointer) return;
-    scene.root.position.set(
-      scene.root.x + event.clientX - lastX,
-      scene.root.y + event.clientY - lastY,
-    );
-    lastX = event.clientX;
-    lastY = event.clientY;
-    invalidateCamera();
+    const box = app.canvas.getBoundingClientRect();
+    if (gesture.move(event.pointerId, event.clientX - box.left, event.clientY - box.top)) {
+      invalidateCamera();
+    }
   });
-  const release = (event: PointerEvent): void => {
-    if (event.pointerId === pointer) pointer = null;
-  };
+  const release = (event: PointerEvent): void => gesture.up(event.pointerId);
   app.canvas.addEventListener("pointerup", release);
   app.canvas.addEventListener("pointercancel", release);
   app.canvas.addEventListener("lostpointercapture", release);
@@ -129,13 +169,7 @@ async function start(): Promise<void> {
     const box = app.canvas.getBoundingClientRect();
     const x = event.clientX - box.left;
     const y = event.clientY - box.top;
-    const old = scene.root.scale.x;
-    const scale = Math.max(0.025, Math.min(3, old * Math.exp(-event.deltaY * 0.001)));
-    scene.root.position.set(
-      x - (x - scene.root.x) * scale / old,
-      y - (y - scene.root.y) * scale / old,
-    );
-    scene.root.scale.set(scale);
+    camera.zoom(x, y, x, y, Math.exp(-event.deltaY * 0.001));
     invalidateCamera();
   }, { passive: false });
 
@@ -145,13 +179,29 @@ async function start(): Promise<void> {
   });
   resize.observe(viewport);
   fit();
-  status.textContent = summary();
-  status.dataset.ready = "true";
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && measurement) {
+      reportValid = false;
+      finish();
+    }
+    if (document.hidden) gesture.reset();
+  });
 
   // One scheduler: no idle redraw of static geometry. Benchmark mode forces
   // a render per display tick; simulated telemetry remains limited to 30 Hz.
   function frame(timestamp: number): void {
     const start = performance.now();
+    if (cameraDirty) {
+      scene.root.position.set(camera.x, camera.y);
+      scene.root.scale.set(camera.scale);
+      scene.updateVisibility(viewport.clientWidth, viewport.clientHeight);
+      cameraDirty = false;
+      dirty = true;
+    }
+    if (!status.dataset.ready) {
+      status.dataset.ready = "true";
+      status.textContent = summary();
+    }
     if (scene.visibleControlCount > 0 && timestamp - lastTelemetry >= 1000 / 30 - 0.5) {
       scene.updateIndicators(timestamp / 1000);
       lastTelemetry = timestamp;
@@ -160,9 +210,21 @@ async function start(): Promise<void> {
     if (dirty || measurement) {
       app.render();
       dirty = false;
-      measurement?.record(timestamp, performance.now() - start);
+      if (measurement) {
+        measurement.record(timestamp, performance.now() - start);
+        minVisible = Math.min(minVisible, scene.visibleNodeCount);
+        maxVisible = Math.max(maxVisible, scene.visibleNodeCount);
+        minControls = Math.min(minControls, scene.visibleControlCount);
+        maxControls = Math.max(maxControls, scene.visibleControlCount);
+        minZoom = Math.min(minZoom, camera.scale);
+        maxZoom = Math.max(maxZoom, camera.scale);
+      }
     }
     if (measurement && timestamp - measurementStart >= 5000) finish();
+    if (!measurement && !status.dataset.measurement && timestamp - lastStatus >= 1000) {
+      status.textContent = summary();
+      lastStatus = timestamp;
+    }
     nextFrame = requestAnimationFrame(frame);
   }
   nextFrame = requestAnimationFrame(frame);
