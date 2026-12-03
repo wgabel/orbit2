@@ -55,6 +55,8 @@ jobs:
               print(f"rust={str(rust).lower()}", file=out)
               bench = paths is None or "orbit3/core/examples/buffer_reuse.rs" in paths
               print(f"buffer_benchmark={str(bench).lower()}", file=out)
+              offline = paths is None or "orbit3/core/examples/offline_duration.rs" in paths
+              print(f"offline_benchmark={str(offline).lower()}", file=out)
           PY
       - name: Check mandatory documentation
         run: |
@@ -89,3 +91,9 @@ jobs:
         if: steps.scope.outputs.buffer_benchmark == 'true'
         working-directory: orbit3
         run: cargo run --release -p orbit-core --example buffer_reuse
+      - name: One-hour offline rendering checkpoint
+        if: steps.scope.outputs.offline_benchmark == 'true'
+        working-directory: orbit3
+        run: |
+          cargo build --release -p orbit-core --example offline_duration
+          /usr/bin/time -f 'peak_rss_kib=%M' target/release/examples/offline_duration 3600

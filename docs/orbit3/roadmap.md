@@ -21,7 +21,7 @@
 - [x] O3-07e.3 — Fixed-point phase oscillator comparison
 - [ ] O3-07f — Mixed physical instrument workload comparison (in review)
 - [x] O3-08a — Offline WAV renderer and CLI
-- [ ] O3-08b — Long-duration offline performance benchmark
+- [ ] O3-08b — Long-duration offline performance benchmark (in review)
 - [ ] O3-09 — GPU canvas static/dynamic stress prototype
 - [ ] O3-10 — Transport, modulation, sequencing and composites
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
