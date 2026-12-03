@@ -9,6 +9,7 @@ on:
       - 'orbit3/core/Cargo.toml'
       - 'orbit3/core/src/**'
       - 'orbit3/core/tests/**'
+      - 'orbit3/core/examples/mixed_workload.rs'
       - 'orbit3/Cargo.toml'
       - 'orbit3/Cargo.lock'
       - '.github/workflows/orbit3-faust-instruments.yml'
@@ -28,6 +29,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Install Faust
         run: |
           sudo apt-get update -qq
@@ -38,3 +40,11 @@ jobs:
         run: |
           cargo clippy -p orbit-core --all-targets --features faust-instruments -- -D warnings
           cargo test -p orbit-core --features faust-instruments
+      - name: Compare mixed instrument workload
+        working-directory: orbit3
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- core/examples/mixed_workload.rs ../.github/workflows/orbit3-faust-instruments.yml; then
+            echo "Mixed benchmark unchanged"
+          else
+            cargo run --release -p orbit-core --features faust-instruments --example mixed_workload
+          fi

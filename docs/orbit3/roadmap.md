@@ -17,8 +17,9 @@
 - [ ] O3-07c — Physical device playback and underrun measurements
 - [x] O3-07d — Android sine table and CPU-time comparison
 - [x] O3-07e.1 — Controlled isolated-chain loop fusion
-- [ ] O3-07e.2 — Buffer lifetime reuse and measured performance (in review)
+- [x] O3-07e.2 — Buffer lifetime reuse and measured performance
 - [x] O3-07e.3 — Fixed-point phase oscillator comparison
+- [ ] O3-07f — Mixed physical instrument workload comparison (in review)
 - [x] O3-08a — Offline WAV renderer and CLI
 - [ ] O3-08b — Long-duration offline performance benchmark
 - [ ] O3-09 — GPU canvas static/dynamic stress prototype
