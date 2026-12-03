@@ -1,0 +1,40 @@
+name: Orbit 3 Windows audio
+
+on:
+  pull_request:
+    branches: [orbit3-beta]
+    paths:
+      - 'orbit3/native/windows-stress/**'
+      - 'orbit3/core/src/**'
+      - 'orbit3/core/Cargo.toml'
+      - 'orbit3/Cargo.toml'
+      - '.github/workflows/orbit3-wasapi.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orbit3-wasapi-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: orbit3/native/windows-stress
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify native executable
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+          cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orbit-windows-stress
+          path: orbit3/native/windows-stress/target/release/orbit-windows-stress.exe
