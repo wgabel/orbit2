@@ -85,10 +85,18 @@ mod benchmark {
             }
             .unwrap();
             let gates = (sines..sines + bars)
-                .map(|i| engine.parameter_target(&format!("voice{i}"), "gate").unwrap())
+                .map(|i| {
+                    engine
+                        .parameter_target(&format!("voice{i}"), "gate")
+                        .unwrap()
+                })
                 .collect();
             let gains = (0..sines)
-                .map(|i| engine.parameter_target(&format!("gain{i}"), "gain").unwrap())
+                .map(|i| {
+                    engine
+                        .parameter_target(&format!("gain{i}"), "gain")
+                        .unwrap()
+                })
                 .collect();
             Self {
                 engine,
