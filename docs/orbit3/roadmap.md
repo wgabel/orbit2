@@ -20,11 +20,12 @@
 - [x] O3-07e.2 — Buffer lifetime reuse and measured performance
 - [x] O3-07e.3 — Fixed-point phase oscillator comparison
 - [x] O3-07f — Mixed physical instrument workload comparison
-- [ ] O3-07g — Measured optimized engine defaults (in review)
+- [x] O3-07g — Measured optimized engine defaults
 - [ ] O3-07h — Representative mixed workload and sustained native verification
 - [x] O3-08a — Offline WAV renderer and CLI
-- [ ] O3-08b — Long-duration offline performance benchmark (in review)
-- [ ] O3-09 — GPU canvas static/dynamic stress prototype
+- [x] O3-08b — Long-duration offline performance benchmark
+- [ ] O3-09a — GPU canvas static/dynamic stress prototype (in review)
+- [ ] O3-09b — GPU editor device measurements, labels and gestures
 - [ ] O3-10 — Transport, modulation, sequencing and composites
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
 - [ ] O3-12 — Desktop Tauri integration
