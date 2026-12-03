@@ -1,0 +1,14 @@
+[package]
+name = "orbit-oboe-stress"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+orbit-core = { path = "../../../core" }
+orbit-stress-common = { path = "../../stress-common" }
