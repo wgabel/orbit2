@@ -47,6 +47,14 @@ pub enum ExecutionMode {
     FusedChains,
 }
 
+/// Scratch storage strategy. Dedicated retains the original one-slot-per-node
+/// allocation for comparisons; Reuse assigns slots by their last consumer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BufferMode {
+    Dedicated,
+    Reuse,
+}
+
 #[derive(Clone, Copy)]
 enum RenderStep {
     Single(usize),
@@ -168,12 +176,64 @@ fn render_steps(kernels: &[Kernel], mode: ExecutionMode) -> Vec<RenderStep> {
     steps
 }
 
+/// A slot is live through its final reader. Allocate the destination before
+/// releasing the input, so separate source and destination never alias.
+/// Fused steps and output sinks need no scratch. All planning is off-thread.
+fn buffer_slots(kernels: &[Kernel], steps: &[RenderStep], mode: BufferMode) -> (Vec<usize>, usize) {
+    if mode == BufferMode::Dedicated {
+        return ((0..kernels.len()).collect(), kernels.len());
+    }
+
+    fn input(kernel: &Kernel) -> Option<usize> {
+        match kernel {
+            Kernel::Gain { input, .. } | Kernel::Output { input } => *input,
+            _ => None,
+        }
+    }
+
+    let mut remaining = vec![0_usize; kernels.len()];
+    for &step in steps {
+        let source = match step {
+            RenderStep::Single(index) => input(&kernels[index]),
+            RenderStep::SineGainOutput(_) => None,
+        };
+        if let Some(source) = source {
+            remaining[source] += 1;
+        }
+    }
+
+    // Skipped slots are never indexed by the prepared render schedule.
+    let mut slots = vec![usize::MAX; kernels.len()];
+    let mut free = Vec::new();
+    let mut count = 0;
+    for &step in steps {
+        let RenderStep::Single(index) = step else {
+            continue;
+        };
+        if !matches!(kernels[index], Kernel::Output { .. }) {
+            slots[index] = free.pop().unwrap_or_else(|| {
+                let slot = count;
+                count += 1;
+                slot
+            });
+        }
+        if let Some(source) = input(&kernels[index]) {
+            remaining[source] -= 1;
+            if remaining[source] == 0 {
+                free.push(slots[source]);
+            }
+        }
+    }
+    (slots, count)
+}
+
 /// Owns mutable kernel state and scratch buffers. Move to the audio owner after
 /// preparation; callers must serialize rendering and retire it off the callback.
 pub struct Engine {
     kernels: Vec<Kernel>,
     steps: Vec<RenderStep>,
     buffers: Vec<Vec<f32>>,
+    slots: Vec<usize>,
     max_frames: usize,
     sine_table: Option<SineTable>,
     sample_rate: f64,
@@ -217,6 +277,26 @@ impl Engine {
         max_frames: usize,
         algorithm: SineAlgorithm,
         mode: ExecutionMode,
+    ) -> Result<Self, PrepareError> {
+        Self::prepare_with_storage(
+            patch,
+            sample_rate,
+            max_frames,
+            algorithm,
+            mode,
+            BufferMode::Dedicated,
+        )
+    }
+
+    /// Choose scratch lifetime reuse without changing kernel identities, state,
+    /// processing order or numerical operations. No allocation during render.
+    pub fn prepare_with_storage(
+        patch: &Patch,
+        sample_rate: f64,
+        max_frames: usize,
+        algorithm: SineAlgorithm,
+        mode: ExecutionMode,
+        storage: BufferMode,
     ) -> Result<Self, PrepareError> {
         patch.validate().map_err(PrepareError::InvalidGraph)?;
         if !sample_rate.is_finite() || sample_rate <= 0.0 {
@@ -291,12 +371,14 @@ impl Engine {
                 kernels.push(kernel);
             }
         }
-        let buffers = vec![vec![0.0; max_frames]; kernels.len()];
         let steps = render_steps(&kernels, mode);
+        let (slots, count) = buffer_slots(&kernels, &steps, storage);
+        let buffers = vec![vec![0.0; max_frames]; count];
         Ok(Self {
             kernels,
             steps,
             buffers,
+            slots,
             max_frames,
             sine_table: match algorithm {
                 SineAlgorithm::Direct => None,
@@ -429,10 +511,10 @@ impl Engine {
                 }
             };
             let kernel = &mut self.kernels[index];
-            let (previous, current) = self.buffers.split_at_mut(index);
-            let block = &mut current[0][..frames];
+            let slot = self.slots[index];
             match kernel {
                 Kernel::Sine { phase, step } => {
+                    let block = &mut self.buffers[slot][..frames];
                     if let Some(table) = &self.sine_table {
                         for sample in block {
                             *sample = table.sample(*phase);
@@ -449,6 +531,7 @@ impl Engine {
                     }
                 }
                 Kernel::FixedSine { phase, step } => {
+                    let block = &mut self.buffers[slot][..frames];
                     let table = self.sine_table.as_ref().expect("fixed sine table");
                     for sample in block {
                         *sample = table.sample_fixed(*phase);
@@ -457,17 +540,26 @@ impl Engine {
                 }
                 Kernel::Gain { input, gain } => match input {
                     Some(source) => {
-                        for (sample, value) in block.iter_mut().zip(&previous[*source][..frames]) {
+                        let source_slot = self.slots[*source];
+                        let [destination, source] = self
+                            .buffers
+                            .get_disjoint_mut([slot, source_slot])
+                            .expect("prepared gain buffers must be distinct");
+                        for (sample, value) in destination[..frames].iter_mut().zip(&source[..frames])
+                        {
                             *sample = value * *gain;
                         }
                     }
-                    None => block.fill(0.0),
+                    None => self.buffers[slot][..frames].fill(0.0),
                 },
                 #[cfg(feature = "faust-instruments")]
-                Kernel::Marimba(model) => model.render(block),
+                Kernel::Marimba(model) => model.render(&mut self.buffers[slot][..frames]),
                 Kernel::Output { input } => {
                     if let Some(source) = input {
-                        for (sample, value) in output.iter_mut().zip(&previous[*source][..frames]) {
+                        for (sample, value) in output
+                            .iter_mut()
+                            .zip(&self.buffers[self.slots[*source]][..frames])
+                        {
                             *sample += value;
                         }
                     }
@@ -475,6 +567,12 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    /// Number of allocated scratch sample blocks (excludes caller output,
+    /// oscillator table and instrument-owned state).
+    pub fn scratch_buffer_count(&self) -> usize {
+        self.buffers.len()
     }
 
     /// Number of isolated three-node chains executed in a single loop.
