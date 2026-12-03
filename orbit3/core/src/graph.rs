@@ -11,6 +11,8 @@ pub enum NodeKind {
     Oscillator,
     Gain,
     Output,
+    #[cfg(feature = "faust-instruments")]
+    Marimba,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -51,7 +53,7 @@ const AUDIO_OUT: PortSpec = PortSpec {
     signal: SignalKind::Audio,
 };
 
-const CATALOG: [NodeSpec; 3] = [
+const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: NodeKind::Oscillator,
         inputs: &[],
@@ -80,12 +82,32 @@ const CATALOG: [NodeSpec; 3] = [
         outputs: &[],
         parameters: &[],
     },
+    #[cfg(feature = "faust-instruments")]
+    NodeSpec {
+        kind: NodeKind::Marimba,
+        inputs: &[],
+        outputs: &[AUDIO_OUT],
+        parameters: &[
+            ParameterSpec {
+                id: "frequency",
+                default: 440.0,
+                min: 100.0,
+                max: 1000.0,
+            },
+            ParameterSpec {
+                id: "gate",
+                default: 0.0,
+                min: 0.0,
+                max: 1.0,
+            },
+        ],
+    },
 ];
 
 /// Immutable metadata; callers may share it across threads without synchronization.
 /// This describes the document contract, not implemented DSP capabilities.
 pub fn catalog() -> &'static [NodeSpec] {
-    &CATALOG
+    CATALOG
 }
 
 impl NodeKind {
@@ -94,6 +116,8 @@ impl NodeKind {
             Self::Oscillator => &CATALOG[0],
             Self::Gain => &CATALOG[1],
             Self::Output => &CATALOG[2],
+            #[cfg(feature = "faust-instruments")]
+            Self::Marimba => &CATALOG[3],
         }
     }
 }
