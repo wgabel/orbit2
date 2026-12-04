@@ -94,20 +94,6 @@ export class CableRouter {
     this.bottom = Math.max(p[1], y2);
     sink.moveTo(p[0], p[1]);
     let gapIndex = 0;
-    // The worker has already sorted gaps in path traversal order. Split
-    // only the straight portion, preserving all rounded corner geometry.
-    const straight = (segment: number, x: number, y: number): void => {
-      if (gaps) {
-        while (gapIndex < gaps.length && gaps[gapIndex] === segment) {
-          const center = gaps[gapIndex + 1];
-          const direction = Math.sign(p[2 * segment + 1] - p[2 * segment - 1]);
-          sink.lineTo(x, center - direction * CROSSING_GAP_RADIUS);
-          sink.moveTo(x, center + direction * CROSSING_GAP_RADIUS);
-          gapIndex += 2;
-        }
-      }
-      sink.lineTo(x, y);
-    };
     for (let i = 1; i < count - 1; i++) {
       const x = p[2 * i], y = p[2 * i + 1];
       this.left = Math.min(this.left, x);
@@ -120,12 +106,30 @@ export class CableRouter {
       const len2 = Math.abs(dx2) + Math.abs(dy2);
       const radius = Math.min(RADIUS, len1 / 2, len2 / 2);
       if (radius === 0) {
-        straight(i, x, y);
+        gapIndex = this.drawStraight(sink, p, i, x, y, gaps, gapIndex);
         continue;
       }
-      straight(i, x + dx1 / len1 * radius, y + dy1 / len1 * radius);
+      gapIndex = this.drawStraight(sink, p, i, x + dx1 / len1 * radius,
+        y + dy1 / len1 * radius, gaps, gapIndex);
       sink.quadraticCurveTo(x, y, x + dx2 / len2 * radius, y + dy2 / len2 * radius);
     }
-    straight(count - 1, x2, y2);
+    this.drawStraight(sink, p, count - 1, x2, y2, gaps, gapIndex);
+  }
+
+  /** Gaps are sorted in traversal order by the worker. Consume them with
+   * one cursor; no per-path closure or extra geometry allocation here. */
+  private drawStraight(sink: PathSink, p: ArrayLike<number>, segment: number,
+    x: number, y: number, gaps: readonly number[] | undefined, gapIndex: number): number {
+    if (gaps) {
+      while (gapIndex < gaps.length && gaps[gapIndex] === segment) {
+        const center = gaps[gapIndex + 1];
+        const direction = Math.sign(p[2 * segment + 1] - p[2 * segment - 1]);
+        sink.lineTo(x, center - direction * CROSSING_GAP_RADIUS);
+        sink.moveTo(x, center + direction * CROSSING_GAP_RADIUS);
+        gapIndex += 2;
+      }
+    }
+    sink.lineTo(x, y);
+    return gapIndex;
   }
 }
