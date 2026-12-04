@@ -52,3 +52,23 @@ Next: validate cached labels and zoom-dependent detail, realistic visible contro
 ## Adaptive detail prototype (O3-09b.3a)
 
 Stress mode remains the comparable all-indicator workload (same node/cable counts, animation and 1× default resolution; controls now grouped under a child container). Adaptive mode keeps body geometry and ports at overview zoom (<0.35), shows bars from 0.35, and shows node titles and four percentage labels per visible node from 0.8. Thresholds are provisional CSS zoom values, not final UX decisions. Offscreen nodes and hidden controls receive no animation or label updates. A scene-owned shared canvas glyph atlas is rasterized once; fixed-width labels use preallocated sprites referencing the atlas texture. Changed characters swap texture frames at 10 Hz; unchanged labels are skipped, percent strings are precomputed, and only visible dynamic labels update. All atlas resources are released after scene display objects. Static labels do not receive periodic updates. Geometry and audio state remain separate. Camera changes invalidate culling and refresh newly visible numeric snapshots. Native resolution is a separate option; autoDensity preserves CSS coordinate space while allocating a DPR-scaled backing surface. Report detail mode, resolution mode and visible label counts alongside existing metrics. Renderer/detail/resolution changes reload a fresh scene at fit with retained workload. Benchmark adaptive fit and 100% separately from stress: visible work differs deliberately. At DPR 2.625 native rendering has approximately 6.89 times as many backing pixels as resolution 1, not necessarily 6.89 times the cost. Synthetic values are percentages, not real parameter bindings. No connection labels, user-editable parameters or audio integration yet. CI covers fit, close zoom, static/dynamic scene replacement, numeric label counts and DPR 2 reporting; physical performance remains to be measured.
+
+
+### Android adaptive detail and resolution checkpoint — 2026-12-04
+
+PR #297 merged as d950290c2342ae70644612da67501c82b5242413. Push run 47295727758 passed verification, deployment and live HTTPS identity check.
+
+Eight valid five-second owner-supplied reports. Actual and requested renderer WebGPU, no fallback, Chrome 158 Android, secure context, WebGPU exposed, viewport 411 × 550 CSS pixels, DPR 2.625. Resolution 1 or 2.625 as selected. Fit zoom 0.08123425692695214; close zoom 1. Counts and zoom constant within each run. Static workload: 1,000 nodes, 2,000 cables. Dynamic: 500 nodes, 1,000 cables. CPU time is synchronous update/submission, not GPU completion.
+
+| Workload | Detail | Resolution | Zoom | Visible nodes | Animated controls | Labels | Frame intervals | FPS | Frame p95 ms | Frame max ms | CPU p95 ms | CPU max ms |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Static | Stress | 1 | Fit | 1000 | 0 | 0 | 390 | 77.8117 | 16.6 | 27.7 | 4.3 | 5.8 |
+| Static | Stress | Native | Fit | 1000 | 0 | 0 | 390 | 77.9003 | 16.6 | 27.7 | 4.2 | 5.5 |
+| Static | Adaptive | Native | Fit | 1000 | 0 | 0 | 389 | 77.8732 | 16.6 | 27.7 | 4.6 | 6.5 |
+| Static | Adaptive | 1 | Fit | 1000 | 0 | 0 | 389 | 77.7876 | 16.6 | 27.8 | 4.0 | 5.7 |
+| Static | Adaptive | 1 | 100% | 15 | 0 | 75 | 390 | 77.8117 | 16.6 | 27.7 | 2.8 | 6.8 |
+| Static | Adaptive | Native | 100% | 15 | 0 | 75 | 388 | 77.4993 | 16.6 | 49.7 | 2.8 | 45.5 |
+| Dynamic | Adaptive | Native | Fit | 500 | 0 | 0 | 390 | 77.8987 | 16.6 | 27.8 | 3.5 | 6.0 |
+| Dynamic | Adaptive | Native | 100% | 15 | 60 | 75 | 389 | 77.6990 | 16.6 | 27.7 | 3.2 | 5.8 |
+
+All runs met initial frame targets. Native resolution shows no material FPS loss in the paired static trials, but one native close-zoom trial experienced a 45.5 ms CPU spike and 49.7 ms frame interval. Adaptive mode eliminates visible animated controls at overview zoom and exposes 60 animated controls and 75 labels at close zoom in the dynamic run. No direct matched dynamic stress/native or adaptive 1/native comparison in this batch; do not infer a quantitative dynamic speedup from earlier tests with different viewport and build. Static labels are not dynamic telemetry. No energy, thermal, GPU completion, audio, long-duration or cross-platform measurements. Keep WebGL provisional default and native resolution selectable, not yet default. Proceed to interaction prototype; further matched dynamic and combined-engine measurements are useful at the next representative checkpoint.
