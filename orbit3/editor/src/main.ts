@@ -33,7 +33,8 @@ async function start(): Promise<void> {
   rendererSelector.value = requested;
   detailSelector.value = params.get("detail") === "adaptive" ? "adaptive" : "stress";
   resolutionSelector.value = params.get("resolution") === "native" ? "native" : "1";
-  cableStyleSelector.value = params.get("cables") === "orthogonal" ? "orthogonal" : "bezier";
+  const requestedCableStyle = params.get("cables");
+  cableStyleSelector.value = requestedCableStyle === "obstacle" || requestedCableStyle === "orthogonal" ? requestedCableStyle : "bezier";
   const webgpuExposed = Boolean(Reflect.get(navigator, "gpu"));
   let fallbackReason: string | null = null;
   let app = new Application();
@@ -180,7 +181,8 @@ async function start(): Promise<void> {
     return backend + " · " + scene.workload.positions.length + " nodes · " +
       scene.cableCount + " cables · " +
       scene.visibleNodeCount + " visible · " +
-      scene.visibleControlCount + " animated controls · " + scene.visibleLabelCount + " labels";
+      scene.visibleControlCount + " animated controls · " + scene.visibleLabelCount + " labels" +
+      (scene.cableStyle === "obstacle" ? " · routes " + scene.routingStatus + " · " + scene.unroutedCount + " unrouted" : "");
   }
 
   function invalidateCamera(): void {
@@ -217,6 +219,14 @@ async function start(): Promise<void> {
       cableStyle: scene.cableStyle,
       initialRouteCount: scene.workload.edges.length,
       initialRouteBuildMs,
+      routingStatus: scene.routingStatus,
+      unroutedCables: scene.unroutedCount,
+      searchedRoutes: scene.editCounters.searchedRoutes - editStart.searchedRoutes,
+      reusedRoutes: scene.editCounters.reusedRoutes - editStart.reusedRoutes,
+      workerRouteMs: scene.editCounters.workerRouteMs - editStart.workerRouteMs,
+      totalSearchedRoutes: scene.editCounters.searchedRoutes,
+      totalReusedRoutes: scene.editCounters.reusedRoutes,
+      totalWorkerRouteMs: scene.editCounters.workerRouteMs,
       totalRouteBuildMs: scene.editCounters.routeBuildMs,
       routeBuildCount: scene.editCounters.routeBuildCount - editStart.routeBuildCount,
       routeBuildMs: scene.editCounters.routeBuildMs - editStart.routeBuildMs,
@@ -452,6 +462,7 @@ async function start(): Promise<void> {
         y = target.y + (current.cancelled ? 0 : current.y - current.startY);
         changed = scene.moveNode(target.node, x, y);
         if (changed) cameraDirty = true;
+        if (current.ended && scene.routingStatus === "pending") scene.commitLayout();
       } else if (target.kind === "control") {
         value = current.cancelled ? target.value : scene.controlAt(target.node, current.x);
         changed = scene.setControl(target.node, target.row, value);
@@ -490,6 +501,15 @@ async function start(): Promise<void> {
           { kind: target.kind, node: target.node, row: target.kind === "control" ? target.row : null, value, cancelled: current.cancelled }));
         edit = null;
       }
+    }
+    if (scene.applyRouteUpdates()) {
+      cameraDirty = true;
+      if (selectedCable !== null && !edit) scene.highlightCable(selectedCable);
+    }
+    const routeStatus = scene.routingStatus;
+    if (status.dataset.routing !== routeStatus) {
+      status.dataset.routing = routeStatus;
+      if (!measurement && !status.dataset.measurement) status.textContent = summary();
     }
     if (cameraDirty) {
       scene.root.position.set(camera.x, camera.y);
