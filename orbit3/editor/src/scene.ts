@@ -445,21 +445,28 @@ export class Scene {
     const graphics = batch.graphics;
     graphics.clear();
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (let i = batch.start; i < Math.min(batch.start + 32, this.cables.slots.length); i++) {
-      const edge = this.cables.slots[i];
-      if (!edge) continue;
-      const a = this.positions[edge.from];
-      const b = this.positions[edge.to];
-      const x1 = a.x + NODE_WIDTH, y1 = a.y + 32;
-      const x2 = b.x, y2 = b.y + 32;
-      this.drawCommitted(graphics, i, x1, y1, x2, y2);
-      left = Math.min(left, this.router.left);
-      right = Math.max(right, this.router.right);
-      top = Math.min(top, this.router.top);
-      bottom = Math.max(bottom, this.router.bottom);
-      this.routeBuildCount++;
+    // Same batched Graphics object, two stroke groups. Amber is an
+    // unverified preview/fallback, never presented as a verified clear route.
+    const groups = this.routeClient ? 2 : 1;
+    for (let group = 0; group < groups; group++) {
+      let drawn = false;
+      for (let i = batch.start; i < Math.min(batch.start + 32, this.cables.slots.length); i++) {
+        const edge = this.cables.slots[i];
+        if (!edge) continue;
+        const fallback = this.routeClient !== null && this.routes.get(i)?.kind !== "routed";
+        if (Number(fallback) !== group) continue;
+        const a = this.positions[edge.from];
+        const b = this.positions[edge.to];
+        this.drawCommitted(graphics, i, a.x + NODE_WIDTH, a.y + 32, b.x, b.y + 32);
+        left = Math.min(left, this.router.left);
+        right = Math.max(right, this.router.right);
+        top = Math.min(top, this.router.top);
+        bottom = Math.max(bottom, this.router.bottom);
+        this.routeBuildCount++;
+        drawn = true;
+      }
+      if (drawn) graphics.stroke({ width: 2, color: group === 0 ? 0x6889ad : 0xe6a348, alpha: 0.7 });
     }
-    if (Number.isFinite(left)) graphics.stroke({ width: 2, color: 0x6889ad, alpha: 0.7 });
     batch.left = left;
     batch.top = top;
     batch.right = right;
