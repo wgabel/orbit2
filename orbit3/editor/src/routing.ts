@@ -60,7 +60,11 @@ export class CableRouter {
   right = 0;
   bottom = 0;
 
-  constructor(readonly style: CableStyle) {}
+  readonly style: CableStyle;
+
+  constructor(style: CableStyle) {
+    this.style = style;
+  }
 
   draw(sink: PathSink, x1: number, y1: number, x2: number, y2: number, slot = 0): void {
     this.left = Math.min(x1, x2);
