@@ -2,6 +2,8 @@ import { Application, RendererType } from "pixi.js";
 import { Scene, type DetailMode, type EditTarget } from "./scene";
 import { Camera, CameraGesture } from "./camera";
 import { FrameMeasurement } from "./measure";
+import { ConnectionController } from "./connection";
+import { OverlayHost } from "./overlay";
 import { createWorkload, type WorkloadKind } from "./workload";
 
 function element<T extends HTMLElement>(id: string): T {
@@ -106,6 +108,29 @@ async function start(): Promise<void> {
   let selectedCable: number | null = null;
   let pendingRemoval: number | null = null;
   let initialCableCount = scene.cableCount;
+  const connection = new ConnectionController();
+  const overlay = new OverlayHost(viewport);
+  let destinationTap: { pointer: number; x: number; y: number; node: number } | null = null;
+  let queuedDestination: number | null = null;
+
+  function syncConnection(): void {
+    scene.setConnectionSource(connection.pending);
+    const source = connection.pending;
+    if (source) {
+      overlay.show({ message: `Connecting from NODE ${String(source.from + 1).padStart(4, "0")} · choose an input`,
+        actions: [{ label: "Cancel", invoke: cancelConnection }], dismiss: cancelConnection });
+    } else overlay.hide();
+    dirty = true;
+  }
+
+  function cancelConnection(): void {
+    connection.cancel();
+    queuedDestination = null;
+    destinationTap = null;
+    scene.clearPreview();
+    syncConnection();
+    status.dataset.lastEdit = JSON.stringify({ kind: "cable", action: "cancel", cancelled: true });
+  }
 
   function selectCable(id: number | null): void {
     selectedCable = id;
@@ -133,6 +158,7 @@ async function start(): Promise<void> {
     cancelEdit();
     gesture.reset();
     editMode = !editMode;
+    cancelConnection();
     selectCable(null);
     editButton.setAttribute("aria-pressed", String(editMode));
     if (editMode && detailSelector.value !== "adaptive") {
@@ -220,6 +246,7 @@ async function start(): Promise<void> {
     finish();
     edit = null;
     pendingRemoval = null;
+    cancelConnection();
     selectCable(null);
     gesture.reset();
     delete status.dataset.lastEdit;
@@ -277,6 +304,19 @@ async function start(): Promise<void> {
 
   app.canvas.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || edit || pendingRemoval !== null) return;
+    if (connection.pending) {
+      // A pending operation does not capture navigation. A single stationary
+      // contact may choose a destination; a second contact invalidates the tap.
+      if (gesture.active) destinationTap = null;
+      else if (!cameraDirty) {
+        const node = scene.inputAt((event.offsetX - camera.x) / camera.scale,
+          (event.offsetY - camera.y) / camera.scale);
+        destinationTap = node === null ? null : { pointer: event.pointerId,
+          x: event.offsetX, y: event.offsetY, node };
+      }
+      if (gesture.down(event.pointerId, event.offsetX, event.offsetY)) app.canvas.setPointerCapture(event.pointerId);
+      return;
+    }
     if (editMode && !gesture.active && !cameraDirty) {
       const x = (event.offsetX - camera.x) / camera.scale;
       const y = (event.offsetY - camera.y) / camera.scale;
@@ -302,11 +342,18 @@ async function start(): Promise<void> {
       }
       return;
     }
+    if (destinationTap?.pointer === event.pointerId &&
+        Math.hypot(event.offsetX - destinationTap.x, event.offsetY - destinationTap.y) >= 6) destinationTap = null;
     if (gesture.move(event.pointerId, event.offsetX, event.offsetY)) {
       invalidateCamera();
     }
   });
   const release = (event: PointerEvent): void => {
+    if (destinationTap?.pointer === event.pointerId) {
+      if (event.type === "pointerup" && Math.hypot(event.offsetX - destinationTap.x,
+          event.offsetY - destinationTap.y) < 6) queuedDestination = destinationTap.node;
+      destinationTap = null;
+    }
     if (edit?.pointer === event.pointerId && !edit.ended) {
       if (event.type === "pointerup") {
         edit.x = (event.offsetX - camera.x) / camera.scale;
@@ -323,6 +370,7 @@ async function start(): Promise<void> {
   app.canvas.addEventListener("wheel", (event) => {
     event.preventDefault();
     if (edit) return;
+    destinationTap = null;
     const x = event.offsetX;
     const y = event.offsetY;
     camera.zoom(x, y, x, y, Math.exp(-event.deltaY * 0.001));
@@ -342,6 +390,7 @@ async function start(): Promise<void> {
     }
     if (document.hidden) {
       gesture.reset();
+      destinationTap = null;
       cancelEdit();
     }
   });
@@ -350,6 +399,18 @@ async function start(): Promise<void> {
   // a render per display tick; simulated telemetry remains limited to 30 Hz.
   function frame(timestamp: number): void {
     const start = performance.now();
+    if (queuedDestination !== null) {
+      const to = queuedDestination;
+      queuedDestination = null;
+      const result = connection.complete(to, (source, destination) => scene.connectCable(source.from, destination, source.existing));
+      if (result) {
+        selectCable(result.id);
+        cameraDirty = true;
+        syncConnection();
+        status.dataset.lastEdit = JSON.stringify({ kind: "cable", action: result.source.existing === null ? "connect" : "reconnect",
+          id: result.id, from: result.source.from, to, cancelled: false });
+      }
+    }
     if (pendingRemoval !== null) {
       const id = pendingRemoval;
       pendingRemoval = null;
@@ -386,14 +447,18 @@ async function start(): Promise<void> {
           if (!current.cancelled && tap && target.existing !== null) {
             id = target.existing;
             action = "select";
-          } else if (to !== null) {
-            id = scene.connectCable(target.from, to, target.existing);
-            if (id !== null) {
+          } else if (!current.cancelled) {
+            connection.begin(target);
+            const result = to === null ? null : connection.complete(to,
+              (source, destination) => scene.connectCable(source.from, destination, source.existing));
+            if (result) {
+              id = result.id;
               action = target.existing === null ? "connect" : "reconnect";
               cameraDirty = true;
-            }
+            } else action = "pending";
           }
           selectCable(id);
+          syncConnection();
           cableResult = { kind: "cable", action, id, from: target.from, to, cancelled: action === "cancel" };
         }
       }
@@ -454,6 +519,7 @@ async function start(): Promise<void> {
     if (event.persisted) return;
     cancelAnimationFrame(nextFrame);
     resize.disconnect();
+    overlay.destroy();
     app.stage.removeChild(scene.root);
     scene.destroy();
     app.destroy(true, { children: true });
