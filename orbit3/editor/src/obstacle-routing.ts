@@ -1,3 +1,5 @@
+import { TRACK_SPACING, type TrackIndex } from "./tracks";
+
 /** World-coordinate routing data, independent of DOM, Pixi and musical graph.
  * Rectangles describe node bodies, excluding ports; IDs are stable node IDs.
  */
@@ -103,7 +105,7 @@ export class ObstacleIndex {
  * expose fallback status. Run on committed snapshots in a worker, not rAF.
  */
 export function routeAroundObstacles(
-  index: ObstacleIndex, from: RoutedPort, to: RoutedPort, slot = 0,
+  index: ObstacleIndex, from: RoutedPort, to: RoutedPort, slot = 0, tracksInUse?: TrackIndex,
 ): RouteResult {
   const sx = from.x + STUB, tx = to.x - STUB;
   const sy = from.y, ty = to.y;
@@ -114,6 +116,7 @@ export function routeAroundObstacles(
 
   let best: number[] | null = null;
   let bestScore = Infinity;
+  let bestConflict = Infinity;
   // Include all endpoint stubs when checking and scoring, but only allow
   // the source/destination body's own intersection on its respective stub.
   function consider(middle: readonly number[]): void {
@@ -131,7 +134,6 @@ export function routeAroundObstacles(
       length += Math.abs(x2 - x1) + Math.abs(y2 - y1);
     }
     const score = length + bends * 12;
-    if (score >= bestScore) return;
     // Remove redundant vertices on forward straight runs, not reversals.
     const normalized: number[] = [];
     for (let i = 0; i < route.length; i += 2) {
@@ -145,8 +147,13 @@ export function routeAroundObstacles(
         normalized[n - 2] = x; normalized[n - 1] = y;
       } else normalized.push(x, y);
     }
+    const conflict = tracksInUse?.conflictLength(normalized) ?? 0;
+    // Prefer fewer overlapping/too-close parallel segments; use length and
+    // bends to break ties. Never sacrifice obstacle clearance for spacing.
+    if (conflict > bestConflict || (conflict === bestConflict && score >= bestScore)) return;
     best = normalized;
     bestScore = score;
+    bestConflict = conflict;
   }
 
   const offset = (slot % 5 - 2) * 4;
@@ -157,10 +164,12 @@ export function routeAroundObstacles(
       consider([]);
       // A clear straight forward path is globally shortest; do not search
       // detours for the common adjacent-node case.
-      if (best !== null) return { kind: "routed", points: best, candidates };
+      if (best !== null && bestConflict === 0) return { kind: "routed", points: best, candidates };
     }
     const center = (sx + tx) / 2;
-    for (const lane of [center + offset, center, sx, tx, center - 12, center + 12]) {
+    const lanes = new Set([center + offset, center, sx, tx, center - 12, center + 12]);
+    if (tracksInUse) for (const shift of [-8, -4, 4, 8]) lanes.add(center + shift);
+    for (const lane of lanes) {
       if (lane >= sx && lane <= tx) consider([lane, sy, lane, ty]);
     }
   }
@@ -180,9 +189,26 @@ export function routeAroundObstacles(
       tracks.add(rect.bottom);
     }
   }
+  if (tracksInUse) {
+    for (const base of [mid, a?.top, a?.bottom, b?.top, b?.bottom]) {
+      if (base === undefined) continue;
+      tracks.add(base - TRACK_SPACING);
+      tracks.add(base + TRACK_SPACING);
+    }
+  }
   for (const track of tracks) {
     // At least one vertical turn on both sides; no backwards collinear stub.
     if (track !== sy && track !== ty) consider([sx, track, tx, track]);
+  }
+  // Additional bounded alternatives shift the vertical legs into adjacent
+  // free lanes. Each extra path still passes the identical obstacle checks.
+  if (tracksInUse && bestConflict > 0) {
+    for (const shift of [TRACK_SPACING, TRACK_SPACING * 2]) {
+      for (const track of [mid, a?.top, a?.bottom, b?.top, b?.bottom]) {
+        if (track === undefined || track === sy || track === ty) continue;
+        consider([sx + shift, sy, sx + shift, track, tx - shift, track, tx - shift, ty]);
+      }
+    }
   }
   return best === null ? { kind: "unrouted", candidates } : { kind: "routed", points: best, candidates };
 }
