@@ -36,8 +36,8 @@
 - [ ] O3-09b.3b.2b — Physical gesture measurements
 - [x] O3-09c.1 — Rounded orthogonal cable geometry and comparative benchmark
 - [x] O3-09c.2a — Obstacle index, bounded corridor routing and workload benchmark
-- [ ] O3-09c.2b — Worker route cache, incremental invalidation and renderer integration (in review)
-- [ ] O3-09c.2c — Parallel track allocation and route quality
+- [x] O3-09c.2b — Worker route cache, incremental invalidation and renderer integration
+- [ ] O3-09c.2c — Parallel track allocation and route quality (in review)
 - [ ] O3-09c.3 — Crossing bridges and optional shared-source trunks
 - [ ] O3-09c.4 — Physical rendering and routing performance comparison
 - [ ] O3-10 — Transport, modulation, sequencing and composites

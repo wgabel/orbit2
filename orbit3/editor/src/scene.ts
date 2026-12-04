@@ -74,6 +74,7 @@ export class Scene {
   private reusedRoutes = 0;
   private workerRouteMs = 0;
   private unrouted = 0;
+  private trackConflictLength = 0;
   private routeBuildMs = 0;
   private routeBuildCount = 0;
   private readonly preview = new Graphics();
@@ -385,6 +386,7 @@ export class Scene {
   }
 
   get unroutedCount(): number { return this.unrouted; }
+  get parallelConflictLength(): number { return this.trackConflictLength; }
 
   /** Consume worker replies on the existing scheduler. Compare path contents
    * (structured clone changes identity); publish at most two batches per tick.
@@ -397,6 +399,7 @@ export class Scene {
       this.searchedRoutes += reply.searched;
       this.reusedRoutes += reply.reused;
       this.workerRouteMs += reply.elapsedMs;
+      this.trackConflictLength = reply.trackConflictLength;
       this.unrouted = 0;
       for (const entry of reply.changes) {
         const previous = this.routes.get(entry.id);

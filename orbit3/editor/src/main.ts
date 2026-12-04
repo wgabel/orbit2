@@ -221,6 +221,7 @@ async function start(): Promise<void> {
       initialRouteBuildMs,
       routingStatus: scene.routingStatus,
       unroutedCables: scene.unroutedCount,
+      parallelConflictLength: scene.parallelConflictLength,
       searchedRoutes: scene.editCounters.searchedRoutes - editStart.searchedRoutes,
       reusedRoutes: scene.editCounters.reusedRoutes - editStart.reusedRoutes,
       workerRouteMs: scene.editCounters.workerRouteMs - editStart.workerRouteMs,

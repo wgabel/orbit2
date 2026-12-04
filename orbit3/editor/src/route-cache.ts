@@ -1,4 +1,5 @@
 import { ObstacleIndex, routeAroundObstacles, type RouteResult } from "./obstacle-routing";
+import { TrackIndex } from "./tracks";
 import { NODE_WIDTH, NODE_HEIGHT, type Edge, type NodePosition } from "./workload";
 
 export interface RouteSnapshot {
@@ -16,6 +17,7 @@ export interface RouteReply {
   readonly searched: number;
   readonly reused: number;
   readonly elapsedMs: number;
+  readonly trackConflictLength: number;
 }
 
 /** Worker-owned cache. Full immutable snapshots allow recovery after skipped
@@ -40,15 +42,22 @@ export class RouteCache {
     }));
     const index = new ObstacleIndex(rectangles);
     const changedObstacles = moved.size ? new ObstacleIndex(rectangles.filter(r => moved.has(r.id))) : null;
-    const entries: (RouteResult | null)[] = [];
+    const entries: (RouteResult | null)[] = Array(snapshot.edges.length).fill(null);
+    const tracks = new TrackIndex();
+    const pending: number[] = [];
+    let trackConflictLength = 0;
+    function reserve(result: RouteResult): void {
+      if (result.kind !== "routed") return;
+      trackConflictLength += tracks.conflictLength(result.points);
+      tracks.reserve(result.points);
+    }
     const changes: RouteEntry[] = [];
     let searched = 0, reused = 0;
     for (let id = 0; id < snapshot.edges.length; id++) {
       const edge = snapshot.edges[id];
-      if (!edge) { entries.push(null); continue; }
+      if (!edge) continue;
       const before = old?.edges[id];
       const cached = this.entries[id];
-      let result: RouteResult;
       let blocked = false;
       if (cached?.kind === "routed" && changedObstacles) {
         const p = cached.points;
@@ -59,19 +68,27 @@ export class RouteCache {
       if (cached && before?.from === edge.from && before.to === edge.to &&
           !moved.has(edge.from) && !moved.has(edge.to) && !blocked &&
           (cached.kind === "routed" || !moved.size)) {
-        result = cached;
+        entries[id] = cached;
+        reserve(cached);
         reused++;
-      } else {
-        const a = snapshot.positions[edge.from], b = snapshot.positions[edge.to];
-        result = routeAroundObstacles(index, { node: edge.from, x: a.x + NODE_WIDTH, y: a.y + 32 },
-          { node: edge.to, x: b.x, y: b.y + 32 }, id);
-        searched++;
-      }
-      entries.push(result);
-      changes.push({ id, result });
+      } else pending.push(id);
+    }
+    // Reserve all unaffected paths first, including higher slot IDs. New
+    // routes yield to existing tracks rather than moving unrelated cables.
+    for (const id of pending) {
+      const edge = snapshot.edges[id]!;
+      const a = snapshot.positions[edge.from], b = snapshot.positions[edge.to];
+      const result = routeAroundObstacles(index, { node: edge.from, x: a.x + NODE_WIDTH, y: a.y + 32 },
+        { node: edge.to, x: b.x, y: b.y + 32 }, id, tracks);
+      entries[id] = result;
+      reserve(result);
+      searched++;
+    }
+    for (let id = 0; id < entries.length; id++) {
+      if (entries[id]) changes.push({ id, result: entries[id] });
     }
     this.previous = snapshot;
     this.entries = entries;
-    return { revision: snapshot.revision, changes, searched, reused, elapsedMs: performance.now() - started };
+    return { revision: snapshot.revision, changes, searched, reused, elapsedMs: performance.now() - started, trackConflictLength };
   }
 }
