@@ -60,3 +60,33 @@ test("WebGPU request initializes supported renderer or reports fallback", async 
   else await expect(status).toContainText("WEBGPU · 1000 nodes");
   console.log("WebGPU request on CI: actual renderer =", actual);
 });
+
+test.describe("adaptive labels and resolution", () => {
+  test.use({ deviceScaleFactor: 2 });
+
+  test("hide detail at fit and render cached labels at close zoom", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto("/?workload=dynamic&detail=adaptive&resolution=native");
+    const status = page.locator("#status");
+    await expect(status).toHaveAttribute("data-ready", "true", { timeout: 20000 });
+    await expect(status).toContainText("500 visible · 0 animated controls · 0 labels");
+    await page.getByRole("button", { name: "100%", exact: true }).click();
+    await expect(status).toHaveText(/· [1-9]\d* animated controls · [1-9]\d* labels/);
+    await page.getByRole("button", { name: "Measure 5 s" }).click();
+    await expect(status).toHaveAttribute("data-measurement", /"fps":/, { timeout: 20000 });
+    const result = JSON.parse((await status.getAttribute("data-measurement"))!);
+    expect(result.detail).toBe("adaptive");
+    expect(result.renderResolution).toBe(2);
+    expect(result.minVisibleLabels).toBeGreaterThan(0);
+    expect(result.maxVisibleLabels).toBe(result.maxVisibleNodes * 5);
+    expect(result.maxVisibleControls).toBe(result.maxVisibleNodes * 4);
+    expect(result.maxVisibleNodes).toBeLessThan(500);
+    expect(result.valid).toBe(true);
+    await page.getByLabel("Workload").selectOption("static");
+    await expect(status).toContainText("0 animated controls · 0 labels");
+    await page.getByRole("button", { name: "100%", exact: true }).click();
+    await expect(status).toHaveText(/· 0 animated controls · [1-9]\d* labels/);
+    expect(errors).toEqual([]);
+  });
+});
