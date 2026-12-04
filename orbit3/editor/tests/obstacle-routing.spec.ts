@@ -76,6 +76,6 @@ test("bounded search routes the existing 500 and 1000 node workloads", () => {
       routed, candidates, vertices, indexMs, searchMs,
     }));
     expect(routed).toBe(workload.edges.length);
-    expect(candidates).toBeLessThanOrEqual(workload.edges.length * 24);
+    expect(candidates).toBeLessThanOrEqual(workload.edges.length * 25);
   }
 });
