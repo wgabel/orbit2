@@ -50,6 +50,10 @@ export class CameraGesture {
     this.camera = camera;
   }
 
+  get active(): boolean {
+    return this.first !== null;
+  }
+
   down(id: number, x: number, y: number): boolean {
     if (this.first?.id === id || this.second?.id === id) return false;
     if (!this.first) this.first = { id, x, y };
