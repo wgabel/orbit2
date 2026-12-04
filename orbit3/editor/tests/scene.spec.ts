@@ -251,3 +251,36 @@ test("orthogonal cables reuse scene rendering and cache routes across camera cha
   console.log("Orthogonal GPU diagnostic (software WebGL, camera changes):", JSON.stringify(result));
   expect(errors).toEqual([]);
 });
+
+
+test("worker routes publish in batches and update after a committed node drag", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/?workload=dynamic&detail=adaptive&edit=1&cables=obstacle");
+  const status = page.locator("#status");
+  await expect(status).toHaveAttribute("data-ready", "true", { timeout: 20000 });
+  await expect(status).toHaveAttribute("data-routing", "ready", { timeout: 20000 });
+  await expect(page.getByLabel("Cable style")).toHaveValue("obstacle");
+  await page.getByRole("button", { name: "100%", exact: true }).click();
+  await expect(status).toHaveText(/· [1-9]\d* animated controls · [1-9]\d* labels/);
+  const canvas = (await page.locator("canvas").boundingBox())!;
+  const left = canvas.x + canvas.width / 2 - 78;
+  const top = canvas.y + canvas.height / 2 - 110;
+  await page.getByRole("button", { name: "Measure 5 s" }).click();
+  await page.mouse.move(left + 25, top + 8);
+  await page.mouse.down();
+  await page.mouse.move(left + 25, top + 18, { steps: 4 });
+  await page.mouse.up();
+  await expect(status).toHaveAttribute("data-last-edit", /"kind":"node"/);
+  await expect(status).toHaveAttribute("data-routing", /^(ready|fallback)$/, { timeout: 20000 });
+  await expect(status).toHaveAttribute("data-measurement", /"cableStyle":"obstacle"/, { timeout: 20000 });
+  const result = JSON.parse((await status.getAttribute("data-measurement"))!);
+  expect(result.nodeUpdates).toBeGreaterThan(0);
+  expect(result.totalSearchedRoutes).toBeGreaterThan(1000);
+  expect(result.searchedRoutes).toBeGreaterThan(0);
+  expect(result.searchedRoutes).toBeLessThan(1000);
+  expect(result.reusedRoutes).toBeGreaterThan(0);
+  expect(result.routingStatus).toMatch(/^(ready|fallback)$/);
+  console.log("Obstacle worker diagnostic:", JSON.stringify(result));
+  expect(errors).toEqual([]);
+});

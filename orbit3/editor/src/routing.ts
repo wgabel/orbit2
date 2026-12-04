@@ -1,4 +1,4 @@
-export type CableStyle = "bezier" | "orthogonal";
+export type CableStyle = "bezier" | "orthogonal" | "obstacle";
 
 const STUB = 12;
 const RADIUS = 6;
@@ -71,16 +71,26 @@ export class CableRouter {
     this.right = Math.max(x1, x2);
     this.top = Math.min(y1, y2);
     this.bottom = Math.max(y1, y2);
-    sink.moveTo(x1, y1);
     if (this.style === "bezier") {
+      sink.moveTo(x1, y1);
       const offset = Math.min(64, Math.abs(x2 - x1) / 2);
       sink.bezierCurveTo(x1 + offset, y1, x2 - offset, y2, x2, y2);
       this.left = Math.min(this.left, x2 - offset);
       this.right = Math.max(this.right, x1 + offset);
       return;
     }
-    const p = this.points;
-    const count = orthogonalVertices(p, x1, y1, x2, y2, slot);
+    const count = orthogonalVertices(this.points, x1, y1, x2, y2, slot);
+    this.drawVertices(sink, this.points, count);
+  }
+
+  /** Render cached worker vertices using the same rounding and bounds contract. */
+  drawVertices(sink: PathSink, p: ArrayLike<number>, count = p.length / 2): void {
+    const x2 = p[2 * count - 2], y2 = p[2 * count - 1];
+    this.left = Math.min(p[0], x2);
+    this.right = Math.max(p[0], x2);
+    this.top = Math.min(p[1], y2);
+    this.bottom = Math.max(p[1], y2);
+    sink.moveTo(p[0], p[1]);
     for (let i = 1; i < count - 1; i++) {
       const x = p[2 * i], y = p[2 * i + 1];
       this.left = Math.min(this.left, x);
