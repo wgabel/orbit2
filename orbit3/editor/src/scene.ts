@@ -2,6 +2,7 @@ import { Container, Graphics, Sprite, Texture } from "pixi.js";
 import { NODE_HEIGHT, NODE_WIDTH, type Workload } from "./workload";
 import { CachedLabel, LabelAtlas } from "./labels";
 import { CableSlots } from "./cables";
+import type { ConnectionSource } from "./connection";
 
 export type DetailMode = "stress" | "adaptive";
 const CONTROL_SCALE = 0.35;
@@ -10,6 +11,7 @@ const PERCENT_LABELS = Array.from({ length: 101 }, (_, i) => String(i).padStart(
 
 interface NodeVisual {
   readonly root: Container;
+  readonly inputPort: Sprite;
   readonly index: number;
   readonly indicators: readonly Sprite[];
   readonly markers: readonly Sprite[];
@@ -72,6 +74,7 @@ export class Scene {
   private readonly atlas: LabelAtlas | null;
   private controlsShown = true;
   private labelsShown = false;
+  private connectionSource: ConnectionSource | null = null;
 
   constructor(readonly workload: Workload, readonly detail: DetailMode = "stress") {
     this.atlas = detail === "adaptive" ? new LabelAtlas() : null;
@@ -92,7 +95,8 @@ export class Scene {
       root.addChild(rect(0, 0, NODE_WIDTH, NODE_HEIGHT, 0x40536d));
       root.addChild(rect(1, 1, NODE_WIDTH - 2, NODE_HEIGHT - 2, 0x243244));
       root.addChild(rect(1, 1, NODE_WIDTH - 2, 16, 0x385171));
-      root.addChild(rect(-3, 29, 6, 6, 0x8db6de), rect(NODE_WIDTH - 3, 29, 6, 6, 0x8db6de));
+      const inputPort = rect(-3, 29, 6, 6, 0x8db6de);
+      root.addChild(inputPort, rect(NODE_WIDTH - 3, 29, 6, 6, 0x8db6de));
       const indicators: Sprite[] = [];
       const markers: Sprite[] = [];
       const manual = new Float32Array(4).fill(NaN);
@@ -119,7 +123,7 @@ export class Scene {
         labels.addChild(title.root);
         root.addChild(labels);
       }
-      this.nodes.push({ root, index: this.nodes.length, indicators, markers, manual, controls, labels, values });
+      this.nodes.push({ root, inputPort, index: this.nodes.length, indicators, markers, manual, controls, labels, values });
       bodies.addChild(root);
     }
   }
@@ -152,6 +156,7 @@ export class Scene {
         if (this.labelsShown) this.visibleLabels += 1 + node.values.length;
       }
     }
+    this.refreshInputHighlights();
     for (const batch of this.batches) {
       batch.graphics.visible = batch.right + 2 >= left && batch.left - 2 <= right &&
         batch.bottom + 2 >= top && batch.top - 2 <= bottom;
@@ -281,7 +286,25 @@ export class Scene {
     this.preview.visible = false;
   }
 
+  /** Update existing port sprites only on source or visibility changes. */
+  setConnectionSource(source: ConnectionSource | null): void {
+    this.connectionSource = source;
+    this.refreshInputHighlights();
+  }
+
+  private refreshInputHighlights(): void {
+    const source = this.connectionSource;
+    for (const node of this.visible) {
+      const compatible = source !== null && this.root.scale.x >= CONTROL_SCALE &&
+        this.cables.canConnect(source.from, node.index, source.existing);
+      node.inputPort.tint = compatible ? 0x59bd9b : 0x8db6de;
+      node.inputPort.width = node.inputPort.height = compatible ? 10 : 6;
+      node.inputPort.position.set(compatible ? -5 : -3, compatible ? 27 : 29);
+    }
+  }
+
   inputAt(x: number, y: number): number | null {
+    if (this.root.scale.x < CONTROL_SCALE) return null;
     const radius = 10 / this.root.scale.x;
     for (let i = this.visible.length - 1; i >= 0; i--) {
       const node = this.visible[i];

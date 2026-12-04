@@ -163,6 +163,8 @@ test("create, reconnect, cancel and remove a selected cable", async ({ page }) =
   result = JSON.parse((await status.getAttribute("data-last-edit"))!);
   expect(result).toMatchObject({ from: 237, to: 263, id: 1000, cancelled: false });
   await drag(next, { x: next.x - 20, y: next.y + 48 });
+  await expect(status).toHaveAttribute("data-last-edit", /"action":"pending"/);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(status).toHaveAttribute("data-last-edit", /"action":"cancel"/);
   await expect(status).toContainText("1001 cables");
   await page.mouse.click(next.x, next.y);
@@ -175,7 +177,53 @@ test("create, reconnect, cancel and remove a selected cable", async ({ page }) =
   result = JSON.parse((await status.getAttribute("data-last-edit"))!);
   expect(result.id).toBe(1000); // Free slot reused rather than growing all batches.
   await drag(output, input);
+  await expect(status).toHaveAttribute("data-last-edit", /"action":"pending"/);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(status).toHaveAttribute("data-last-edit", /"action":"cancel"/);
+  await expect(status).toContainText("1001 cables");
+  expect(errors).toEqual([]);
+});
+
+
+test("persistent connection survives fit, zoom and pan to a distant input", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/?workload=dynamic&detail=adaptive&edit=1");
+  const status = page.locator("#status");
+  const overlay = page.getByRole("region", { name: "Active operation" });
+  await expect(status).toHaveAttribute("data-ready", "true", { timeout: 20000 });
+  await page.getByRole("button", { name: "100%", exact: true }).click();
+  await expect(status).toHaveText(/· [1-9]\d* animated controls · [1-9]\d* labels/);
+  const canvas = (await page.locator("canvas").boundingBox())!;
+  const left = canvas.x + canvas.width / 2 - 78;
+  const top = canvas.y + canvas.height / 2 - 110;
+  await page.mouse.click(left + 156, top + 32);
+  await expect(overlay).toContainText("Connecting from NODE 0238");
+  await page.getByRole("button", { name: "Fit", exact: true }).click();
+  await expect(status).toContainText("500 visible · 0 animated controls");
+  await expect(overlay).toBeVisible();
+  await page.getByRole("button", { name: "100%", exact: true }).click();
+  await expect(status).toHaveText(/· [1-9]\d* animated controls · [1-9]\d* labels/);
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.move(canvas.x + canvas.width - 40, canvas.y + 80);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + canvas.width - 424, canvas.y + 80, { steps: 6 });
+    await page.mouse.up();
+  }
+  await expect(overlay).toBeVisible();
+  // Pan 1152 world units; node 243 is now at the original node 237's position.
+  // Allow the coalesced camera transform to reach the next display frame.
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await page.mouse.click(left, top + 32);
+  await expect(status).toHaveAttribute("data-last-edit", /"action":"connect"/);
+  const result = JSON.parse((await status.getAttribute("data-last-edit"))!);
+  expect(result).toMatchObject({ from: 237, to: 243, cancelled: false });
+  await expect(overlay).toBeHidden();
+  await expect(status).toContainText("1001 cables");
+  await page.mouse.click(left + 156, top + 32);
+  await expect(overlay).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(overlay).toBeHidden();
   await expect(status).toContainText("1001 cables");
   expect(errors).toEqual([]);
 });
