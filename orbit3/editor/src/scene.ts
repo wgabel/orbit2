@@ -4,6 +4,8 @@ import { CachedLabel, LabelAtlas } from "./labels";
 import { CableSlots } from "./cables";
 import type { ConnectionSource } from "./connection";
 import { CableRouter, type CableStyle } from "./routing";
+import { RouteClient } from "./route-client";
+import type { RouteResult } from "./obstacle-routing";
 
 export type DetailMode = "stress" | "adaptive";
 const CONTROL_SCALE = 0.35;
@@ -64,6 +66,14 @@ export class Scene {
   private readonly dirtyBatches = new Set<number>();
   private readonly cableLayer = new Container();
   private readonly router: CableRouter;
+  private readonly routeClient: RouteClient | null;
+  private readonly routes = new Map<number, RouteResult>();
+  private readonly pendingRouteBatches = new Set<number>();
+  private awaitingRoutes = false;
+  private searchedRoutes = 0;
+  private reusedRoutes = 0;
+  private workerRouteMs = 0;
+  private unrouted = 0;
   private routeBuildMs = 0;
   private routeBuildCount = 0;
   private readonly preview = new Graphics();
@@ -83,6 +93,7 @@ export class Scene {
   constructor(readonly workload: Workload, readonly detail: DetailMode = "stress",
     readonly cableStyle: CableStyle = "bezier") {
     this.router = new CableRouter(cableStyle);
+    this.routeClient = cableStyle === "obstacle" ? new RouteClient() : null;
     this.atlas = detail === "adaptive" ? new LabelAtlas() : null;
     this.positions = workload.positions.map(p => ({ ...p }));
     this.cables = new CableSlots(this.positions.length, workload.edges);
@@ -132,6 +143,7 @@ export class Scene {
       this.nodes.push({ root, inputPort, index: this.nodes.length, indicators, markers, manual, controls, labels, values });
       bodies.addChild(root);
     }
+    this.commitLayout();
   }
 
   /** Cull in world coordinates after camera/viewport changes only. */
@@ -241,7 +253,14 @@ export class Scene {
     point.y = y;
     this.nodes[index].root.position.set(x, y);
     this.dirtyBatches.clear();
-    for (const id of this.cables.incident[index]) this.dirtyBatches.add(Math.floor(id / 32));
+    if (this.routeClient) {
+      this.routeClient.invalidate();
+      this.awaitingRoutes = true;
+    }
+    for (const id of this.cables.incident[index]) {
+      this.routes.delete(id);
+      this.dirtyBatches.add(Math.floor(id / 32));
+    }
     for (const batch of this.dirtyBatches) this.refreshBatch(batch);
     this.nodeUpdates++;
     return true;
@@ -283,7 +302,7 @@ export class Scene {
     const a = this.positions[edge.from];
     const b = this.positions[edge.to];
     this.preview.clear();
-    this.router.draw(this.preview, a.x + NODE_WIDTH, a.y + 32, b.x, b.y + 32, id);
+    this.drawCommitted(this.preview, id, a.x + NODE_WIDTH, a.y + 32, b.x, b.y + 32);
     this.preview.stroke({ width: 3, color: 0xf2bc68 });
     this.preview.visible = true;
   }
@@ -322,20 +341,24 @@ export class Scene {
   connectCable(from: number, to: number, existing: number | null): number | null {
     const id = this.cables.connect(from, to, existing);
     if (id !== null) {
+      this.routes.delete(id);
       const batch = Math.floor(id / 32);
       if (batch === this.batches.length) {
         this.addBatch(batch * 32);
         this.rebuiltBatches++;
       } else this.refreshBatch(batch);
       this.topologyUpdates++;
+      this.commitLayout();
     }
     return id;
   }
 
   removeCable(id: number): boolean {
     if (!this.cables.remove(id)) return false;
+    this.routes.delete(id);
     this.refreshBatch(Math.floor(id / 32));
     this.topologyUpdates++;
+    this.commitLayout();
     return true;
   }
 
@@ -343,7 +366,65 @@ export class Scene {
     return { nodeUpdates: this.nodeUpdates, controlUpdates: this.controlUpdates,
       rebuiltCableBatches: this.rebuiltBatches, topologyUpdates: this.topologyUpdates,
       cablePreviewUpdates: this.previewUpdates, routeBuildMs: this.routeBuildMs,
-      routeBuildCount: this.routeBuildCount };
+      routeBuildCount: this.routeBuildCount, searchedRoutes: this.searchedRoutes,
+      reusedRoutes: this.reusedRoutes, workerRouteMs: this.workerRouteMs };
+  }
+
+  /** Request only committed layouts; drag previews never run obstacle search. */
+  commitLayout(): void {
+    if (!this.routeClient) return;
+    this.awaitingRoutes = true;
+    this.routeClient.request(this.positions, this.cables.slots);
+  }
+
+  get routingStatus(): string {
+    if (!this.routeClient) return "inactive";
+    if (this.routeClient.failed) return "failed";
+    if (this.awaitingRoutes || this.pendingRouteBatches.size) return "pending";
+    return this.unrouted ? "fallback" : "ready";
+  }
+
+  get unroutedCount(): number { return this.unrouted; }
+
+  /** Consume worker replies on the existing scheduler. Compare path contents
+   * (structured clone changes identity); publish at most two batches per tick.
+   */
+  applyRouteUpdates(): boolean {
+    if (!this.routeClient) return false;
+    const reply = this.routeClient.take();
+    if (reply) {
+      this.awaitingRoutes = false;
+      this.searchedRoutes += reply.searched;
+      this.reusedRoutes += reply.reused;
+      this.workerRouteMs += reply.elapsedMs;
+      this.unrouted = 0;
+      for (const entry of reply.changes) {
+        const previous = this.routes.get(entry.id);
+        const next = entry.result;
+        if (!next) continue;
+        if (next.kind === "unrouted") this.unrouted++;
+        const same = previous?.kind === next.kind && (next.kind === "unrouted" ||
+          (previous.kind === "routed" && previous.points.length === next.points.length &&
+            previous.points.every((v, i) => v === next.points[i])));
+        if (!same) {
+          this.routes.set(entry.id, next);
+          this.pendingRouteBatches.add(Math.floor(entry.id / 32));
+        }
+      }
+    }
+    let count = 0;
+    for (const batch of this.pendingRouteBatches) {
+      this.pendingRouteBatches.delete(batch);
+      this.refreshBatch(batch);
+      if (++count === 2) break;
+    }
+    return count > 0;
+  }
+
+  private drawCommitted(graphics: Graphics, id: number, x1: number, y1: number, x2: number, y2: number): void {
+    const route = this.routes.get(id);
+    if (route?.kind === "routed") this.router.drawVertices(graphics, route.points);
+    else this.router.draw(graphics, x1, y1, x2, y2, id);
   }
 
   private addBatch(start: number): void {
@@ -371,7 +452,7 @@ export class Scene {
       const b = this.positions[edge.to];
       const x1 = a.x + NODE_WIDTH, y1 = a.y + 32;
       const x2 = b.x, y2 = b.y + 32;
-      this.router.draw(graphics, x1, y1, x2, y2, i);
+      this.drawCommitted(graphics, i, x1, y1, x2, y2);
       left = Math.min(left, this.router.left);
       right = Math.max(right, this.router.right);
       top = Math.min(top, this.router.top);
@@ -399,6 +480,7 @@ export class Scene {
   }
 
   destroy(): void {
+    this.routeClient?.destroy();
     this.root.destroy({ children: true });
     this.atlas?.destroy();
   }
