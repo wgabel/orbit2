@@ -5,6 +5,7 @@ import { CachedLabel, LabelAtlas } from "./labels";
 export type DetailMode = "stress" | "adaptive";
 const CONTROL_SCALE = 0.35;
 const TEXT_SCALE = 0.8;
+const PERCENT_LABELS = Array.from({ length: 101 }, (_, i) => String(i).padStart(3, "0") + "%");
 
 interface NodeVisual {
   readonly root: Container;
@@ -170,7 +171,7 @@ export class Scene {
     for (const node of this.visible) {
       for (let i = 0; i < node.indicators.length; i++) {
         const percent = Math.round((node.indicators[i].width - 4) / 72 * 100);
-        node.values[i].setText(String(percent).padStart(3, "0") + "%");
+        node.values[i].setText(PERCENT_LABELS[Math.max(0, Math.min(100, percent))]);
       }
     }
     return this.visible.length > 0;
