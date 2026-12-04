@@ -181,6 +181,7 @@ async function start(): Promise<void> {
   }
 
   function fit(): void {
+    destinationTap = null;
     cancelEdit();
     selectCable(null);
     camera.fit(viewport.clientWidth, viewport.clientHeight,
@@ -265,6 +266,7 @@ async function start(): Promise<void> {
   });
   element<HTMLButtonElement>("fit").addEventListener("click", fit);
   element<HTMLButtonElement>("actual-size").addEventListener("click", () => {
+    destinationTap = null;
     cancelEdit();
     selectCable(null);
     camera.zoom(viewport.clientWidth / 2, viewport.clientHeight / 2,
@@ -323,6 +325,7 @@ async function start(): Promise<void> {
       const target = scene.hitEdit(x, y);
       if (target) {
         selectCable(null);
+        if (target.kind === "cable") scene.setConnectionSource(target);
         edit = { pointer: event.pointerId, target, startX: x, startY: y,
           x, y, pending: target.kind !== "node", ended: false, cancelled: false };
         app.canvas.setPointerCapture(event.pointerId);
