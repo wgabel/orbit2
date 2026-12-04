@@ -10,6 +10,7 @@
     #app { height: 100dvh; display: flex; flex-direction: column; }
     header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; background: #202a36; }
     button, select { font: inherit; background: #344255; color: inherit; border: 1px solid #53677f; border-radius: 5px; padding: 8px; }
+    button[aria-pressed=true] { background: #315d50; border-color: #59bd9b; }
     #viewport { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; }
     canvas { display: block; touch-action: none; }
     #report { width: 100%; height: 100px; background: #10151d; color: inherit; }
@@ -36,6 +37,7 @@
         <option value="1">1× resolution</option>
         <option value="native">Native resolution</option>
       </select>
+      <button id="edit" aria-pressed="false">Edit</button>
       <button id="fit">Fit</button>
       <button id="measure">Measure 5 s</button>
       <button id="stop" disabled>Stop</button>
