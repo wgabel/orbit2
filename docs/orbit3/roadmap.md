@@ -34,8 +34,10 @@
 - [x] O3-09b.3b.2c — Shared nonmodal overlay and persistent connection interaction controller
 - [ ] O3-09b.3b.2d — Atomic occupied-input replacement and connection compatibility
 - [ ] O3-09b.3b.2b — Physical gesture measurements
-- [ ] O3-09c.1 — Rounded orthogonal cable geometry and comparative benchmark (in review)
-- [ ] O3-09c.2 — Cached obstacle-avoiding routes, parallel track allocation and incremental invalidation
+- [x] O3-09c.1 — Rounded orthogonal cable geometry and comparative benchmark
+- [ ] O3-09c.2a — Obstacle index, bounded corridor routing and workload benchmark (in review)
+- [ ] O3-09c.2b — Worker route cache, incremental invalidation and renderer integration
+- [ ] O3-09c.2c — Parallel track allocation and route quality
 - [ ] O3-09c.3 — Crossing bridges and optional shared-source trunks
 - [ ] O3-09c.4 — Physical rendering and routing performance comparison
 - [ ] O3-10 — Transport, modulation, sequencing and composites
