@@ -90,3 +90,44 @@ test.describe("adaptive labels and resolution", () => {
     expect(errors).toEqual([]);
   });
 });
+
+
+test("edit node header and slider without rebuilding the scene", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/?workload=dynamic&detail=adaptive");
+  const status = page.locator("#status");
+  await expect(status).toHaveAttribute("data-ready", "true", { timeout: 20000 });
+  await page.getByRole("button", { name: "100%", exact: true }).click();
+  await expect(status).toHaveText(/· [1-9]\d* animated controls · [1-9]\d* labels/);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Measure 5 s" }).click();
+  const canvas = (await page.locator("canvas").boundingBox())!;
+  // Fixed grid: centered world (2382,1226), node at (2304,1116).
+  const left = canvas.x + canvas.width / 2 - 78;
+  const top = canvas.y + canvas.height / 2 - 110;
+  await page.mouse.move(left + 25, top + 8);
+  await page.mouse.down();
+  await page.mouse.move(left + 55, top + 28, { steps: 4 });
+  await page.mouse.up();
+  await expect(status).toHaveAttribute("data-last-edit", /"kind":"node"/);
+  let result = JSON.parse((await status.getAttribute("data-last-edit"))!);
+  expect(result).toMatchObject({ node: 237, x: 2334, y: 1136, cancelled: false });
+  // Edit first slider on the moved node. Override survives telemetry ticks.
+  await page.mouse.move(left + 30 + 12 + 38, top + 20 + 28);
+  await page.mouse.down();
+  await page.mouse.move(left + 30 + 12 + 57, top + 20 + 28);
+  await page.mouse.up();
+  await expect(status).toHaveAttribute("data-last-edit", /"kind":"control"/);
+  result = JSON.parse((await status.getAttribute("data-last-edit"))!);
+  expect(result).toMatchObject({ node: 237, row: 0, cancelled: false });
+  expect(result.value).toBeCloseTo(0.75, 2);
+  await expect(status).toHaveAttribute("data-measurement", /"nodeUpdates":/, { timeout: 20000 });
+  const measured = JSON.parse((await status.getAttribute("data-measurement"))!);
+  expect(measured.nodeUpdates).toBeGreaterThan(0);
+  expect(measured.controlUpdates).toBeGreaterThan(0);
+  expect(measured.rebuiltCableBatches).toBeLessThanOrEqual(measured.nodeUpdates * 4);
+  expect(measured.rebuiltCableBatches).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});

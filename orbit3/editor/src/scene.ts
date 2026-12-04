@@ -11,6 +11,8 @@ interface NodeVisual {
   readonly root: Container;
   readonly index: number;
   readonly indicators: readonly Sprite[];
+  readonly markers: readonly Sprite[];
+  readonly manual: Float32Array;
   readonly controls: Container;
   readonly labels: Container | null;
   readonly values: readonly CachedLabel[];
@@ -18,10 +20,11 @@ interface NodeVisual {
 
 interface EdgeBatch {
   readonly graphics: Graphics;
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
+  readonly start: number;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
 }
 
 /** Uses shared white texture. Geometry is created once, not rebuilt on ticks. */
@@ -44,10 +47,18 @@ function rect(
  * UI thread only. Camera changes update culling; telemetry touches visible
  * indicator sprites only, without modifying node bodies or cable geometry.
  */
+export type EditTarget = { node: number; kind: "node"; x: number; y: number } |
+  { node: number; kind: "control"; row: number; value: number | null };
+
 export class Scene {
   readonly root = new Container();
   private readonly nodes: NodeVisual[] = [];
   private readonly batches: EdgeBatch[] = [];
+  private readonly positions: { x: number; y: number }[];
+  private readonly incidentBatches: Set<number>[];
+  private rebuiltBatches = 0;
+  private nodeUpdates = 0;
+  private controlUpdates = 0;
   private readonly visible: NodeVisual[] = [];
   private visibleIndicators = 0;
   private visibleLabels = 0;
@@ -57,31 +68,21 @@ export class Scene {
 
   constructor(readonly workload: Workload, readonly detail: DetailMode = "stress") {
     this.atlas = detail === "adaptive" ? new LabelAtlas() : null;
+    this.positions = workload.positions.map(p => ({ ...p }));
+    this.incidentBatches = this.positions.map(() => new Set<number>());
     // Prebuild bounded batches so whole offscreen cable regions can be skipped.
     for (let start = 0; start < workload.edges.length; start += 32) {
       const graphics = new Graphics();
-      let left = Infinity;
-      let top = Infinity;
-      let right = -Infinity;
-      let bottom = -Infinity;
+      const batch = { graphics, start, left: 0, top: 0, right: 0, bottom: 0 };
+      const index = this.batches.length;
+      this.batches.push(batch);
       for (let i = start; i < Math.min(start + 32, workload.edges.length); i++) {
         const edge = workload.edges[i];
-        const a = workload.positions[edge.from];
-        const b = workload.positions[edge.to];
-        const x1 = a.x + NODE_WIDTH;
-        const y1 = a.y + 32;
-        const x2 = b.x;
-        const y2 = b.y + 32;
-        const offset = Math.min(64, Math.abs(x2 - x1) / 2);
-        graphics.moveTo(x1, y1).bezierCurveTo(x1 + offset, y1, x2 - offset, y2, x2, y2);
-        left = Math.min(left, x1, x2 - offset);
-        right = Math.max(right, x1 + offset, x2);
-        top = Math.min(top, y1, y2);
-        bottom = Math.max(bottom, y1, y2);
+        this.incidentBatches[edge.from].add(index);
+        this.incidentBatches[edge.to].add(index);
       }
-      graphics.stroke({ width: 2, color: 0x6889ad, alpha: 0.7 });
+      this.rebuildBatch(batch);
       this.root.addChild(graphics);
-      this.batches.push({ graphics, left, top, right, bottom });
     }
     const bodies = new Container();
     this.root.addChild(bodies);
@@ -93,14 +94,17 @@ export class Scene {
       root.addChild(rect(1, 1, NODE_WIDTH - 2, 16, 0x385171));
       root.addChild(rect(-3, 29, 6, 6, 0x8db6de), rect(NODE_WIDTH - 3, 29, 6, 6, 0x8db6de));
       const indicators: Sprite[] = [];
+      const markers: Sprite[] = [];
+      const manual = new Float32Array(4).fill(NaN);
       const controls = new Container();
       const labels = this.atlas ? new Container() : null;
       const values: CachedLabel[] = [];
       for (let i = 0; i < 4; i++) {
         const barWidth = this.atlas ? 76 : 132;
         controls.addChild(rect(12, 24 + i * 16, barWidth, 8, 0x151f2c));
-        const marker = rect(12, 24 + i * 16, barWidth / 2, 8, 0x59bd9b);
+        const marker = rect(12, 24 + i * 16, this.atlas ? 40 : barWidth / 2, 8, 0x59bd9b);
         controls.addChild(marker);
+        markers.push(marker);
         if (workload.dynamic) indicators.push(marker);
         if (this.atlas && labels) {
           const value = new CachedLabel(this.atlas, "050%", 96, 22 + i * 16, 12);
@@ -115,7 +119,7 @@ export class Scene {
         labels.addChild(title.root);
         root.addChild(labels);
       }
-      this.nodes.push({ root, index: this.nodes.length, indicators, controls, labels, values });
+      this.nodes.push({ root, index: this.nodes.length, indicators, markers, manual, controls, labels, values });
       bodies.addChild(root);
     }
   }
@@ -140,7 +144,11 @@ export class Scene {
         node.controls.visible = this.controlsShown;
         if (node.labels) node.labels.visible = this.labelsShown;
         this.visible.push(node);
-        if (this.controlsShown) this.visibleIndicators += node.indicators.length;
+        if (this.controlsShown) {
+          for (let i = 0; i < node.indicators.length; i++) {
+            if (Number.isNaN(node.manual[i])) this.visibleIndicators++;
+          }
+        }
         if (this.labelsShown) this.visibleLabels += 1 + node.values.length;
       }
     }
@@ -156,9 +164,10 @@ export class Scene {
     const range = this.detail === "stress" ? 128 : 72;
     for (const node of this.visible) {
       let i = node.index * 4;
-      for (const marker of node.indicators) {
-        marker.width = 4 + range * (0.5 + 0.5 * Math.sin(seconds * 3 + i * 0.17));
-        i++;
+      for (let row = 0; row < node.indicators.length; row++, i++) {
+        if (Number.isNaN(node.manual[row])) {
+          node.indicators[row].width = 4 + range * (0.5 + 0.5 * Math.sin(seconds * 3 + i * 0.17));
+        }
       }
     }
   }
@@ -175,6 +184,96 @@ export class Scene {
       }
     }
     return this.visible.length > 0;
+  }
+
+  /** Hit test once at press, in displayed world coordinates. No hit scans
+   * during movement. Adaptive close zoom only; stress workload is unchanged.
+   */
+  hitEdit(x: number, y: number): EditTarget | null {
+    if (this.detail !== "adaptive" || this.root.scale.x < TEXT_SCALE) return null;
+    for (let i = this.visible.length - 1; i >= 0; i--) {
+      const node = this.visible[i];
+      const localX = x - node.root.x;
+      const localY = y - node.root.y;
+      if (localX < 0 || localX > NODE_WIDTH || localY < 0 || localY > NODE_HEIGHT) continue;
+      if (localY <= 17) return { node: node.index, kind: "node", x: node.root.x, y: node.root.y };
+      const row = Math.floor((localY - 19) / 16);
+      if (row >= 0 && row < 4 && localX >= 8 && localX <= 92) {
+        const value = node.manual[row];
+        return { node: node.index, kind: "control", row, value: Number.isNaN(value) ? null : value };
+      }
+      return null;
+    }
+    return null;
+  }
+
+  controlAt(node: number, worldX: number): number {
+    return Math.max(0, Math.min(1, (worldX - this.positions[node].x - 12) / 76));
+  }
+
+  /** Local visual preview only. Call at most once per scheduled frame.
+   * Rebuild bounded batches incident to this node, never unrelated batches.
+   * Workload topology and original fit bounds remain unchanged.
+   */
+  moveNode(index: number, x: number, y: number): boolean {
+    const point = this.positions[index];
+    if (point.x === x && point.y === y) return false;
+    point.x = x;
+    point.y = y;
+    this.nodes[index].root.position.set(x, y);
+    for (const batch of this.incidentBatches[index]) {
+      this.rebuildBatch(this.batches[batch]);
+      this.rebuiltBatches++;
+    }
+    this.nodeUpdates++;
+    return true;
+  }
+
+  /** Manual value overrides synthetic animation until reset/cancellation.
+   * No musical parameter commands or audio side effects in this prototype.
+   */
+  setControl(index: number, row: number, value: number | null): boolean {
+    const node = this.nodes[index];
+    const next = value === null ? NaN : Math.fround(value);
+    if (Object.is(node.manual[row], next)) return false;
+    if (this.workload.dynamic && node.root.visible && this.controlsShown) {
+      this.visibleIndicators += Number(Number.isNaN(next)) - Number(Number.isNaN(node.manual[row]));
+    }
+    node.manual[row] = next;
+    const displayed = value ?? 0.5;
+    node.markers[row].width = 4 + 72 * displayed;
+    node.values[row].setText(PERCENT_LABELS[Math.round(displayed * 100)]);
+    this.controlUpdates++;
+    return true;
+  }
+
+  get editCounters(): { nodeUpdates: number; controlUpdates: number; rebuiltCableBatches: number } {
+    return { nodeUpdates: this.nodeUpdates, controlUpdates: this.controlUpdates,
+      rebuiltCableBatches: this.rebuiltBatches };
+  }
+
+  private rebuildBatch(batch: EdgeBatch): void {
+    const graphics = batch.graphics;
+    graphics.clear();
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (let i = batch.start; i < Math.min(batch.start + 32, this.workload.edges.length); i++) {
+      const edge = this.workload.edges[i];
+      const a = this.positions[edge.from];
+      const b = this.positions[edge.to];
+      const x1 = a.x + NODE_WIDTH, y1 = a.y + 32;
+      const x2 = b.x, y2 = b.y + 32;
+      const offset = Math.min(64, Math.abs(x2 - x1) / 2);
+      graphics.moveTo(x1, y1).bezierCurveTo(x1 + offset, y1, x2 - offset, y2, x2, y2);
+      left = Math.min(left, x1, x2 - offset);
+      right = Math.max(right, x1 + offset, x2);
+      top = Math.min(top, y1, y2);
+      bottom = Math.max(bottom, y1, y2);
+    }
+    graphics.stroke({ width: 2, color: 0x6889ad, alpha: 0.7 });
+    batch.left = left;
+    batch.top = top;
+    batch.right = right;
+    batch.bottom = bottom;
   }
 
   get visibleLabelCount(): number {
