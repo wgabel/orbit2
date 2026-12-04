@@ -29,8 +29,9 @@
 - [x] O3-09b.2a — Android WebGL/WebGPU fit baseline and provisional renderer default
 - [ ] O3-09b.2b — Representative workload and cross-platform renderer verification
 - [x] O3-09b.3a — Cached labels, adaptive detail and native-resolution comparison
-- [ ] O3-09b.3b.1 — Local node drag, slider editing and incident cable updates (in review)
-- [ ] O3-09b.3b.2 — Connection editing and physical gesture measurements
+- [x] O3-09b.3b.1 — Local node drag, slider editing and incident cable updates
+- [ ] O3-09b.3b.2a — Visual connection creation, reconnection and removal (in review)
+- [ ] O3-09b.3b.2b — Physical gesture measurements
 - [ ] O3-10 — Transport, modulation, sequencing and composites
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
 - [ ] O3-12 — Desktop Tauri integration
