@@ -3,6 +3,7 @@ import { NODE_HEIGHT, NODE_WIDTH, type Workload } from "./workload";
 import { CachedLabel, LabelAtlas } from "./labels";
 import { CableSlots } from "./cables";
 import type { ConnectionSource } from "./connection";
+import { CableRouter, type CableStyle } from "./routing";
 
 export type DetailMode = "stress" | "adaptive";
 const CONTROL_SCALE = 0.35;
@@ -62,6 +63,9 @@ export class Scene {
   private readonly cables: CableSlots;
   private readonly dirtyBatches = new Set<number>();
   private readonly cableLayer = new Container();
+  private readonly router: CableRouter;
+  private routeBuildMs = 0;
+  private routeBuildCount = 0;
   private readonly preview = new Graphics();
   private topologyUpdates = 0;
   private previewUpdates = 0;
@@ -76,7 +80,9 @@ export class Scene {
   private labelsShown = false;
   private connectionSource: ConnectionSource | null = null;
 
-  constructor(readonly workload: Workload, readonly detail: DetailMode = "stress") {
+  constructor(readonly workload: Workload, readonly detail: DetailMode = "stress",
+    readonly cableStyle: CableStyle = "bezier") {
+    this.router = new CableRouter(cableStyle);
     this.atlas = detail === "adaptive" ? new LabelAtlas() : null;
     this.positions = workload.positions.map(p => ({ ...p }));
     this.cables = new CableSlots(this.positions.length, workload.edges);
@@ -265,7 +271,7 @@ export class Scene {
   previewCable(from: number, x: number, y: number): void {
     const a = this.positions[from];
     this.preview.clear();
-    this.drawCable(this.preview, a.x + NODE_WIDTH, a.y + 32, x, y);
+    this.router.draw(this.preview, a.x + NODE_WIDTH, a.y + 32, x, y);
     this.preview.stroke({ width: 3, color: 0x59bd9b });
     this.preview.visible = true;
     this.previewUpdates++;
@@ -277,7 +283,7 @@ export class Scene {
     const a = this.positions[edge.from];
     const b = this.positions[edge.to];
     this.preview.clear();
-    this.drawCable(this.preview, a.x + NODE_WIDTH, a.y + 32, b.x, b.y + 32);
+    this.router.draw(this.preview, a.x + NODE_WIDTH, a.y + 32, b.x, b.y + 32, id);
     this.preview.stroke({ width: 3, color: 0xf2bc68 });
     this.preview.visible = true;
   }
@@ -333,10 +339,11 @@ export class Scene {
     return true;
   }
 
-  get editCounters(): { nodeUpdates: number; controlUpdates: number; rebuiltCableBatches: number; topologyUpdates: number; cablePreviewUpdates: number } {
+  get editCounters() {
     return { nodeUpdates: this.nodeUpdates, controlUpdates: this.controlUpdates,
       rebuiltCableBatches: this.rebuiltBatches, topologyUpdates: this.topologyUpdates,
-      cablePreviewUpdates: this.previewUpdates };
+      cablePreviewUpdates: this.previewUpdates, routeBuildMs: this.routeBuildMs,
+      routeBuildCount: this.routeBuildCount };
   }
 
   private addBatch(start: number): void {
@@ -352,13 +359,8 @@ export class Scene {
     this.rebuiltBatches++;
   }
 
-  private drawCable(graphics: Graphics, x1: number, y1: number, x2: number, y2: number): number {
-    const offset = Math.min(64, Math.abs(x2 - x1) / 2);
-    graphics.moveTo(x1, y1).bezierCurveTo(x1 + offset, y1, x2 - offset, y2, x2, y2);
-    return offset;
-  }
-
   private rebuildBatch(batch: EdgeBatch): void {
+    const started = performance.now();
     const graphics = batch.graphics;
     graphics.clear();
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
@@ -369,17 +371,19 @@ export class Scene {
       const b = this.positions[edge.to];
       const x1 = a.x + NODE_WIDTH, y1 = a.y + 32;
       const x2 = b.x, y2 = b.y + 32;
-      const offset = this.drawCable(graphics, x1, y1, x2, y2);
-      left = Math.min(left, x1, x2 - offset);
-      right = Math.max(right, x1 + offset, x2);
-      top = Math.min(top, y1, y2);
-      bottom = Math.max(bottom, y1, y2);
+      this.router.draw(graphics, x1, y1, x2, y2, i);
+      left = Math.min(left, this.router.left);
+      right = Math.max(right, this.router.right);
+      top = Math.min(top, this.router.top);
+      bottom = Math.max(bottom, this.router.bottom);
+      this.routeBuildCount++;
     }
     if (Number.isFinite(left)) graphics.stroke({ width: 2, color: 0x6889ad, alpha: 0.7 });
     batch.left = left;
     batch.top = top;
     batch.right = right;
     batch.bottom = bottom;
+    this.routeBuildMs += performance.now() - started;
   }
 
   get visibleLabelCount(): number {
