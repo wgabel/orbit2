@@ -266,6 +266,17 @@ export class Scene {
     this.previewUpdates++;
   }
 
+  highlightCable(id: number): void {
+    const edge = this.cables.slots[id];
+    if (!edge) return;
+    const a = this.positions[edge.from];
+    const b = this.positions[edge.to];
+    this.preview.clear();
+    this.drawCable(this.preview, a.x + NODE_WIDTH, a.y + 32, b.x, b.y + 32);
+    this.preview.stroke({ width: 3, color: 0xf2bc68 });
+    this.preview.visible = true;
+  }
+
   clearPreview(): void {
     this.preview.visible = false;
   }
