@@ -102,7 +102,7 @@ export class Scene {
       for (let i = 0; i < 4; i++) {
         const barWidth = this.atlas ? 76 : 132;
         controls.addChild(rect(12, 24 + i * 16, barWidth, 8, 0x151f2c));
-        const marker = rect(12, 24 + i * 16, barWidth / 2, 8, 0x59bd9b);
+        const marker = rect(12, 24 + i * 16, this.atlas ? 40 : barWidth / 2, 8, 0x59bd9b);
         controls.addChild(marker);
         markers.push(marker);
         if (workload.dynamic) indicators.push(marker);
@@ -236,6 +236,9 @@ export class Scene {
     const node = this.nodes[index];
     const next = value === null ? NaN : Math.fround(value);
     if (Object.is(node.manual[row], next)) return false;
+    if (this.workload.dynamic && node.root.visible && this.controlsShown) {
+      this.visibleIndicators += Number(Number.isNaN(next)) - Number(Number.isNaN(node.manual[row]));
+    }
     node.manual[row] = next;
     const displayed = value ?? 0.5;
     node.markers[row].width = 4 + 72 * displayed;
