@@ -4,6 +4,7 @@ import { Camera, CameraGesture } from "./camera";
 import { FrameMeasurement } from "./measure";
 import { ConnectionController } from "./connection";
 import { OverlayHost } from "./overlay";
+import type { CableStyle } from "./routing";
 import { createWorkload, type WorkloadKind } from "./workload";
 
 function element<T extends HTMLElement>(id: string): T {
@@ -19,6 +20,7 @@ async function start(): Promise<void> {
   const rendererSelector = element<HTMLSelectElement>("renderer");
   const detailSelector = element<HTMLSelectElement>("detail");
   const resolutionSelector = element<HTMLSelectElement>("resolution");
+  const cableStyleSelector = element<HTMLSelectElement>("cable-style");
   const measureButton = element<HTMLButtonElement>("measure");
   const stopButton = element<HTMLButtonElement>("stop");
   const copyButton = element<HTMLButtonElement>("copy");
@@ -31,6 +33,7 @@ async function start(): Promise<void> {
   rendererSelector.value = requested;
   detailSelector.value = params.get("detail") === "adaptive" ? "adaptive" : "stress";
   resolutionSelector.value = params.get("resolution") === "native" ? "native" : "1";
+  cableStyleSelector.value = params.get("cables") === "orthogonal" ? "orthogonal" : "bezier";
   const webgpuExposed = Boolean(Reflect.get(navigator, "gpu"));
   let fallbackReason: string | null = null;
   let app = new Application();
@@ -71,15 +74,18 @@ async function start(): Promise<void> {
     url.searchParams.set("workload", selector.value);
     url.searchParams.set("detail", detailSelector.value);
     url.searchParams.set("resolution", resolutionSelector.value);
+    url.searchParams.set("cables", cableStyleSelector.value);
     url.searchParams.set("edit", editButton.getAttribute("aria-pressed") === "true" ? "1" : "0");
     location.assign(url.href);
   }
   rendererSelector.addEventListener("change", reloadConfiguration);
   detailSelector.addEventListener("change", reloadConfiguration);
   resolutionSelector.addEventListener("change", reloadConfiguration);
+  cableStyleSelector.addEventListener("change", reloadConfiguration);
   app.stop();
   viewport.appendChild(app.canvas);
-  let scene = new Scene(createWorkload(selector.value as WorkloadKind), detailSelector.value as DetailMode);
+  let scene = new Scene(createWorkload(selector.value as WorkloadKind), detailSelector.value as DetailMode,
+    cableStyleSelector.value as CableStyle);
   app.stage.addChild(scene.root);
   let dirty = true;
   let measurement: FrameMeasurement | null = null;
@@ -105,6 +111,7 @@ async function start(): Promise<void> {
   let edit: { pointer: number; target: EditTarget; startX: number; startY: number;
     x: number; y: number; pending: boolean; ended: boolean; cancelled: boolean } | null = null;
   let editStart = scene.editCounters;
+  let initialRouteBuildMs = editStart.routeBuildMs;
   let selectedCable: number | null = null;
   let pendingRemoval: number | null = null;
   let initialCableCount = scene.cableCount;
@@ -199,6 +206,7 @@ async function start(): Promise<void> {
     rendererSelector.disabled = false;
     detailSelector.disabled = false;
     resolutionSelector.disabled = false;
+    cableStyleSelector.disabled = false;
     const details = {
       ...result,
       valid: reportValid,
@@ -206,6 +214,12 @@ async function start(): Promise<void> {
       nodes: scene.workload.positions.length,
       cables: scene.cableCount,
       initialCableCount,
+      cableStyle: scene.cableStyle,
+      initialRouteCount: scene.workload.edges.length,
+      initialRouteBuildMs,
+      totalRouteBuildMs: scene.editCounters.routeBuildMs,
+      routeBuildCount: scene.editCounters.routeBuildCount - editStart.routeBuildCount,
+      routeBuildMs: scene.editCounters.routeBuildMs - editStart.routeBuildMs,
       topologyUpdates: scene.editCounters.topologyUpdates - editStart.topologyUpdates,
       cablePreviewUpdates: scene.editCounters.cablePreviewUpdates - editStart.cablePreviewUpdates,
       minVisibleNodes: Number.isFinite(minVisible) ? minVisible : 0,
@@ -253,7 +267,9 @@ async function start(): Promise<void> {
     delete status.dataset.lastEdit;
     app.stage.removeChild(scene.root);
     scene.destroy();
-    scene = new Scene(createWorkload(selector.value as WorkloadKind), detailSelector.value as DetailMode);
+    scene = new Scene(createWorkload(selector.value as WorkloadKind), detailSelector.value as DetailMode,
+      cableStyleSelector.value as CableStyle);
+    initialRouteBuildMs = scene.editCounters.routeBuildMs;
     app.stage.addChild(scene.root);
     fit();
     lastTelemetry = -Infinity;
@@ -299,6 +315,7 @@ async function start(): Promise<void> {
     rendererSelector.disabled = true;
     detailSelector.disabled = true;
     resolutionSelector.disabled = true;
+    cableStyleSelector.disabled = true;
     delete status.dataset.measurement;
     status.textContent = "Measuring… " + summary();
   });

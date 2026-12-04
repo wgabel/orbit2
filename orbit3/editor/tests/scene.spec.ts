@@ -227,3 +227,27 @@ test("persistent connection survives fit, zoom and pan to a distant input", asyn
   await expect(status).toContainText("1001 cables");
   expect(errors).toEqual([]);
 });
+
+
+test("orthogonal cables reuse scene rendering and cache routes across camera changes", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/?workload=dynamic&cables=orthogonal");
+  const status = page.locator("#status");
+  await expect(status).toHaveAttribute("data-ready", "true", { timeout: 20000 });
+  await expect(page.getByLabel("Cable style")).toHaveValue("orthogonal");
+  await expect(status).toContainText("500 visible · 2000 animated controls");
+  await page.getByRole("button", { name: "Measure 5 s" }).click();
+  await page.getByRole("button", { name: "100%", exact: true }).click();
+  await page.getByRole("button", { name: "Fit", exact: true }).click();
+  await expect(status).toHaveAttribute("data-measurement", /"cableStyle":"orthogonal"/, { timeout: 20000 });
+  const result = JSON.parse((await status.getAttribute("data-measurement"))!);
+  expect(result.valid).toBe(true);
+  expect(result.initialRouteCount).toBe(1000);
+  expect(result.initialRouteBuildMs).toBeGreaterThanOrEqual(0);
+  expect(result.routeBuildCount).toBe(0);
+  expect(result.rebuiltCableBatches).toBe(0);
+  expect(result.fps).toBeGreaterThan(0);
+  console.log("Orthogonal GPU diagnostic (software WebGL, camera changes):", JSON.stringify(result));
+  expect(errors).toEqual([]);
+});

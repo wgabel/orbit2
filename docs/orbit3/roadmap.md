@@ -31,9 +31,13 @@
 - [x] O3-09b.3a — Cached labels, adaptive detail and native-resolution comparison
 - [x] O3-09b.3b.1 — Local node drag, slider editing and incident cable updates
 - [x] O3-09b.3b.2a — Visual connection creation, reconnection and removal
-- [ ] O3-09b.3b.2c — Shared nonmodal overlay and persistent connection interaction controller (in review)
+- [x] O3-09b.3b.2c — Shared nonmodal overlay and persistent connection interaction controller
 - [ ] O3-09b.3b.2d — Atomic occupied-input replacement and connection compatibility
 - [ ] O3-09b.3b.2b — Physical gesture measurements
+- [ ] O3-09c.1 — Rounded orthogonal cable geometry and comparative benchmark (in review)
+- [ ] O3-09c.2 — Cached obstacle-avoiding routes, parallel track allocation and incremental invalidation
+- [ ] O3-09c.3 — Crossing bridges and optional shared-source trunks
+- [ ] O3-09c.4 — Physical rendering and routing performance comparison
 - [ ] O3-10 — Transport, modulation, sequencing and composites
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
 - [ ] O3-12 — Desktop Tauri integration
