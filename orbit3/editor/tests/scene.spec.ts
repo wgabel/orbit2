@@ -131,3 +131,51 @@ test("edit node header and slider without rebuilding the scene", async ({ page }
   expect(measured.rebuiltCableBatches).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });
+
+
+test("create, reconnect, cancel and remove a selected cable", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/?workload=dynamic&detail=adaptive&edit=1");
+  const status = page.locator("#status");
+  await expect(status).toHaveAttribute("data-ready", "true", { timeout: 20000 });
+  await page.getByRole("button", { name: "100%", exact: true }).click();
+  await expect(status).toHaveText(/· [1-9]\d* animated controls · [1-9]\d* labels/);
+  const canvas = (await page.locator("canvas").boundingBox())!;
+  const left = canvas.x + canvas.width / 2 - 78;
+  const top = canvas.y + canvas.height / 2 - 110;
+  const output = { x: left + 156, y: top + 32 };
+  const input = { x: left + 384, y: top + 32 };
+  const next = { x: left + 192, y: top + 124 + 32 };
+  async function drag(from: { x: number; y: number }, to: { x: number; y: number }) {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 6 });
+    await page.mouse.up();
+  }
+  await drag(output, input);
+  await expect(status).toHaveAttribute("data-last-edit", /"action":"connect"/);
+  let result = JSON.parse((await status.getAttribute("data-last-edit"))!);
+  expect(result).toMatchObject({ from: 237, to: 239, id: 1000, cancelled: false });
+  await expect(status).toContainText("1001 cables");
+  await drag(input, next);
+  await expect(status).toHaveAttribute("data-last-edit", /"action":"reconnect"/);
+  result = JSON.parse((await status.getAttribute("data-last-edit"))!);
+  expect(result).toMatchObject({ from: 237, to: 263, id: 1000, cancelled: false });
+  await drag(next, { x: next.x - 20, y: next.y + 48 });
+  await expect(status).toHaveAttribute("data-last-edit", /"action":"cancel"/);
+  await expect(status).toContainText("1001 cables");
+  await page.mouse.click(next.x, next.y);
+  await expect(status).toHaveAttribute("data-last-edit", /"action":"select"/);
+  await page.getByRole("button", { name: "Remove cable" }).click();
+  await expect(status).toHaveAttribute("data-last-edit", /"action":"remove"/);
+  await expect(status).toContainText("1000 cables");
+  await drag(output, input);
+  await expect(status).toHaveAttribute("data-last-edit", /"action":"connect"/);
+  result = JSON.parse((await status.getAttribute("data-last-edit"))!);
+  expect(result.id).toBe(1000); // Free slot reused rather than growing all batches.
+  await drag(output, input);
+  await expect(status).toHaveAttribute("data-last-edit", /"action":"cancel"/);
+  await expect(status).toContainText("1001 cables");
+  expect(errors).toEqual([]);
+});

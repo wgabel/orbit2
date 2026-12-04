@@ -22,6 +22,7 @@ async function start(): Promise<void> {
   const copyButton = element<HTMLButtonElement>("copy");
   const report = element<HTMLTextAreaElement>("report");
   const editButton = element<HTMLButtonElement>("edit");
+  const removeCableButton = element<HTMLButtonElement>("remove-cable");
   const params = new URLSearchParams(location.search);
   const requested = params.get("renderer") === "webgpu" ? "webgpu" : "webgl";
   selector.value = params.get("workload") === "dynamic" ? "dynamic" : "static";
@@ -102,6 +103,24 @@ async function start(): Promise<void> {
   let edit: { pointer: number; target: EditTarget; startX: number; startY: number;
     x: number; y: number; pending: boolean; ended: boolean; cancelled: boolean } | null = null;
   let editStart = scene.editCounters;
+  let selectedCable: number | null = null;
+  let pendingRemoval: number | null = null;
+  let initialCableCount = scene.cableCount;
+
+  function selectCable(id: number | null): void {
+    selectedCable = id;
+    removeCableButton.disabled = id === null;
+    if (id === null) scene.clearPreview();
+    else scene.highlightCable(id);
+    dirty = true;
+  }
+
+  removeCableButton.addEventListener("click", () => {
+    if (!edit && selectedCable !== null) {
+      pendingRemoval = selectedCable;
+      removeCableButton.disabled = true;
+    }
+  });
 
   function cancelEdit(): void {
     if (!edit) return;
@@ -114,6 +133,7 @@ async function start(): Promise<void> {
     cancelEdit();
     gesture.reset();
     editMode = !editMode;
+    selectCable(null);
     editButton.setAttribute("aria-pressed", String(editMode));
     if (editMode && detailSelector.value !== "adaptive") {
       detailSelector.value = "adaptive";
@@ -125,7 +145,7 @@ async function start(): Promise<void> {
     const backend = renderer.toUpperCase() +
       (fallbackReason ? " (fallback from " + requested.toUpperCase() + ")" : "");
     return backend + " · " + scene.workload.positions.length + " nodes · " +
-      scene.workload.edges.length + " cables · " +
+      scene.cableCount + " cables · " +
       scene.visibleNodeCount + " visible · " +
       scene.visibleControlCount + " animated controls · " + scene.visibleLabelCount + " labels";
   }
@@ -136,6 +156,7 @@ async function start(): Promise<void> {
 
   function fit(): void {
     cancelEdit();
+    selectCable(null);
     camera.fit(viewport.clientWidth, viewport.clientHeight,
       scene.workload.width, scene.workload.height);
     invalidateCamera();
@@ -156,7 +177,10 @@ async function start(): Promise<void> {
       valid: reportValid,
       workload: selector.value,
       nodes: scene.workload.positions.length,
-      cables: scene.workload.edges.length,
+      cables: scene.cableCount,
+      initialCableCount,
+      topologyUpdates: scene.editCounters.topologyUpdates - editStart.topologyUpdates,
+      cablePreviewUpdates: scene.editCounters.cablePreviewUpdates - editStart.cablePreviewUpdates,
       minVisibleNodes: Number.isFinite(minVisible) ? minVisible : 0,
       maxVisibleNodes: maxVisible,
       minVisibleControls: Number.isFinite(minControls) ? minControls : 0,
@@ -195,6 +219,8 @@ async function start(): Promise<void> {
   selector.addEventListener("change", () => {
     finish();
     edit = null;
+    pendingRemoval = null;
+    selectCable(null);
     gesture.reset();
     delete status.dataset.lastEdit;
     app.stage.removeChild(scene.root);
@@ -213,6 +239,7 @@ async function start(): Promise<void> {
   element<HTMLButtonElement>("fit").addEventListener("click", fit);
   element<HTMLButtonElement>("actual-size").addEventListener("click", () => {
     cancelEdit();
+    selectCable(null);
     camera.zoom(viewport.clientWidth / 2, viewport.clientHeight / 2,
       viewport.clientWidth / 2, viewport.clientHeight / 2, 1 / camera.scale);
     invalidateCamera();
@@ -229,6 +256,7 @@ async function start(): Promise<void> {
   measureButton.addEventListener("click", () => {
     measurement = new FrameMeasurement();
     editStart = scene.editCounters;
+    initialCableCount = scene.cableCount;
     measurementStart = performance.now();
     minVisible = minControls = minLabels = minZoom = Infinity;
     maxVisible = maxControls = maxLabels = maxZoom = 0;
@@ -248,14 +276,15 @@ async function start(): Promise<void> {
   stopButton.addEventListener("click", finish);
 
   app.canvas.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || edit) return;
+    if (event.button !== 0 || edit || pendingRemoval !== null) return;
     if (editMode && !gesture.active && !cameraDirty) {
       const x = (event.offsetX - camera.x) / camera.scale;
       const y = (event.offsetY - camera.y) / camera.scale;
       const target = scene.hitEdit(x, y);
       if (target) {
+        selectCable(null);
         edit = { pointer: event.pointerId, target, startX: x, startY: y,
-          x, y, pending: target.kind === "control", ended: false, cancelled: false };
+          x, y, pending: target.kind !== "node", ended: false, cancelled: false };
         app.canvas.setPointerCapture(event.pointerId);
         return;
       }
@@ -321,27 +350,59 @@ async function start(): Promise<void> {
   // a render per display tick; simulated telemetry remains limited to 30 Hz.
   function frame(timestamp: number): void {
     const start = performance.now();
+    if (pendingRemoval !== null) {
+      const id = pendingRemoval;
+      pendingRemoval = null;
+      if (scene.removeCable(id)) {
+        cameraDirty = true;
+        status.dataset.lastEdit = JSON.stringify({ kind: "cable", action: "remove", id });
+      }
+      selectCable(null);
+    }
     if (edit?.pending) {
       const current = edit;
       const target = current.target;
       let changed: boolean;
       let value: number | null = null;
       let x = 0, y = 0;
+      let cableResult: { kind: "cable"; action: string; id: number | null; from: number; to: number | null; cancelled: boolean } | null = null;
       if (target.kind === "node") {
         x = target.x + (current.cancelled ? 0 : current.x - current.startX);
         y = target.y + (current.cancelled ? 0 : current.y - current.startY);
         changed = scene.moveNode(target.node, x, y);
         if (changed) cameraDirty = true;
-      } else {
+      } else if (target.kind === "control") {
         value = current.cancelled ? target.value : scene.controlAt(target.node, current.x);
         changed = scene.setControl(target.node, target.row, value);
+      } else {
+        changed = true;
+        if (!current.ended) {
+          scene.previewCable(target.from, current.x, current.y);
+        } else {
+          const tap = Math.hypot(current.x - current.startX, current.y - current.startY) * camera.scale < 6;
+          const to = current.cancelled || tap ? null : scene.inputAt(current.x, current.y);
+          let id: number | null = null;
+          let action = "cancel";
+          if (!current.cancelled && tap && target.existing !== null) {
+            id = target.existing;
+            action = "select";
+          } else if (to !== null) {
+            id = scene.connectCable(target.from, to, target.existing);
+            if (id !== null) {
+              action = target.existing === null ? "connect" : "reconnect";
+              cameraDirty = true;
+            }
+          }
+          selectCable(id);
+          cableResult = { kind: "cable", action, id, from: target.from, to, cancelled: action === "cancel" };
+        }
       }
       if (changed) dirty = true;
       current.pending = false;
       if (current.ended) {
-        status.dataset.lastEdit = JSON.stringify(target.kind === "node" ?
+        status.dataset.lastEdit = JSON.stringify(cableResult ?? (target.kind === "node" ?
           { kind: target.kind, node: target.node, x, y, cancelled: current.cancelled } :
-          { kind: target.kind, node: target.node, row: target.row, value, cancelled: current.cancelled });
+          { kind: target.kind, node: target.node, row: target.kind === "control" ? target.row : null, value, cancelled: current.cancelled }));
         edit = null;
       }
     }

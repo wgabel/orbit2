@@ -1,6 +1,7 @@
 import { Container, Graphics, Sprite, Texture } from "pixi.js";
 import { NODE_HEIGHT, NODE_WIDTH, type Workload } from "./workload";
 import { CachedLabel, LabelAtlas } from "./labels";
+import { CableSlots } from "./cables";
 
 export type DetailMode = "stress" | "adaptive";
 const CONTROL_SCALE = 0.35;
@@ -48,14 +49,20 @@ function rect(
  * indicator sprites only, without modifying node bodies or cable geometry.
  */
 export type EditTarget = { node: number; kind: "node"; x: number; y: number } |
-  { node: number; kind: "control"; row: number; value: number | null };
+  { node: number; kind: "control"; row: number; value: number | null } |
+  { node: number; kind: "cable"; from: number; existing: number | null };
 
 export class Scene {
   readonly root = new Container();
   private readonly nodes: NodeVisual[] = [];
   private readonly batches: EdgeBatch[] = [];
   private readonly positions: { x: number; y: number }[];
-  private readonly incidentBatches: Set<number>[];
+  private readonly cables: CableSlots;
+  private readonly dirtyBatches = new Set<number>();
+  private readonly cableLayer = new Container();
+  private readonly preview = new Graphics();
+  private topologyUpdates = 0;
+  private previewUpdates = 0;
   private rebuiltBatches = 0;
   private nodeUpdates = 0;
   private controlUpdates = 0;
@@ -69,21 +76,14 @@ export class Scene {
   constructor(readonly workload: Workload, readonly detail: DetailMode = "stress") {
     this.atlas = detail === "adaptive" ? new LabelAtlas() : null;
     this.positions = workload.positions.map(p => ({ ...p }));
-    this.incidentBatches = this.positions.map(() => new Set<number>());
+    this.cables = new CableSlots(this.positions.length, workload.edges);
+    this.root.addChild(this.cableLayer);
+    this.preview.visible = false;
     // Prebuild bounded batches so whole offscreen cable regions can be skipped.
     for (let start = 0; start < workload.edges.length; start += 32) {
-      const graphics = new Graphics();
-      const batch = { graphics, start, left: 0, top: 0, right: 0, bottom: 0 };
-      const index = this.batches.length;
-      this.batches.push(batch);
-      for (let i = start; i < Math.min(start + 32, workload.edges.length); i++) {
-        const edge = workload.edges[i];
-        this.incidentBatches[edge.from].add(index);
-        this.incidentBatches[edge.to].add(index);
-      }
-      this.rebuildBatch(batch);
-      this.root.addChild(graphics);
+      this.addBatch(start);
     }
+    this.root.addChild(this.preview);
     const bodies = new Container();
     this.root.addChild(bodies);
     for (const point of workload.positions) {
@@ -195,6 +195,14 @@ export class Scene {
       const node = this.visible[i];
       const localX = x - node.root.x;
       const localY = y - node.root.y;
+      const radius = 10 / this.root.scale.x;
+      if (Math.abs(localY - 32) <= radius) {
+        if (Math.abs(localX - NODE_WIDTH) <= radius) return { node: node.index, kind: "cable", from: node.index, existing: null };
+        if (Math.abs(localX) <= radius) {
+          const existing = this.cables.incoming(node.index);
+          if (existing !== null) return { node: node.index, kind: "cable", from: this.cables.slots[existing]!.from, existing };
+        }
+      }
       if (localX < 0 || localX > NODE_WIDTH || localY < 0 || localY > NODE_HEIGHT) continue;
       if (localY <= 17) return { node: node.index, kind: "node", x: node.root.x, y: node.root.y };
       const row = Math.floor((localY - 19) / 16);
@@ -221,10 +229,9 @@ export class Scene {
     point.x = x;
     point.y = y;
     this.nodes[index].root.position.set(x, y);
-    for (const batch of this.incidentBatches[index]) {
-      this.rebuildBatch(this.batches[batch]);
-      this.rebuiltBatches++;
-    }
+    this.dirtyBatches.clear();
+    for (const id of this.cables.incident[index]) this.dirtyBatches.add(Math.floor(id / 32));
+    for (const batch of this.dirtyBatches) this.refreshBatch(batch);
     this.nodeUpdates++;
     return true;
   }
@@ -247,29 +254,105 @@ export class Scene {
     return true;
   }
 
-  get editCounters(): { nodeUpdates: number; controlUpdates: number; rebuiltCableBatches: number } {
+  get cableCount(): number { return this.cables.size; }
+
+  /** A single transient line follows the pointer. No graph mutations until drop. */
+  previewCable(from: number, x: number, y: number): void {
+    const a = this.positions[from];
+    this.preview.clear();
+    this.drawCable(this.preview, a.x + NODE_WIDTH, a.y + 32, x, y);
+    this.preview.stroke({ width: 3, color: 0x59bd9b });
+    this.preview.visible = true;
+    this.previewUpdates++;
+  }
+
+  highlightCable(id: number): void {
+    const edge = this.cables.slots[id];
+    if (!edge) return;
+    const a = this.positions[edge.from];
+    const b = this.positions[edge.to];
+    this.preview.clear();
+    this.drawCable(this.preview, a.x + NODE_WIDTH, a.y + 32, b.x, b.y + 32);
+    this.preview.stroke({ width: 3, color: 0xf2bc68 });
+    this.preview.visible = true;
+  }
+
+  clearPreview(): void {
+    this.preview.visible = false;
+  }
+
+  inputAt(x: number, y: number): number | null {
+    const radius = 10 / this.root.scale.x;
+    for (let i = this.visible.length - 1; i >= 0; i--) {
+      const node = this.visible[i];
+      if (Math.abs(x - node.root.x) <= radius && Math.abs(y - node.root.y - 32) <= radius) return node.index;
+    }
+    return null;
+  }
+
+  connectCable(from: number, to: number, existing: number | null): number | null {
+    const id = this.cables.connect(from, to, existing);
+    if (id !== null) {
+      const batch = Math.floor(id / 32);
+      if (batch === this.batches.length) {
+        this.addBatch(batch * 32);
+        this.rebuiltBatches++;
+      } else this.refreshBatch(batch);
+      this.topologyUpdates++;
+    }
+    return id;
+  }
+
+  removeCable(id: number): boolean {
+    if (!this.cables.remove(id)) return false;
+    this.refreshBatch(Math.floor(id / 32));
+    this.topologyUpdates++;
+    return true;
+  }
+
+  get editCounters(): { nodeUpdates: number; controlUpdates: number; rebuiltCableBatches: number; topologyUpdates: number; cablePreviewUpdates: number } {
     return { nodeUpdates: this.nodeUpdates, controlUpdates: this.controlUpdates,
-      rebuiltCableBatches: this.rebuiltBatches };
+      rebuiltCableBatches: this.rebuiltBatches, topologyUpdates: this.topologyUpdates,
+      cablePreviewUpdates: this.previewUpdates };
+  }
+
+  private addBatch(start: number): void {
+    const graphics = new Graphics();
+    const batch = { graphics, start, left: 0, top: 0, right: 0, bottom: 0 };
+    this.batches.push(batch);
+    this.rebuildBatch(batch);
+    this.cableLayer.addChild(graphics);
+  }
+
+  private refreshBatch(index: number): void {
+    this.rebuildBatch(this.batches[index]);
+    this.rebuiltBatches++;
+  }
+
+  private drawCable(graphics: Graphics, x1: number, y1: number, x2: number, y2: number): number {
+    const offset = Math.min(64, Math.abs(x2 - x1) / 2);
+    graphics.moveTo(x1, y1).bezierCurveTo(x1 + offset, y1, x2 - offset, y2, x2, y2);
+    return offset;
   }
 
   private rebuildBatch(batch: EdgeBatch): void {
     const graphics = batch.graphics;
     graphics.clear();
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (let i = batch.start; i < Math.min(batch.start + 32, this.workload.edges.length); i++) {
-      const edge = this.workload.edges[i];
+    for (let i = batch.start; i < Math.min(batch.start + 32, this.cables.slots.length); i++) {
+      const edge = this.cables.slots[i];
+      if (!edge) continue;
       const a = this.positions[edge.from];
       const b = this.positions[edge.to];
       const x1 = a.x + NODE_WIDTH, y1 = a.y + 32;
       const x2 = b.x, y2 = b.y + 32;
-      const offset = Math.min(64, Math.abs(x2 - x1) / 2);
-      graphics.moveTo(x1, y1).bezierCurveTo(x1 + offset, y1, x2 - offset, y2, x2, y2);
+      const offset = this.drawCable(graphics, x1, y1, x2, y2);
       left = Math.min(left, x1, x2 - offset);
       right = Math.max(right, x1 + offset, x2);
       top = Math.min(top, y1, y2);
       bottom = Math.max(bottom, y1, y2);
     }
-    graphics.stroke({ width: 2, color: 0x6889ad, alpha: 0.7 });
+    if (Number.isFinite(left)) graphics.stroke({ width: 2, color: 0x6889ad, alpha: 0.7 });
     batch.left = left;
     batch.top = top;
     batch.right = right;
