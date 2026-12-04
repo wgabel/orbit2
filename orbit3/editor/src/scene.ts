@@ -68,6 +68,8 @@ export class Scene {
   private readonly router: CableRouter;
   private readonly routeClient: RouteClient | null;
   private readonly routes = new Map<number, RouteResult>();
+  private readonly crossingGaps = new Map<number, readonly number[]>();
+  private crossingGapCount = 0;
   private readonly pendingRouteBatches = new Set<number>();
   private awaitingRoutes = false;
   private searchedRoutes = 0;
@@ -260,6 +262,7 @@ export class Scene {
     }
     for (const id of this.cables.incident[index]) {
       this.routes.delete(id);
+      this.crossingGaps.delete(id);
       this.dirtyBatches.add(Math.floor(id / 32));
     }
     for (const batch of this.dirtyBatches) this.refreshBatch(batch);
@@ -343,6 +346,7 @@ export class Scene {
     const id = this.cables.connect(from, to, existing);
     if (id !== null) {
       this.routes.delete(id);
+      this.crossingGaps.delete(id);
       const batch = Math.floor(id / 32);
       if (batch === this.batches.length) {
         this.addBatch(batch * 32);
@@ -357,6 +361,7 @@ export class Scene {
   removeCable(id: number): boolean {
     if (!this.cables.remove(id)) return false;
     this.routes.delete(id);
+    this.crossingGaps.delete(id);
     this.refreshBatch(Math.floor(id / 32));
     this.topologyUpdates++;
     this.commitLayout();
@@ -387,6 +392,7 @@ export class Scene {
 
   get unroutedCount(): number { return this.unrouted; }
   get parallelConflictLength(): number { return this.trackConflictLength; }
+  get bridgeCount(): number { return this.crossingGapCount; }
 
   /** Consume worker replies on the existing scheduler. Compare path contents
    * (structured clone changes identity); publish at most two batches per tick.
@@ -400,6 +406,7 @@ export class Scene {
       this.reusedRoutes += reply.reused;
       this.workerRouteMs += reply.elapsedMs;
       this.trackConflictLength = reply.trackConflictLength;
+      this.crossingGapCount = reply.crossingGapCount;
       this.unrouted = 0;
       for (const entry of reply.changes) {
         const previous = this.routes.get(entry.id);
@@ -409,8 +416,12 @@ export class Scene {
         const same = previous?.kind === next.kind && (next.kind === "unrouted" ||
           (previous.kind === "routed" && previous.points.length === next.points.length &&
             previous.points.every((v, i) => v === next.points[i])));
-        if (!same) {
+        const oldGaps = this.crossingGaps.get(entry.id);
+        const sameGaps = (oldGaps?.length ?? 0) === entry.gaps.length &&
+          entry.gaps.every((value, i) => value === oldGaps?.[i]);
+        if (!same || !sameGaps) {
           this.routes.set(entry.id, next);
+          this.crossingGaps.set(entry.id, entry.gaps);
           this.pendingRouteBatches.add(Math.floor(entry.id / 32));
         }
       }
@@ -426,7 +437,7 @@ export class Scene {
 
   private drawCommitted(graphics: Graphics, id: number, x1: number, y1: number, x2: number, y2: number): void {
     const route = this.routes.get(id);
-    if (route?.kind === "routed") this.router.drawVertices(graphics, route.points);
+    if (route?.kind === "routed") this.router.drawVertices(graphics, route.points, route.points.length / 2, this.crossingGaps.get(id));
     else this.router.draw(graphics, x1, y1, x2, y2, id);
   }
 
