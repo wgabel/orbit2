@@ -1,5 +1,5 @@
 import { Application, RendererType } from "pixi.js";
-import { Scene } from "./scene";
+import { Scene, type DetailMode } from "./scene";
 import { Camera, CameraGesture } from "./camera";
 import { FrameMeasurement } from "./measure";
 import { createWorkload, type WorkloadKind } from "./workload";
@@ -15,6 +15,8 @@ async function start(): Promise<void> {
   const status = element<HTMLOutputElement>("status");
   const selector = element<HTMLSelectElement>("workload");
   const rendererSelector = element<HTMLSelectElement>("renderer");
+  const detailSelector = element<HTMLSelectElement>("detail");
+  const resolutionSelector = element<HTMLSelectElement>("resolution");
   const measureButton = element<HTMLButtonElement>("measure");
   const stopButton = element<HTMLButtonElement>("stop");
   const copyButton = element<HTMLButtonElement>("copy");
@@ -23,6 +25,8 @@ async function start(): Promise<void> {
   const requested = params.get("renderer") === "webgpu" ? "webgpu" : "webgl";
   selector.value = params.get("workload") === "dynamic" ? "dynamic" : "static";
   rendererSelector.value = requested;
+  detailSelector.value = params.get("detail") === "adaptive" ? "adaptive" : "stress";
+  resolutionSelector.value = params.get("resolution") === "native" ? "native" : "1";
   const webgpuExposed = Boolean(Reflect.get(navigator, "gpu"));
   let fallbackReason: string | null = null;
   let app = new Application();
@@ -30,7 +34,8 @@ async function start(): Promise<void> {
     background: 0x10151d,
     antialias: false,
     autoStart: false,
-    resolution: 1,
+    resolution: resolutionSelector.value === "native" ? window.devicePixelRatio : 1,
+    autoDensity: true,
     width: Math.max(1, viewport.clientWidth),
     height: Math.max(1, viewport.clientHeight),
   };
@@ -55,21 +60,27 @@ async function start(): Promise<void> {
   }
   status.dataset.renderer = renderer;
   status.dataset.requestedRenderer = requested;
-  rendererSelector.addEventListener("change", () => {
+  function reloadConfiguration(): void {
     // A fresh page isolates renderer resources and makes each trial start at fit.
     const url = new URL(location.href);
     url.searchParams.set("renderer", rendererSelector.value);
     url.searchParams.set("workload", selector.value);
+    url.searchParams.set("detail", detailSelector.value);
+    url.searchParams.set("resolution", resolutionSelector.value);
     location.assign(url.href);
-  });
+  }
+  rendererSelector.addEventListener("change", reloadConfiguration);
+  detailSelector.addEventListener("change", reloadConfiguration);
+  resolutionSelector.addEventListener("change", reloadConfiguration);
   app.stop();
   viewport.appendChild(app.canvas);
-  let scene = new Scene(createWorkload(selector.value as WorkloadKind));
+  let scene = new Scene(createWorkload(selector.value as WorkloadKind), detailSelector.value as DetailMode);
   app.stage.addChild(scene.root);
   let dirty = true;
   let measurement: FrameMeasurement | null = null;
   let measurementStart = 0;
   let lastTelemetry = -Infinity;
+  let lastLabels = -Infinity;
   let nextFrame = 0;
   const camera = new Camera();
   const gesture = new CameraGesture(camera);
@@ -78,6 +89,8 @@ async function start(): Promise<void> {
   let maxVisible = 0;
   let minControls = Infinity;
   let maxControls = 0;
+  let minLabels = Infinity;
+  let maxLabels = 0;
   let minZoom = Infinity;
   let maxZoom = 0;
   let lastStatus = -Infinity;
@@ -89,7 +102,7 @@ async function start(): Promise<void> {
     return backend + " · " + scene.workload.positions.length + " nodes · " +
       scene.workload.edges.length + " cables · " +
       scene.visibleNodeCount + " visible · " +
-      scene.visibleControlCount + " animated controls";
+      scene.visibleControlCount + " animated controls · " + scene.visibleLabelCount + " labels";
   }
 
   function invalidateCamera(): void {
@@ -110,6 +123,8 @@ async function start(): Promise<void> {
     stopButton.disabled = true;
     selector.disabled = false;
     rendererSelector.disabled = false;
+    detailSelector.disabled = false;
+    resolutionSelector.disabled = false;
     const details = {
       ...result,
       valid: reportValid,
@@ -120,6 +135,10 @@ async function start(): Promise<void> {
       maxVisibleNodes: maxVisible,
       minVisibleControls: Number.isFinite(minControls) ? minControls : 0,
       maxVisibleControls: maxControls,
+      detail: scene.detail,
+      minVisibleLabels: Number.isFinite(minLabels) ? minLabels : 0,
+      maxVisibleLabels: maxLabels,
+      resolutionMode: resolutionSelector.value,
       minZoom: Number.isFinite(minZoom) ? minZoom : camera.scale,
       maxZoom,
       viewportWidth: viewport.clientWidth,
@@ -147,10 +166,11 @@ async function start(): Promise<void> {
     finish();
     app.stage.removeChild(scene.root);
     scene.destroy();
-    scene = new Scene(createWorkload(selector.value as WorkloadKind));
+    scene = new Scene(createWorkload(selector.value as WorkloadKind), detailSelector.value as DetailMode);
     app.stage.addChild(scene.root);
     fit();
     lastTelemetry = -Infinity;
+    lastLabels = -Infinity;
     lastStatus = -Infinity;
     delete status.dataset.measurement;
     copyButton.disabled = true;
@@ -175,8 +195,8 @@ async function start(): Promise<void> {
   measureButton.addEventListener("click", () => {
     measurement = new FrameMeasurement();
     measurementStart = performance.now();
-    minVisible = minControls = minZoom = Infinity;
-    maxVisible = maxControls = maxZoom = 0;
+    minVisible = minControls = minLabels = minZoom = Infinity;
+    maxVisible = maxControls = maxLabels = maxZoom = 0;
     reportValid = !document.hidden;
     report.hidden = true;
     copyButton.disabled = true;
@@ -185,6 +205,8 @@ async function start(): Promise<void> {
     stopButton.disabled = false;
     selector.disabled = true;
     rendererSelector.disabled = true;
+    detailSelector.disabled = true;
+    resolutionSelector.disabled = true;
     delete status.dataset.measurement;
     status.textContent = "Measuring… " + summary();
   });
@@ -236,6 +258,7 @@ async function start(): Promise<void> {
       scene.root.scale.set(camera.scale);
       scene.updateVisibility(viewport.clientWidth, viewport.clientHeight);
       cameraDirty = false;
+      lastLabels = -Infinity;
       dirty = true;
     }
     if (!status.dataset.ready) {
@@ -247,6 +270,10 @@ async function start(): Promise<void> {
       lastTelemetry = timestamp;
       dirty = true;
     }
+    if (scene.visibleLabelCount > 0 && timestamp - lastLabels >= 100) {
+      if (scene.updateLabels()) dirty = true;
+      lastLabels = timestamp;
+    }
     if (dirty || measurement) {
       app.render();
       dirty = false;
@@ -256,6 +283,8 @@ async function start(): Promise<void> {
         maxVisible = Math.max(maxVisible, scene.visibleNodeCount);
         minControls = Math.min(minControls, scene.visibleControlCount);
         maxControls = Math.max(maxControls, scene.visibleControlCount);
+        minLabels = Math.min(minLabels, scene.visibleLabelCount);
+        maxLabels = Math.max(maxLabels, scene.visibleLabelCount);
         minZoom = Math.min(minZoom, camera.scale);
         maxZoom = Math.max(maxZoom, camera.scale);
       }

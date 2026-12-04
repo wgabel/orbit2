@@ -28,7 +28,8 @@
 - [x] O3-09b.1 — Camera gestures, renderer selection and copyable device diagnostics
 - [x] O3-09b.2a — Android WebGL/WebGPU fit baseline and provisional renderer default
 - [ ] O3-09b.2b — Representative workload and cross-platform renderer verification
-- [ ] O3-09b.3 — GPU editor labels, detail levels and gesture measurements
+- [ ] O3-09b.3a — Cached labels, adaptive detail and native-resolution comparison (in review)
+- [ ] O3-09b.3b — Interactive node/connection controls and gesture measurements
 - [ ] O3-10 — Transport, modulation, sequencing and composites
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
 - [ ] O3-12 — Desktop Tauri integration
