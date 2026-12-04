@@ -1,5 +1,5 @@
 import { Application, RendererType } from "pixi.js";
-import { Scene, type DetailMode } from "./scene";
+import { Scene, type DetailMode, type EditTarget } from "./scene";
 import { Camera, CameraGesture } from "./camera";
 import { FrameMeasurement } from "./measure";
 import { createWorkload, type WorkloadKind } from "./workload";
@@ -21,6 +21,7 @@ async function start(): Promise<void> {
   const stopButton = element<HTMLButtonElement>("stop");
   const copyButton = element<HTMLButtonElement>("copy");
   const report = element<HTMLTextAreaElement>("report");
+  const editButton = element<HTMLButtonElement>("edit");
   const params = new URLSearchParams(location.search);
   const requested = params.get("renderer") === "webgpu" ? "webgpu" : "webgl";
   selector.value = params.get("workload") === "dynamic" ? "dynamic" : "static";
@@ -67,6 +68,7 @@ async function start(): Promise<void> {
     url.searchParams.set("workload", selector.value);
     url.searchParams.set("detail", detailSelector.value);
     url.searchParams.set("resolution", resolutionSelector.value);
+    url.searchParams.set("edit", editButton.getAttribute("aria-pressed") === "true" ? "1" : "0");
     location.assign(url.href);
   }
   rendererSelector.addEventListener("change", reloadConfiguration);
@@ -95,6 +97,29 @@ async function start(): Promise<void> {
   let maxZoom = 0;
   let lastStatus = -Infinity;
   let reportValid = true;
+  let editMode = params.get("edit") === "1";
+  editButton.setAttribute("aria-pressed", String(editMode));
+  let edit: { pointer: number; target: EditTarget; startX: number; startY: number;
+    x: number; y: number; pending: boolean; ended: boolean; cancelled: boolean } | null = null;
+  let editStart = scene.editCounters;
+
+  function cancelEdit(): void {
+    if (!edit) return;
+    edit.cancelled = true;
+    edit.ended = true;
+    edit.pending = true;
+  }
+
+  editButton.addEventListener("click", () => {
+    cancelEdit();
+    gesture.reset();
+    editMode = !editMode;
+    editButton.setAttribute("aria-pressed", String(editMode));
+    if (editMode && detailSelector.value !== "adaptive") {
+      detailSelector.value = "adaptive";
+      reloadConfiguration();
+    }
+  });
 
   function summary(): string {
     const backend = renderer.toUpperCase() +
@@ -110,6 +135,7 @@ async function start(): Promise<void> {
   }
 
   function fit(): void {
+    cancelEdit();
     camera.fit(viewport.clientWidth, viewport.clientHeight,
       scene.workload.width, scene.workload.height);
     invalidateCamera();
@@ -139,6 +165,10 @@ async function start(): Promise<void> {
       minVisibleLabels: Number.isFinite(minLabels) ? minLabels : 0,
       maxVisibleLabels: maxLabels,
       resolutionMode: resolutionSelector.value,
+      editMode,
+      nodeUpdates: scene.editCounters.nodeUpdates - editStart.nodeUpdates,
+      controlUpdates: scene.editCounters.controlUpdates - editStart.controlUpdates,
+      rebuiltCableBatches: scene.editCounters.rebuiltCableBatches - editStart.rebuiltCableBatches,
       minZoom: Number.isFinite(minZoom) ? minZoom : camera.scale,
       maxZoom,
       viewportWidth: viewport.clientWidth,
@@ -164,6 +194,9 @@ async function start(): Promise<void> {
 
   selector.addEventListener("change", () => {
     finish();
+    edit = null;
+    gesture.reset();
+    delete status.dataset.lastEdit;
     app.stage.removeChild(scene.root);
     scene.destroy();
     scene = new Scene(createWorkload(selector.value as WorkloadKind), detailSelector.value as DetailMode);
@@ -179,6 +212,7 @@ async function start(): Promise<void> {
   });
   element<HTMLButtonElement>("fit").addEventListener("click", fit);
   element<HTMLButtonElement>("actual-size").addEventListener("click", () => {
+    cancelEdit();
     camera.zoom(viewport.clientWidth / 2, viewport.clientHeight / 2,
       viewport.clientWidth / 2, viewport.clientHeight / 2, 1 / camera.scale);
     invalidateCamera();
@@ -194,6 +228,7 @@ async function start(): Promise<void> {
   });
   measureButton.addEventListener("click", () => {
     measurement = new FrameMeasurement();
+    editStart = scene.editCounters;
     measurementStart = performance.now();
     minVisible = minControls = minLabels = minZoom = Infinity;
     maxVisible = maxControls = maxLabels = maxZoom = 0;
@@ -213,22 +248,52 @@ async function start(): Promise<void> {
   stopButton.addEventListener("click", finish);
 
   app.canvas.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || edit) return;
+    if (editMode && !gesture.active && !cameraDirty) {
+      const x = (event.offsetX - camera.x) / camera.scale;
+      const y = (event.offsetY - camera.y) / camera.scale;
+      const target = scene.hitEdit(x, y);
+      if (target) {
+        edit = { pointer: event.pointerId, target, startX: x, startY: y,
+          x, y, pending: target.kind === "control", ended: false, cancelled: false };
+        app.canvas.setPointerCapture(event.pointerId);
+        return;
+      }
+    }
     if (gesture.down(event.pointerId, event.offsetX, event.offsetY)) {
       app.canvas.setPointerCapture(event.pointerId);
     }
   });
   app.canvas.addEventListener("pointermove", (event) => {
+    if (edit) {
+      if (edit.pointer === event.pointerId && !edit.ended) {
+        edit.x = (event.offsetX - camera.x) / camera.scale;
+        edit.y = (event.offsetY - camera.y) / camera.scale;
+        edit.pending = true;
+      }
+      return;
+    }
     if (gesture.move(event.pointerId, event.offsetX, event.offsetY)) {
       invalidateCamera();
     }
   });
-  const release = (event: PointerEvent): void => gesture.up(event.pointerId);
+  const release = (event: PointerEvent): void => {
+    if (edit?.pointer === event.pointerId && !edit.ended) {
+      if (event.type === "pointerup") {
+        edit.x = (event.offsetX - camera.x) / camera.scale;
+        edit.y = (event.offsetY - camera.y) / camera.scale;
+        edit.pending = true;
+        edit.ended = true;
+      } else cancelEdit();
+    }
+    gesture.up(event.pointerId);
+  };
   app.canvas.addEventListener("pointerup", release);
   app.canvas.addEventListener("pointercancel", release);
   app.canvas.addEventListener("lostpointercapture", release);
   app.canvas.addEventListener("wheel", (event) => {
     event.preventDefault();
+    if (edit) return;
     const x = event.offsetX;
     const y = event.offsetY;
     camera.zoom(x, y, x, y, Math.exp(-event.deltaY * 0.001));
@@ -246,13 +311,40 @@ async function start(): Promise<void> {
       reportValid = false;
       finish();
     }
-    if (document.hidden) gesture.reset();
+    if (document.hidden) {
+      gesture.reset();
+      cancelEdit();
+    }
   });
 
   // One scheduler: no idle redraw of static geometry. Benchmark mode forces
   // a render per display tick; simulated telemetry remains limited to 30 Hz.
   function frame(timestamp: number): void {
     const start = performance.now();
+    if (edit?.pending) {
+      const current = edit;
+      const target = current.target;
+      let changed: boolean;
+      let value: number | null = null;
+      let x = 0, y = 0;
+      if (target.kind === "node") {
+        x = target.x + (current.cancelled ? 0 : current.x - current.startX);
+        y = target.y + (current.cancelled ? 0 : current.y - current.startY);
+        changed = scene.moveNode(target.node, x, y);
+        if (changed) cameraDirty = true;
+      } else {
+        value = current.cancelled ? target.value : scene.controlAt(target.node, current.x);
+        changed = scene.setControl(target.node, target.row, value);
+      }
+      if (changed) dirty = true;
+      current.pending = false;
+      if (current.ended) {
+        status.dataset.lastEdit = JSON.stringify(target.kind === "node" ?
+          { kind: target.kind, node: target.node, x, y, cancelled: current.cancelled } :
+          { kind: target.kind, node: target.node, row: target.row, value, cancelled: current.cancelled });
+        edit = null;
+      }
+    }
     if (cameraDirty) {
       scene.root.position.set(camera.x, camera.y);
       scene.root.scale.set(camera.scale);
