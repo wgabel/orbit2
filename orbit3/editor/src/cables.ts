@@ -32,16 +32,23 @@ export class CableSlots {
     return selected;
   }
 
-  /** Returns changed slot, or null for invalid, duplicate or unchanged drop. */
-  connect(from: number, to: number, existing: number | null = null): number | null {
+  /** Shared eligibility query for port highlights and committed visual edits. */
+  canConnect(from: number, to: number, existing: number | null = null): boolean {
     if (!Number.isInteger(from) || !Number.isInteger(to) ||
-        from === to || !this.incident[from] || !this.incident[to]) return null;
+        from === to || !this.incident[from] || !this.incident[to]) return false;
     const old = existing === null ? null : this.slots[existing];
-    if (existing !== null && (!old || old.from !== from || old.to === to)) return null;
+    if (existing !== null && (!old || old.from !== from || old.to === to)) return false;
     for (const id of this.incident[from]) {
       const edge = this.slots[id];
-      if (edge?.from === from && edge.to === to) return null;
+      if (edge?.from === from && edge.to === to) return false;
     }
+    return true;
+  }
+
+  /** Returns changed slot, or null for invalid, duplicate or unchanged drop. */
+  connect(from: number, to: number, existing: number | null = null): number | null {
+    if (!this.canConnect(from, to, existing)) return null;
+    const old = existing === null ? null : this.slots[existing];
     const id = existing ?? this.free.pop() ?? this.slots.length;
     if (old) this.unindex(id, old);
     else this.count++;
