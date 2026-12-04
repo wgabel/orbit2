@@ -31,7 +31,7 @@
 - [x] O3-09b.3a — Cached labels, adaptive detail and native-resolution comparison
 - [x] O3-09b.3b.1 — Local node drag, slider editing and incident cable updates
 - [x] O3-09b.3b.2a — Visual connection creation, reconnection and removal
-- [ ] O3-09b.3b.2c — Shared nonmodal overlay and persistent connection interaction controller
+- [ ] O3-09b.3b.2c — Shared nonmodal overlay and persistent connection interaction controller (in review)
 - [ ] O3-09b.3b.2d — Atomic occupied-input replacement and connection compatibility
 - [ ] O3-09b.3b.2b — Physical gesture measurements
 - [ ] O3-10 — Transport, modulation, sequencing and composites
