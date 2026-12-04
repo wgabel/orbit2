@@ -153,7 +153,12 @@ export function routeAroundObstacles(
   // Forward routes can stay in a narrow channel between port stubs.
   // Never send a route backwards through its own port stub.
   if (sx <= tx) {
-    if (sy === ty) consider([]);
+    if (sy === ty) {
+      consider([]);
+      // A clear straight forward path is globally shortest; do not search
+      // detours for the common adjacent-node case.
+      if (best !== null) return { kind: "routed", points: best, candidates };
+    }
     const center = (sx + tx) / 2;
     for (const lane of [center + offset, center, sx, tx, center - 12, center + 12]) {
       if (lane >= sx && lane <= tx) consider([lane, sy, lane, ty]);
