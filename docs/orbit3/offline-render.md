@@ -20,3 +20,22 @@ From orbit3, run `cargo run --release -p orbit-core --example offline_duration -
 ## Measured checkpoint (PR #292)
 
 CI run 47216342917 passed: 172800000 samples, 691200056 WAV bytes, 18.753361817 seconds render time, 0.000047259 seconds preparation, 191.9656 times realtime, peak RSS 2640 KiB, peak 0.399932146, RMS 0.1000000016, no above-full-scale samples, maximum write 512 bytes. Counting writer retained 56 bytes. This run preceded the merge of PR #291 optimized defaults. No disk throughput claim. O3-08b complete; repeat on representative patches after musical feature integration.
+
+
+## Sample-clock parameter events (O3-10a)
+
+Optional `--events events.json` accepts a JSON array sorted by nondecreasing absolute sample frame at the chosen render rate:
+
+```json
+[
+  {"frame": 0, "node": "osc", "parameter": "frequency", "value": 220},
+  {"frame": 24000, "node": "osc", "parameter": "frequency", "value": 330},
+  {"frame": 48000, "node": "gain", "parameter": "gain", "value": 0}
+]
+```
+
+`cargo run --release -p orbit-cli -- render patch.json output.wav --frames 72000 --events events.json`
+
+Use an existing oscillator/gain/output patch with node IDs osc and gain. At 48 kHz these edits occur at 0, 0.5 and 1 second. Events take effect before the specified sample; simultaneous events run in input order. The schedule must use reachable parameters and valid values (including oscillator Nyquist limit). Out-of-order events, invalid targets, and events at or beyond the requested frame count reject preparation before destination creation. The document remains unchanged.
+
+The core Timeline owns the prepared engine and resolves all event targets before rendering. It reuses the existing immediate parameter setter and render implementation, splitting blocks only at event boundaries. No locks, allocations, deallocations, graph rebuilds, IO or string lookups in Timeline::render; work scales with samples and events actually encountered. Empty render is a no-op, oversized blocks and clock overflow are rejected before state changes. DSP phase persists across boundaries. The immutable event list and engine must be retired outside the audio callback. This is a reusable sample-clock foundation, not a live transport, beat sequencer, envelope or smoothing implementation. Abrupt gain/frequency changes may cause audible discontinuities; dense schedule callback costs and native integration remain unverified. No new UI or audio backend. Tests cover exact frame boundaries, simultaneous event order, block-size independence, validation, CLI file safety and allocation-free scheduled rendering. Physical performance roadmap entries remain open.

@@ -1,6 +1,7 @@
 //! Offline rendering uses the same prepared engine as native playback.
 use crate::dsp::Engine;
 use crate::graph::Patch;
+use crate::timeline::{ParameterEvent, Timeline};
 use serde::Serialize;
 use std::io::{self, Write};
 
@@ -26,7 +27,7 @@ pub struct RenderReport {
 /// scheduling. Prepare before creating a destination file; consume once to
 /// guarantee a fresh sample clock. Not a real-time callback API.
 pub struct PreparedRender {
-    engine: Engine,
+    timeline: Timeline,
     options: RenderOptions,
     data_bytes: u32,
     samples: Vec<f32>,
@@ -37,6 +38,16 @@ impl PreparedRender {
     /// Rejects invalid sizes and unsupported patches before any output is written.
     /// Classic RIFF size limits apply; RF64 and stereo are not supported.
     pub fn new(patch: &Patch, options: RenderOptions) -> io::Result<Self> {
+        Self::with_events(patch, options, &[])
+    }
+
+    /// Events must fall within the requested render and are validated before
+    /// any file creation. The original patch remains unchanged.
+    pub fn with_events(
+        patch: &Patch,
+        options: RenderOptions,
+        events: &[ParameterEvent],
+    ) -> io::Result<Self> {
         if !(8000..=192000).contains(&options.sample_rate)
             || !(1..=8192).contains(&options.block_frames)
             || options.frames == 0
@@ -51,8 +62,16 @@ impl PreparedRender {
             .ok_or_else(|| invalid("render exceeds RIFF size limit"))?;
         let engine = Engine::prepare(patch, f64::from(options.sample_rate), options.block_frames)
             .map_err(|error| invalid(format!("DSP preparation: {error:?}")))?;
+        if let Some(index) = events
+            .iter()
+            .position(|event| event.frame >= options.frames)
+        {
+            return Err(invalid(format!("event {index} lies outside the render")));
+        }
+        let timeline = Timeline::prepare(engine, events)
+            .map_err(|error| invalid(format!("timeline preparation: {error:?}")))?;
         Ok(Self {
-            engine,
+            timeline,
             options,
             data_bytes,
             samples: vec![0.0; options.block_frames],
@@ -89,9 +108,9 @@ impl PreparedRender {
         while remaining > 0 {
             let count = remaining.min(options.block_frames as u64) as usize;
             let block = &mut self.samples[..count];
-            self.engine
+            self.timeline
                 .render(block)
-                .map_err(|_| io::Error::other("prepared block size exceeded"))?;
+                .map_err(|error| io::Error::other(format!("timeline render: {error:?}")))?;
             for (sample, bytes) in block.iter().zip(self.bytes.as_chunks_mut::<4>().0) {
                 if !sample.is_finite() {
                     return Err(io::Error::new(
@@ -178,6 +197,37 @@ mod tests {
         assert_eq!(a.peak, 2.0);
         assert_eq!(a.samples_above_full_scale, 4);
         assert!((a.rms - (16.0_f64 / 9.0).sqrt()).abs() < 1e-6);
+    }
+
+    #[test]
+    fn scheduled_render_uses_exact_frames_and_rejects_outside_events() {
+        let mut options = RenderOptions {
+            sample_rate: 48000,
+            frames: 9,
+            block_frames: 4,
+        };
+        let mut event = ParameterEvent {
+            frame: 3,
+            node: "gain".into(),
+            parameter: "gain".into(),
+            value: 0.0,
+        };
+        let mut a = Vec::new();
+        PreparedRender::with_events(&patch(), options, std::slice::from_ref(&event))
+            .unwrap()
+            .write_wav(&mut a)
+            .unwrap();
+        options.block_frames = 9;
+        let mut b = Vec::new();
+        PreparedRender::with_events(&patch(), options, std::slice::from_ref(&event))
+            .unwrap()
+            .write_wav(&mut b)
+            .unwrap();
+        assert_eq!(a, b);
+        assert_eq!(f32::from_le_bytes(a[60..64].try_into().unwrap()), 2.0);
+        assert!(a[68..].iter().all(|byte| *byte == 0));
+        event.frame = options.frames;
+        assert!(PreparedRender::with_events(&patch(), options, &[event]).is_err());
     }
 
     #[test]

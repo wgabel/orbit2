@@ -8,6 +8,7 @@ pub mod graph;
 mod instrument;
 pub mod offline;
 pub mod session;
+pub mod timeline;
 
 use serde::{Deserialize, Serialize};
 

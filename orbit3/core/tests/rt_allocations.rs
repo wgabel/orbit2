@@ -1,6 +1,7 @@
 //! Dedicated integration test: count heap operations on the rendering thread only.
 use orbit_core::dsp::{BufferMode, Engine, ExecutionMode, SineAlgorithm};
 use orbit_core::graph::Patch;
+use orbit_core::timeline::{ParameterEvent, Timeline};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -146,4 +147,41 @@ fn physical_marimba_rings_without_heap_operations() {
     assert!(early > 1e-12, "strike must produce audible-band energy");
     assert!(late < early * 0.01, "held gate must not sustain excitation");
     assert!(output.iter().any(|sample| sample.abs() > 1e-8));
+}
+
+#[test]
+fn scheduled_parameter_events_do_not_touch_heap_during_render() {
+    let patch: Patch = serde_json::from_str(
+        r#"{
+            "schema_version":1,
+            "nodes":[
+                {"id":"osc","kind":"oscillator"},
+                {"id":"out","kind":"output"}
+            ],
+            "connections":[
+                {"from":{"node":"osc","port":"audio_out"},
+                 "to":{"node":"out","port":"audio_in"}}
+            ]
+        }"#,
+    )
+    .unwrap();
+    let events: Vec<_> = (0..1000)
+        .map(|i| ParameterEvent {
+            frame: i * 13,
+            node: "osc".into(),
+            parameter: "frequency".into(),
+            value: 220.0 + i as f64,
+        })
+        .collect();
+    let mut timeline =
+        Timeline::prepare(Engine::prepare(&patch, 48000.0, 128).unwrap(), &events).unwrap();
+    let mut output = [0.0; 128];
+    COUNT.with(|count| count.set(Some(0)));
+    for _ in 0..110 {
+        timeline.render(&mut output).unwrap();
+        std::hint::black_box(&output);
+    }
+    let operations = COUNT.with(|count| count.replace(None)).unwrap();
+    assert_eq!(operations, 0);
+    assert_eq!(timeline.frame(), 14080);
 }
