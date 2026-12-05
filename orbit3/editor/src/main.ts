@@ -34,7 +34,8 @@ async function start(): Promise<void> {
   detailSelector.value = params.get("detail") === "adaptive" ? "adaptive" : "stress";
   resolutionSelector.value = params.get("resolution") === "native" ? "native" : "1";
   const requestedCableStyle = params.get("cables");
-  cableStyleSelector.value = requestedCableStyle === "obstacle" || requestedCableStyle === "orthogonal" ? requestedCableStyle : "bezier";
+  cableStyleSelector.value = requestedCableStyle === "obstacle" || requestedCableStyle === "obstacle-trunks" ||
+    requestedCableStyle === "orthogonal" ? requestedCableStyle : "bezier";
   const webgpuExposed = Boolean(Reflect.get(navigator, "gpu"));
   let fallbackReason: string | null = null;
   let app = new Application();
@@ -182,7 +183,7 @@ async function start(): Promise<void> {
       scene.cableCount + " cables · " +
       scene.visibleNodeCount + " visible · " +
       scene.visibleControlCount + " animated controls · " + scene.visibleLabelCount + " labels" +
-      (scene.cableStyle === "obstacle" ? " · routes " + scene.routingStatus + " · " + scene.unroutedCount + " unrouted" : "");
+      (scene.routingStatus !== "inactive" ? " · routes " + scene.routingStatus + " · " + scene.unroutedCount + " unrouted" : "");
   }
 
   function invalidateCamera(): void {
@@ -225,6 +226,7 @@ async function start(): Promise<void> {
       crossingGapCount: scene.bridgeCount,
       sharedTrunkCount: scene.trunkCount,
       sharedTrunkSavings: scene.trunkSavings,
+      renderedTrunkSavings: scene.renderedTrunkSavings,
       searchedRoutes: scene.editCounters.searchedRoutes - editStart.searchedRoutes,
       reusedRoutes: scene.editCounters.reusedRoutes - editStart.reusedRoutes,
       workerRouteMs: scene.editCounters.workerRouteMs - editStart.workerRouteMs,

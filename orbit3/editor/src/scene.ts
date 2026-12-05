@@ -6,6 +6,7 @@ import type { ConnectionSource } from "./connection";
 import { CableRouter, type CableStyle } from "./routing";
 import { RouteClient } from "./route-client";
 import type { RouteResult } from "./obstacle-routing";
+import { BatchTrunks } from "./trunks";
 
 export type DetailMode = "stress" | "adaptive";
 const CONTROL_SCALE = 0.35;
@@ -27,6 +28,7 @@ interface NodeVisual {
 interface EdgeBatch {
   readonly graphics: Graphics;
   readonly start: number;
+  sharedPrefixSavings: number;
   left: number;
   top: number;
   right: number;
@@ -68,6 +70,7 @@ export class Scene {
   private readonly router: CableRouter;
   private readonly routeClient: RouteClient | null;
   private readonly routes = new Map<number, RouteResult>();
+  private readonly batchTrunks: BatchTrunks | null;
   private readonly crossingGaps = new Map<number, readonly number[]>();
   private crossingGapCount = 0;
   private sharedTrunkCount = 0;
@@ -98,7 +101,8 @@ export class Scene {
   constructor(readonly workload: Workload, readonly detail: DetailMode = "stress",
     readonly cableStyle: CableStyle = "bezier") {
     this.router = new CableRouter(cableStyle);
-    this.routeClient = cableStyle === "obstacle" ? new RouteClient() : null;
+    this.routeClient = cableStyle === "obstacle" || cableStyle === "obstacle-trunks" ? new RouteClient() : null;
+    this.batchTrunks = cableStyle === "obstacle-trunks" ? new BatchTrunks() : null;
     this.atlas = detail === "adaptive" ? new LabelAtlas() : null;
     this.positions = workload.positions.map(p => ({ ...p }));
     this.cables = new CableSlots(this.positions.length, workload.edges);
@@ -397,6 +401,10 @@ export class Scene {
   get bridgeCount(): number { return this.crossingGapCount; }
   get trunkCount(): number { return this.sharedTrunkCount; }
   get trunkSavings(): number { return this.sharedTrunkSavings; }
+  /** Actual omitted centerline length in published batches, not GPU timing. */
+  get renderedTrunkSavings(): number {
+    return this.batches.reduce((sum, batch) => sum + batch.sharedPrefixSavings, 0);
+  }
 
   /** Consume worker replies on the existing scheduler. Compare path contents
    * (structured clone changes identity); publish at most two batches per tick.
@@ -441,15 +449,16 @@ export class Scene {
     return count > 0;
   }
 
-  private drawCommitted(graphics: Graphics, id: number, x1: number, y1: number, x2: number, y2: number): void {
+  private drawCommitted(graphics: Graphics, id: number, x1: number, y1: number, x2: number, y2: number,
+    startX?: number): void {
     const route = this.routes.get(id);
-    if (route?.kind === "routed") this.router.drawVertices(graphics, route.points, route.points.length / 2, this.crossingGaps.get(id));
+    if (route?.kind === "routed") this.router.drawVertices(graphics, route.points, route.points.length / 2, this.crossingGaps.get(id), startX);
     else this.router.draw(graphics, x1, y1, x2, y2, id);
   }
 
   private addBatch(start: number): void {
     const graphics = new Graphics();
-    const batch = { graphics, start, left: 0, top: 0, right: 0, bottom: 0 };
+    const batch = { graphics, start, sharedPrefixSavings: 0, left: 0, top: 0, right: 0, bottom: 0 };
     this.batches.push(batch);
     this.rebuildBatch(batch);
     this.cableLayer.addChild(graphics);
@@ -464,6 +473,8 @@ export class Scene {
     const started = performance.now();
     const graphics = batch.graphics;
     graphics.clear();
+    batch.sharedPrefixSavings = 0;
+    this.batchTrunks?.prepare(this.cables.slots, this.routes, batch.start, batch.start + 32);
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
     // Same batched Graphics object, two stroke groups. Amber is an
     // unverified preview/fallback, never presented as a verified clear route.
@@ -477,7 +488,9 @@ export class Scene {
         if (Number(fallback) !== group) continue;
         const a = this.positions[edge.from];
         const b = this.positions[edge.to];
-        this.drawCommitted(graphics, i, a.x + NODE_WIDTH, a.y + 32, b.x, b.y + 32);
+        const startX = this.batchTrunks?.startX(i, edge, this.routes);
+        if (startX !== undefined) batch.sharedPrefixSavings += startX - (a.x + NODE_WIDTH);
+        this.drawCommitted(graphics, i, a.x + NODE_WIDTH, a.y + 32, b.x, b.y + 32, startX);
         left = Math.min(left, this.router.left);
         right = Math.max(right, this.router.right);
         top = Math.min(top, this.router.top);
