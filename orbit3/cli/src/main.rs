@@ -7,8 +7,8 @@ use orbit_core::score::Score;
 use orbit_core::session::{Session, SessionCommand};
 use orbit_core::timeline::{ParameterEvent, Timeline};
 use orbit_core::transport::Transport;
-use serde::Deserialize;
 use orbit_core::{execute, Command};
+use serde::Deserialize;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::PathBuf;
@@ -261,10 +261,8 @@ fn run_playback(
                     PlaybackRequest::Render { frames } => {
                         if let Some(block) = samples.get_mut(..frames) {
                             transport.render(block).map(|advanced| {
-                                let peak = block
-                                    .iter()
-                                    .map(|sample| sample.abs())
-                                    .fold(0.0, f32::max);
+                                let peak =
+                                    block.iter().map(|sample| sample.abs()).fold(0.0, f32::max);
                                 Some(serde_json::json!({
                                     "advanced_frames": advanced,
                                     "peak": peak
