@@ -1224,9 +1224,16 @@ mod tests {
             }
             let depth = reused.parameter_target("gain", "gain_depth").unwrap();
             reused.set_parameter(depth, 0.0).unwrap();
+            // Compare against the actual unmodulated kernel, not idealized
+            // mathematical zeros: sine tables retain floating-point error.
+            patch.connections.remove(1);
+            let mut unmodulated = Engine::prepare(&patch, 48000.0, 8).unwrap();
+            unmodulated.render(&mut whole).unwrap();
             let mut next = [0.0; 4];
+            let mut expected = [0.0; 4];
             reused.render(&mut next).unwrap();
-            assert_eq!(next, [0.0, 0.5, 0.0, -0.5]);
+            unmodulated.render(&mut expected).unwrap();
+            assert_eq!(next, expected);
         }
         let mut no_audio = document;
         no_audio.connections.remove(0);
