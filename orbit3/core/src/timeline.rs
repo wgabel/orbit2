@@ -77,6 +77,14 @@ impl Timeline {
         })
     }
 
+    pub(crate) fn max_block_frames(&self) -> usize {
+        self.engine.max_block_frames()
+    }
+
+    pub(crate) fn last_event_frame(&self) -> Option<u64> {
+        self.events.last().map(|event| event.frame)
+    }
+
     /// Absolute frame of the next sample. Empty renders do not advance it.
     pub fn frame(&self) -> u64 {
         self.frame

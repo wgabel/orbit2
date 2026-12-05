@@ -2,6 +2,7 @@
 use orbit_core::dsp::{BufferMode, Engine, ExecutionMode, SineAlgorithm};
 use orbit_core::graph::Patch;
 use orbit_core::timeline::{ParameterEvent, Timeline};
+use orbit_core::transport::Transport;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -173,15 +174,20 @@ fn scheduled_parameter_events_do_not_touch_heap_during_render() {
             value: 220.0 + i as f64,
         })
         .collect();
-    let mut timeline =
+    let timeline =
         Timeline::prepare(Engine::prepare(&patch, 48000.0, 128).unwrap(), &events).unwrap();
+    let mut transport = Transport::new(timeline, 14080).unwrap();
     let mut output = [0.0; 128];
     COUNT.with(|count| count.set(Some(0)));
+    transport.play().unwrap();
     for _ in 0..110 {
-        timeline.render(&mut output).unwrap();
+        transport.pause();
+        transport.render(&mut output).unwrap();
+        transport.play().unwrap();
+        transport.render(&mut output).unwrap();
         std::hint::black_box(&output);
     }
     let operations = COUNT.with(|count| count.replace(None)).unwrap();
     assert_eq!(operations, 0);
-    assert_eq!(timeline.frame(), 14080);
+    assert_eq!(transport.status().frame, 14080);
 }
