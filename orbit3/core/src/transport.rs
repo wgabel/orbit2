@@ -73,6 +73,10 @@ impl Transport {
         })
     }
 
+    pub(crate) fn max_block_frames(&self) -> usize {
+        self.timeline.max_block_frames()
+    }
+
     pub fn status(&self) -> PlaybackStatus {
         PlaybackStatus {
             state: self.state,
