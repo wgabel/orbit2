@@ -2,6 +2,7 @@ use clap::{Parser, Subcommand};
 use orbit_core::edits::{apply_batch, create_patch, list_nodes, Edit};
 use orbit_core::graph::Patch;
 use orbit_core::offline::{PreparedRender, RenderOptions};
+use orbit_core::score::Score;
 use orbit_core::session::{Session, SessionCommand};
 use orbit_core::timeline::ParameterEvent;
 use orbit_core::{execute, Command};
@@ -41,8 +42,11 @@ enum CliCommand {
         #[arg(long, default_value_t = 128)]
         block_frames: usize,
         /// Optional JSON array of absolute-frame parameter events.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "score")]
         events: Option<PathBuf>,
+        /// Optional beat-based score with explicit note track bindings.
+        #[arg(long)]
+        score: Option<PathBuf>,
     },
     /// Keep a document in memory and accept newline-delimited JSON commands on stdin.
     Session { patch: Option<PathBuf> },
@@ -73,6 +77,7 @@ fn run(args: Args, mut output: impl Write) -> Result<(), Box<dyn std::error::Err
             sample_rate,
             block_frames,
             events,
+            score,
         } => {
             let document: Patch = serde_json::from_reader(BufReader::new(File::open(patch)?))?;
             let options = RenderOptions {
@@ -81,9 +86,14 @@ fn run(args: Args, mut output: impl Write) -> Result<(), Box<dyn std::error::Err
                 block_frames,
             };
             let started = Instant::now();
-            let events: Vec<ParameterEvent> = match events {
-                Some(path) => serde_json::from_reader(BufReader::new(File::open(path)?))?,
-                None => Vec::new(),
+            let events: Vec<ParameterEvent> = match (events, score) {
+                (Some(path), None) => serde_json::from_reader(BufReader::new(File::open(path)?))?,
+                (None, Some(path)) => {
+                    let score: Score = serde_json::from_reader(BufReader::new(File::open(path)?))?;
+                    score.compile(sample_rate, frames)?
+                }
+                (None, None) => Vec::new(),
+                (Some(_), Some(_)) => return Err("events and score are mutually exclusive".into()),
             };
             let prepared = PreparedRender::with_events(&document, options, &events)?;
             let preparation_seconds = started.elapsed().as_secs_f64();
@@ -254,6 +264,34 @@ mod tests {
         ]);
         run(valid, Vec::new()).unwrap();
         assert_eq!(std::fs::read(invalid_wav).unwrap(), original);
+        let score = root.join("score.json");
+        std::fs::write(&score, r#"{"bpm":120,"tracks":[]}"#).unwrap();
+        let score_wav = root.join("score.wav");
+        let score_args = Args::parse_from([
+            "orbit",
+            "render",
+            patch.to_str().unwrap(),
+            score_wav.to_str().unwrap(),
+            "--frames",
+            "129",
+            "--score",
+            score.to_str().unwrap(),
+        ]);
+        run(score_args, Vec::new()).unwrap();
+        assert_eq!(std::fs::read(&score_wav).unwrap(), original);
+        assert!(Args::try_parse_from([
+            "orbit",
+            "render",
+            patch.to_str().unwrap(),
+            score_wav.to_str().unwrap(),
+            "--frames",
+            "129",
+            "--score",
+            score.to_str().unwrap(),
+            "--events",
+            events.to_str().unwrap(),
+        ])
+        .is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 

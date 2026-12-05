@@ -39,3 +39,30 @@ Optional `--events events.json` accepts a JSON array sorted by nondecreasing abs
 Use an existing oscillator/gain/output patch with node IDs osc and gain. At 48 kHz these edits occur at 0, 0.5 and 1 second. Events take effect before the specified sample; simultaneous events run in input order. The schedule must use reachable parameters and valid values (including oscillator Nyquist limit). Out-of-order events, invalid targets, and events at or beyond the requested frame count reject preparation before destination creation. The document remains unchanged.
 
 The core Timeline owns the prepared engine and resolves all event targets before rendering. It reuses the existing immediate parameter setter and render implementation, splitting blocks only at event boundaries. No locks, allocations, deallocations, graph rebuilds, IO or string lookups in Timeline::render; work scales with samples and events actually encountered. Empty render is a no-op, oversized blocks and clock overflow are rejected before state changes. DSP phase persists across boundaries. The immutable event list and engine must be retired outside the audio callback. This is a reusable sample-clock foundation, not a live transport, beat sequencer, envelope or smoothing implementation. Abrupt gain/frequency changes may cause audible discontinuities; dense schedule callback costs and native integration remain unverified. No new UI or audio backend. Tests cover exact frame boundaries, simultaneous event order, block-size independence, validation, CLI file safety and allocation-free scheduled rendering. Physical performance roadmap entries remain open.
+
+
+## Beat-based note sequencing (O3-10b.1)
+
+PR #311 merged after all four verification workflows passed. Use `--score score.json` instead of `--events`; the score compiler produces the same validated sample timeline, without an additional DSP engine. A score specifies integer BPM (1–1000), 960 ticks per quarter-note beat, and monophonic tracks bound to existing graph nodes. Absolute tick conversion uses integer arithmetic and nearest-sample rounding (ties up), so rounded beat durations never accumulate drift. MIDI 69 is A4 at 440 Hz, velocity is 1–127. Gain voices use velocity/127 as the gain; binary gated instruments ignore velocity for now and require a low-gate sample between notes. Every track starts with its level at zero; graph voices not assigned to a track are unchanged.
+
+Example for an oscillator connected through a gain node to an output, with node IDs osc and gain:
+
+```json
+{
+  "bpm": 120,
+  "tracks": [
+    {
+      "voice": {"kind": "gain", "pitch_node": "osc", "gain_node": "gain"},
+      "notes": [
+        {"tick": 0, "duration_ticks": 480, "midi": 60, "velocity": 80},
+        {"tick": 480, "duration_ticks": 480, "midi": 64, "velocity": 80},
+        {"tick": 960, "duration_ticks": 960, "midi": 67, "velocity": 90}
+      ]
+    }
+  ]
+}
+```
+
+`cargo run --release -p orbit-cli -- render patch.json output.wav --frames 48000 --score score.json`
+
+At 48 kHz the example lasts one second. A note may end exactly at the exclusive render boundary; its final note-off is then unnecessary. Invalid duration, out-of-order/overlapping notes, duplicate parameter ownership, invalid MIDI/velocity, out-of-render notes and unsupported runtime targets reject the render before opening a file. Tracks can play concurrently using separate graph voices; no automatic voice allocation or musical graph mutation. Gate voice binding is `{"kind":"gate","instrument":"bar"}` for a supported instrument with frequency and gate parameters. The existing timeline validates reachable parameters and sample-rate-dependent limits. Connecting the specified gain to the intended oscillator is the caller's responsibility. Abrupt gain changes may click; envelopes and smoothing are later work. Constant tempo only, no tempo map, loop, live transport, play/pause, seek or time signatures yet. All compilation and sorting occur off the audio thread. Native scheduling and physical verification remain separate roadmap work.
