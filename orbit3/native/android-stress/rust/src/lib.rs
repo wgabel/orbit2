@@ -195,11 +195,7 @@ pub unsafe extern "C" fn orbit_fused_chain_count(handle: *const Renderer) -> u32
 /// Handle must be live and exclusively owned by this callback. Output must be
 /// writable for frames floats, non-overlapping with the handle, and non-null.
 #[no_mangle]
-pub unsafe extern "C" fn orbit_render(
-    handle: *mut Renderer,
-    output: *mut f32,
-    frames: u32,
-) -> i32 {
+pub unsafe extern "C" fn orbit_render(handle: *mut Renderer, output: *mut f32, frames: u32) -> i32 {
     if handle.is_null() || output.is_null() || frames > 65536 {
         return -1;
     }
