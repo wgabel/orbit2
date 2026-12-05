@@ -45,9 +45,15 @@ jobs:
               p.startswith("orbit3/editor/") and not p.lower().endswith(".md")
               for p in paths
           )
+          windows = any(
+              p.startswith(("orbit3/native/windows-stress/", "orbit3/native/stress-common/"))
+              and not p.lower().endswith(".md")
+              for p in paths
+          )
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               print(f"rust={str(rust).lower()}", file=out)
               print(f"editor={str(editor).lower()}", file=out)
+              print(f"windows={str(windows).lower()}", file=out)
           PY
       - name: Configure pinned Rust
         if: steps.scope.outputs.rust == 'true'
@@ -69,6 +75,15 @@ jobs:
         if: steps.scope.outputs.rust == 'true'
         working-directory: orbit3
         run: python3 scripts/verify-rust.py
+      - name: Windows adapter compile and lint
+        if: steps.scope.outputs.windows == 'true'
+        working-directory: orbit3/native/windows-stress
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          status=0
+          cargo fmt -- --check || status=1
+          cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings || status=1
+          exit "$status"
       - uses: actions/setup-node@v4
         if: steps.scope.outputs.editor == 'true'
         with:

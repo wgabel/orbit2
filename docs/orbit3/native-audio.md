@@ -180,3 +180,17 @@ PR #290 verified successfully. Two paired hosted release runs (47211514853 and 4
 | 47212707826 | 128 / 32 | 2119869.11 | 1928620.35 | 2270389 | 2089813 | 8 / 3 |
 
 Both runs show lower mean and p99 with optimization; largest workload exceeds half of the 2.667 ms nominal budget and the second run has deadline misses. Hosted timing is not a physical audio guarantee. Together with the Android oscillator comparisons and exact scratch reuse tests, this justifies adopting fixed-point sine, eligible isolated-chain fusion and lifetime-based scratch reuse as the current prototype defaults in Engine::prepare. Explicit comparison constructors retain the original independent/dedicated behavior, so historic benchmarks remain comparable. Windows and offline callers use the new default; Android diagnostic retains its explicit algorithm and execution selection with dedicated scratch to preserve past comparisons. The physical mixed workload and 30-minute native stability check remain open; this is a reversible implementation choice, not a final claim of production performance. Next advance offline throughput verification and GPU editor stress prototype rather than further optimizing identical oscillators.
+
+
+## Windows scheduled score playback (O3-10b.2b.2a)
+
+PR #315 passed candidate preflight and all four PR workflows. The Windows probe now optionally loads a patch and beat score before opening WASAPI. The ordinary synthetic stress workload remains the default. The native adapter reuses its mono-to-device-channel conversion and the shared core Transport/PlaybackRenderer; no separate musical engine. Score preparation uses the actual device sample rate and rejects notes outside the requested duration before opening the stream. Start with low speaker volume; arbitrary patches are not normalized or limited.
+
+```powershell
+cd orbit3/native/windows-stress
+cargo build --release
+.\target\release\orbit-windows-stress.exe --patch patch.json --score score.json --seconds 10
+.\target\release\orbit-windows-stress.exe --patch patch.json --score score.json --seconds 10 --exercise-controls
+```
+
+The optional control exercise pauses for 250 ms when approximately half the musical samples have been generated, then resumes. The management thread submits commands and waits for acknowledgements with a three-second timeout; the callback never waits. Scheduled playback ends after the requested musical frame count, not a wall-clock sleep; inactive and terminal blocks are zero-filled. A ten-second additional timeout bounds failure recovery. A short silence grace period allows queued frames to drain, but is not proof of hardware playback completion. Stream teardown precedes controller retirement. The report distinguishes generated musical frames from total device callback frames (including silence), and identifies scheduled score mode. Counters do not measure acoustic latency. Tests exercise exact sample preservation across pause/resume and device tail padding without hardware. The candidate workflow cross-checks the independent Windows Rust crate when its source changes; full Windows CI still runs native tests and produces the executable. Actual device playback, latency, underruns, Android score integration and click-free transitions remain unverified.

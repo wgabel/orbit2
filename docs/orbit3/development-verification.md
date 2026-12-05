@@ -26,3 +26,5 @@ When the local toolchain or checkout is unavailable:
 Candidate verification consumes one short Linux workflow rather than repeating native and browser jobs for every basic fix. Successful changes still undergo normal CI, so the first green attempt has an extra check; shared Cargo caching can reduce the cost. No new tests or benchmarks are required simply for this workflow. The candidate workflow uses read-only repository permissions and never publishes to Pages. Docs-only changes do not require runtime preflight. Initial candidate setup is a bootstrap and must verify its own workflow before ordinary feature work resumes.
 
 Physical audio and editor measurements still require representative devices. A successful build is not proof of real-time performance.
+
+Windows adapter candidates additionally run pinned Rust formatting and cross-target Clippy (including test compilation) for x86_64-pc-windows-gnu when Windows or shared native source changes. The Windows PR workflow still performs native tests and build. A cross-target compile is not a hardware test.
