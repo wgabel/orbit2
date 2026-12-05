@@ -58,8 +58,11 @@
 - [x] O3-10d.2 — Multi-target macro bindings and runtime updates
 - [x] O3-10d.3a — Shared normalized control and modulation consumers
 - [x] O3-10d.3b — Composite macro modulation port expansion and runtime aliases
-- [ ] O3-10d.3c — Reusable musical instruments (in review)
-- [ ] O3-11 — Editor command integration and demand-driven telemetry
+- [x] O3-10d.3c — Reusable musical instruments
+- [ ] O3-11a — Shared session JSON boundary and typed editor client (in review)
+- [ ] O3-11b — Multi-port visual identities and catalog-driven node projection
+- [ ] O3-11c — Embedded session transport and authoritative document editing
+- [ ] O3-11d — Live parameter commands and demand-driven telemetry
 - [ ] O3-12 — Desktop Tauri integration
 - [ ] O3-13 — Android integration
 - [ ] O3-14 — Browser WASM AudioWorklet integration
