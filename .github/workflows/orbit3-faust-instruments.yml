@@ -11,6 +11,7 @@ on:
       - 'orbit3/core/tests/**'
       - 'orbit3/core/examples/mixed_workload.rs'
       - 'orbit3/Cargo.toml'
+      - 'orbit3/rust-toolchain.toml'
       - 'orbit3/Cargo.lock'
       - '.github/workflows/orbit3-faust-instruments.yml'
 
