@@ -1067,7 +1067,9 @@ mod tests {
             for (actual, expected) in whole.into_iter().zip(expected) {
                 assert!((actual - expected).abs() < 1e-6);
             }
-            let depth = reused.parameter_target("carrier", "frequency_depth").unwrap();
+            let depth = reused
+                .parameter_target("carrier", "frequency_depth")
+                .unwrap();
             reused.set_parameter(depth, 0.0).unwrap();
             let mut next = [0.0; 2];
             reused.render(&mut next).unwrap();
