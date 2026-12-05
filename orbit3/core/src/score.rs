@@ -122,11 +122,7 @@ impl Score {
     /// preserves note-off before subsequent note-on at the same sample.
     /// Allocates proportional to the score; never called in an audio callback.
     /// Timeline preparation performs graph target, range and Nyquist checks.
-    pub fn compile(
-        &self,
-        sample_rate: u32,
-        frames: u64,
-    ) -> Result<Vec<ParameterEvent>, ScoreError> {
+    pub fn compile(&self, sample_rate: u32, frames: u64) -> Result<Vec<ParameterEvent>, ScoreError> {
         let tempo = Tempo::new(self.bpm, sample_rate)?;
         if frames == 0 {
             return Err(ScoreError::EmptyRender);
@@ -287,7 +283,9 @@ mod tests {
             .write_wav(&mut b)
             .unwrap();
         assert_eq!(a, b);
-        assert!(a[56..56 + 12000 * 4].iter().all(|byte| *byte == 0 || *byte == 128));
+        assert!(a[56..56 + 12000 * 4]
+            .chunks_exact(4)
+            .all(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()) == 0.0));
         assert!(report.rms > 0.5);
     }
 
