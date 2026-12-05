@@ -216,6 +216,35 @@ impl ControlSine {
         self.remaining = 0;
     }
 
+    /// Sample the mixed modulation at persistent control boundaries.
+    /// Hold frequency for the following interval; reuse the ordinary ramp.
+    /// Input/output lengths match; render partitioning cannot change timing.
+    fn render_modulated(
+        &mut self,
+        output: &mut [f32],
+        signal: &[f64],
+        modulation: &ParameterModulation,
+        sample_rate: f64,
+    ) {
+        let maximum = 20.0_f64.min((sample_rate / (2.0 * CONTROL_INTERVAL as f64)).next_down());
+        let mut offset = 0;
+        while offset < output.len() {
+            if self.remaining == 0 {
+                self.set_frequency(modulation.value(signal[offset], maximum) / sample_rate);
+            }
+            let count = output
+                .len()
+                .saturating_sub(offset)
+                .min(if self.remaining == 0 {
+                    CONTROL_INTERVAL
+                } else {
+                    self.remaining
+                });
+            self.render(&mut output[offset..offset + count]);
+            offset += count;
+        }
+    }
+
     /// The fixed phase clock is independent of render partitioning. Recompute
     /// the next endpoint only at control boundaries, or after a frequency edit.
     fn render(&mut self, mut output: &mut [f32]) {
@@ -267,11 +296,17 @@ enum Kernel {
     ModulatedGain {
         input: Option<usize>,
         modulation: ParameterModulation,
+        depth_scale: Option<usize>,
     },
     Output {
         input: Option<usize>,
     },
     Lfo(ControlSine),
+    ModulatedLfo {
+        lfo: ControlSine,
+        modulation: ParameterModulation,
+    },
+    ControlValue(ParameterModulation),
     #[cfg(feature = "faust-instruments")]
     Marimba(Box<Marimba>),
 }
@@ -280,15 +315,22 @@ enum Kernel {
 /// Used off-thread by both fusion and scratch planning. Count each port
 /// separately so a source remains live until every reader has finished.
 fn inputs(kernel: &Kernel) -> impl Iterator<Item = usize> + '_ {
-    let (audio, sources): (_, &[ModulationSource]) = match kernel {
-        Kernel::Gain { input, .. } | Kernel::Output { input } => (*input, &[]),
+    let (audio, scale, sources): (_, _, &[ModulationSource]) = match kernel {
+        Kernel::Gain { input, .. } | Kernel::Output { input } => (*input, None, &[]),
         Kernel::ModulatedSine { modulation, .. }
-        | Kernel::ModulatedFixedSine { modulation, .. } => (None, &modulation.sources),
-        Kernel::ModulatedGain { input, modulation } => (*input, &modulation.sources),
-        _ => (None, &[]),
+        | Kernel::ModulatedFixedSine { modulation, .. }
+        | Kernel::ModulatedLfo { modulation, .. }
+        | Kernel::ControlValue(modulation) => (None, None, &modulation.sources),
+        Kernel::ModulatedGain {
+            input,
+            modulation,
+            depth_scale,
+        } => (*input, *depth_scale, &modulation.sources),
+        _ => (None, None, &[]),
     };
     audio
         .into_iter()
+        .chain(scale)
         .chain(sources.iter().map(|source| source.input))
 }
 
@@ -551,14 +593,17 @@ impl Engine {
                     NodeKind::Gain => {
                         let input = source("audio_in");
                         let gain = parameter(node, "gain");
-                        if let Some(sources) = modulation_sources("gain_in") {
+                        let depth_scale = source("depth_scale_in");
+                        let sources = modulation_sources("gain_in");
+                        if sources.is_some() || depth_scale.is_some() {
                             Kernel::ModulatedGain {
                                 input,
                                 modulation: ParameterModulation {
-                                    sources,
+                                    sources: sources.unwrap_or_default(),
                                     base: gain,
                                     depth: parameter(node, "gain_depth"),
                                 },
+                                depth_scale,
                             }
                         } else {
                             Kernel::Gain {
@@ -578,8 +623,25 @@ impl Engine {
                         if frequency >= sample_rate / (2.0 * CONTROL_INTERVAL as f64) {
                             return Err(PrepareError::FrequencyAboveNyquist);
                         }
-                        Kernel::Lfo(ControlSine::new(frequency / sample_rate))
+                        let lfo = ControlSine::new(frequency / sample_rate);
+                        if let Some(sources) = modulation_sources("frequency_in") {
+                            Kernel::ModulatedLfo {
+                                lfo,
+                                modulation: ParameterModulation {
+                                    sources,
+                                    base: frequency,
+                                    depth: parameter(node, "frequency_depth"),
+                                },
+                            }
+                        } else {
+                            Kernel::Lfo(lfo)
+                        }
                     }
+                    NodeKind::ControlValue => Kernel::ControlValue(ParameterModulation {
+                        sources: modulation_sources("value_in").unwrap_or_default(),
+                        base: parameter(node, "value"),
+                        depth: 1.0,
+                    }),
                     #[cfg(feature = "faust-instruments")]
                     NodeKind::Marimba => {
                         if !matches!(sample_rate, 44100.0 | 48000.0) {
@@ -606,6 +668,8 @@ impl Engine {
                 Kernel::ModulatedSine { .. }
                     | Kernel::ModulatedFixedSine { .. }
                     | Kernel::ModulatedGain { .. }
+                    | Kernel::ModulatedLfo { .. }
+                    | Kernel::ControlValue(_)
             )
         }) {
             vec![0.0; max_frames]
@@ -688,7 +752,8 @@ impl Engine {
             | Kernel::ModulatedFixedSine { .. } => NodeKind::Oscillator,
             Kernel::Gain { .. } | Kernel::ModulatedGain { .. } => NodeKind::Gain,
             Kernel::Output { .. } => return None,
-            Kernel::Lfo(_) => NodeKind::Lfo,
+            Kernel::Lfo(_) | Kernel::ModulatedLfo { .. } => NodeKind::Lfo,
+            Kernel::ControlValue(_) => NodeKind::ControlValue,
             #[cfg(feature = "faust-instruments")]
             Kernel::Marimba(_) => NodeKind::Marimba,
         };
@@ -714,7 +779,10 @@ impl Engine {
         let (to_node, to_port) = self.bindings.resolve(&to.node, &to.port, Member::Input)?;
         let kernel = *self.indices.get(to_node)?;
         let input = *self.indices.get(from_node)?;
-        let source_port = if matches!(self.kernels.get(input)?, Kernel::Lfo(_)) {
+        let source_port = if matches!(
+            self.kernels.get(input)?,
+            Kernel::Lfo(_) | Kernel::ModulatedLfo { .. } | Kernel::ControlValue(_)
+        ) {
             "control_out"
         } else {
             "audio_out"
@@ -725,7 +793,9 @@ impl Engine {
         let modulation = match (self.kernels.get(kernel)?, to_port) {
             (Kernel::ModulatedSine { modulation, .. }, "frequency_in")
             | (Kernel::ModulatedFixedSine { modulation, .. }, "frequency_in")
-            | (Kernel::ModulatedGain { modulation, .. }, "gain_in") => modulation,
+            | (Kernel::ModulatedGain { modulation, .. }, "gain_in")
+            | (Kernel::ModulatedLfo { modulation, .. }, "frequency_in")
+            | (Kernel::ControlValue(modulation), "value_in") => modulation,
             _ => return None,
         };
         let source = modulation
@@ -749,7 +819,9 @@ impl Engine {
         let modulation = match self.kernels.get_mut(target.kernel) {
             Some(Kernel::ModulatedSine { modulation, .. })
             | Some(Kernel::ModulatedFixedSine { modulation, .. })
-            | Some(Kernel::ModulatedGain { modulation, .. }) => modulation,
+            | Some(Kernel::ModulatedGain { modulation, .. })
+            | Some(Kernel::ModulatedLfo { modulation, .. })
+            | Some(Kernel::ControlValue(modulation)) => modulation,
             _ => return Err(ParameterError::UnknownTarget),
         };
         let source = modulation
@@ -811,6 +883,7 @@ impl Engine {
             return Err(ParameterError::FrequencyAboveNyquist);
         }
         if target.kind == NodeKind::Lfo
+            && spec.id == "frequency"
             && value >= self.sample_rate / (2.0 * CONTROL_INTERVAL as f64)
         {
             return Err(ParameterError::FrequencyAboveNyquist);
@@ -886,7 +959,19 @@ impl Engine {
                 }
             }
             (Some(Kernel::Lfo(lfo)), NodeKind::Lfo) => {
-                lfo.set_frequency(value / self.sample_rate);
+                if _spec.id == "frequency" {
+                    lfo.set_frequency(value / self.sample_rate);
+                }
+            }
+            (Some(Kernel::ModulatedLfo { modulation, .. }), NodeKind::Lfo) => {
+                if _spec.id == "frequency" {
+                    modulation.base = value;
+                } else {
+                    modulation.depth = value;
+                }
+            }
+            (Some(Kernel::ControlValue(modulation)), NodeKind::ControlValue) => {
+                modulation.base = value;
             }
             #[cfg(feature = "faust-instruments")]
             (Some(Kernel::Marimba(model)), NodeKind::Marimba) => match _spec.id {
@@ -1027,25 +1112,63 @@ impl Engine {
                     }
                     None => self.buffers[slot][..frames].fill(0.0),
                 },
-                Kernel::ModulatedGain { input, modulation } => match input {
+                Kernel::ModulatedGain {
+                    input,
+                    modulation,
+                    depth_scale,
+                } => match input {
                     Some(source) => {
                         let control = &mut self.modulation_scratch[..frames];
                         modulation.mix(control, &self.buffers, &self.slots);
                         let audio_slot = self.slots[*source];
-                        let [destination, audio] = self
-                            .buffers
-                            .get_disjoint_mut([slot, audio_slot])
-                            .expect("prepared gain buffers must be distinct");
-                        modulated_gain(
-                            &mut destination[..frames],
-                            &audio[..frames],
-                            control,
-                            modulation,
-                        );
+                        if let Some(scale) = depth_scale {
+                            let scale_slot = self.slots[*scale];
+                            // Audio and scale have different types but may share
+                            // a producer in future graphs. Read before writing.
+                            for (i, signal) in control.iter().enumerate() {
+                                let factor = self.buffers[scale_slot][i];
+                                let factor = if factor.is_finite() {
+                                    f64::from(factor).clamp(0.0, 1.0)
+                                } else {
+                                    0.0
+                                };
+                                let gain = modulation.value(*signal * factor, 4.0) as f32;
+                                let audio = self.buffers[audio_slot][i];
+                                self.buffers[slot][i] = audio * gain;
+                            }
+                        } else {
+                            let [destination, audio] = self
+                                .buffers
+                                .get_disjoint_mut([slot, audio_slot])
+                                .expect("prepared gain buffers must be distinct");
+                            modulated_gain(
+                                &mut destination[..frames],
+                                &audio[..frames],
+                                control,
+                                modulation,
+                            );
+                        }
                     }
                     None => self.buffers[slot][..frames].fill(0.0),
                 },
                 Kernel::Lfo(lfo) => lfo.render(&mut self.buffers[slot][..frames]),
+                Kernel::ModulatedLfo { lfo, modulation } => {
+                    let control = &mut self.modulation_scratch[..frames];
+                    modulation.mix(control, &self.buffers, &self.slots);
+                    lfo.render_modulated(
+                        &mut self.buffers[slot][..frames],
+                        control,
+                        modulation,
+                        self.sample_rate,
+                    );
+                }
+                Kernel::ControlValue(modulation) => {
+                    let control = &mut self.modulation_scratch[..frames];
+                    modulation.mix(control, &self.buffers, &self.slots);
+                    for (sample, value) in self.buffers[slot][..frames].iter_mut().zip(control) {
+                        *sample = modulation.value(*value, 1.0) as f32;
+                    }
+                }
                 #[cfg(feature = "faust-instruments")]
                 Kernel::Marimba(model) => model.render(&mut self.buffers[slot][..frames]),
                 Kernel::Output { input } => {
@@ -1657,6 +1780,70 @@ mod tests {
             patch.validate().unwrap_err().code,
             crate::graph::ErrorCode::SignalMismatch
         );
+    }
+
+    #[test]
+    fn normalized_control_fans_out_to_rate_and_depth() {
+        let patch: Patch = serde_json::from_str(
+            r#"{
+                "schema_version":1,
+                "nodes":[
+                    {"id":"source","kind":"lfo","parameters":{"frequency":5}},
+                    {"id":"value","kind":"control_value","parameters":{"value":0.5}},
+                    {"id":"lfo","kind":"lfo","parameters":{"frequency":1,"frequency_depth":11}},
+                    {"id":"osc","kind":"oscillator","parameters":{"frequency":12000}},
+                    {"id":"gain","kind":"gain","parameters":{"gain":0.5,"gain_depth":0.45}},
+                    {"id":"out","kind":"output"}
+                ],
+                "connections":[
+                    {"from":{"node":"source","port":"control_out"},"to":{"node":"value","port":"value_in"},"amount":0.5},
+                    {"from":{"node":"value","port":"control_out"},"to":{"node":"lfo","port":"frequency_in"}},
+                    {"from":{"node":"value","port":"control_out"},"to":{"node":"gain","port":"depth_scale_in"}},
+                    {"from":{"node":"lfo","port":"control_out"},"to":{"node":"gain","port":"gain_in"}},
+                    {"from":{"node":"osc","port":"audio_out"},"to":{"node":"gain","port":"audio_in"}},
+                    {"from":{"node":"gain","port":"audio_out"},"to":{"node":"out","port":"audio_in"}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let mut a = Engine::prepare(&patch, 48000.0, 257).unwrap();
+        let mut b = Engine::prepare(&patch, 48000.0, 257).unwrap();
+        let mut whole = [0.0; 257];
+        let mut split = [0.0; 257];
+        for i in 0..40 {
+            if i == 10 {
+                for engine in [&mut a, &mut b] {
+                    let target = engine.parameter_target("value", "value").unwrap();
+                    engine.set_parameter(target, 0.7).unwrap();
+                    let edge = &patch.connections[0];
+                    let target = engine.modulation_target(&edge.from, &edge.to).unwrap();
+                    engine.set_modulation_amount(target, -0.8).unwrap();
+                }
+            }
+            a.render(&mut whole).unwrap();
+            for block in split.chunks_mut(13) {
+                b.render(block).unwrap();
+            }
+            assert_eq!(whole, split);
+            assert!(whole.iter().all(|sample| sample.is_finite()));
+        }
+        let mut static_patch = patch.clone();
+        static_patch.connections.remove(0);
+        let mut reference_patch = static_patch.clone();
+        reference_patch
+            .connections
+            .retain(|edge| edge.from.node != "value");
+        reference_patch.nodes[2]
+            .parameters
+            .insert("frequency".into(), 6.5);
+        reference_patch.nodes[4]
+            .parameters
+            .insert("gain_depth".into(), 0.225);
+        let mut routed = Engine::prepare(&static_patch, 48000.0, 257).unwrap();
+        let mut reference = Engine::prepare(&reference_patch, 48000.0, 257).unwrap();
+        routed.render(&mut whole).unwrap();
+        reference.render(&mut split).unwrap();
+        assert_eq!(whole, split);
     }
 
     #[test]

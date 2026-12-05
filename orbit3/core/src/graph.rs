@@ -14,6 +14,7 @@ pub enum NodeKind {
     Lfo,
     Tremolo,
     Pulse,
+    ControlValue,
     #[cfg(feature = "faust-instruments")]
     Marimba,
 }
@@ -93,6 +94,11 @@ const CATALOG: &[NodeSpec] = &[
                 signal: SignalKind::Audio,
                 modulation: true,
             },
+            PortSpec {
+                id: "depth_scale_in",
+                signal: SignalKind::Control,
+                modulation: false,
+            },
         ],
         outputs: &[AUDIO_OUT],
         parameters: &[
@@ -118,18 +124,30 @@ const CATALOG: &[NodeSpec] = &[
     },
     NodeSpec {
         kind: NodeKind::Lfo,
-        inputs: &[],
+        inputs: &[PortSpec {
+            id: "frequency_in",
+            signal: SignalKind::Audio,
+            modulation: true,
+        }],
         outputs: &[PortSpec {
             id: "control_out",
             signal: SignalKind::Control,
             modulation: false,
         }],
-        parameters: &[ParameterSpec {
-            id: "frequency",
-            default: 1.0,
-            min: 0.0,
-            max: 20.0,
-        }],
+        parameters: &[
+            ParameterSpec {
+                id: "frequency",
+                default: 1.0,
+                min: 0.0,
+                max: 20.0,
+            },
+            ParameterSpec {
+                id: "frequency_depth",
+                default: 1.0,
+                min: 0.0,
+                max: 20.0,
+            },
+        ],
     },
     NodeSpec {
         kind: NodeKind::Tremolo,
@@ -175,6 +193,25 @@ const CATALOG: &[NodeSpec] = &[
             },
         ],
     },
+    NodeSpec {
+        kind: NodeKind::ControlValue,
+        inputs: &[PortSpec {
+            id: "value_in",
+            signal: SignalKind::Audio,
+            modulation: true,
+        }],
+        outputs: &[PortSpec {
+            id: "control_out",
+            signal: SignalKind::Control,
+            modulation: false,
+        }],
+        parameters: &[ParameterSpec {
+            id: "value",
+            default: 0.5,
+            min: 0.0,
+            max: 1.0,
+        }],
+    },
     #[cfg(feature = "faust-instruments")]
     NodeSpec {
         kind: NodeKind::Marimba,
@@ -212,8 +249,9 @@ impl NodeKind {
             Self::Lfo => &CATALOG[3],
             Self::Tremolo => &CATALOG[4],
             Self::Pulse => &CATALOG[5],
+            Self::ControlValue => &CATALOG[6],
             #[cfg(feature = "faust-instruments")]
-            Self::Marimba => &CATALOG[6],
+            Self::Marimba => &CATALOG[7],
         }
     }
 }
