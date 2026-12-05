@@ -32,7 +32,7 @@
 - [x] O3-09b.3b.1 — Local node drag, slider editing and incident cable updates
 - [x] O3-09b.3b.2a — Visual connection creation, reconnection and removal
 - [x] O3-09b.3b.2c — Shared nonmodal overlay and persistent connection interaction controller
-- [ ] O3-09b.3b.2d — Atomic occupied-input replacement and connection compatibility (in review)
+- [x] O3-09b.3b.2d — Atomic occupied-input replacement and connection compatibility
 - [ ] O3-09b.3b.2b — Physical gesture measurements
 - [x] O3-09c.1 — Rounded orthogonal cable geometry and comparative benchmark
 - [x] O3-09c.2a — Obstacle index, bounded corridor routing and workload benchmark
@@ -42,7 +42,10 @@
 - [x] O3-09c.3b.1 — Shared-source prefix membership and savings diagnostics
 - [x] O3-09c.3b.2 — Optional shared trunk rendering and edge selection
 - [ ] O3-09c.4 — Physical rendering and routing performance comparison
-- [ ] O3-10 — Transport, modulation, sequencing and composites
+- [ ] O3-10a — Sample-clock parameter event timeline and offline CLI (in review)
+- [ ] O3-10b — Musical transport, tempo and note sequencing
+- [ ] O3-10c — Runtime modulation and control-rate processing
+- [ ] O3-10d — Composite graphs and macro controls
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
 - [ ] O3-12 — Desktop Tauri integration
 - [ ] O3-13 — Android integration

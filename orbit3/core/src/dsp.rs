@@ -425,15 +425,18 @@ impl Engine {
         })
     }
 
-    /// Applies a value between blocks on the exclusive audio owner. No allocation,
-    /// graph rebuild or phase reset. Invalid values leave state unchanged.
-    /// Targets must belong to this plan. Changes are immediate; smoothing and
-    /// cross-thread command delivery are separate contracts.
-    pub fn set_parameter(
-        &mut self,
+    /// Maximum caller-owned block length established during preparation.
+    pub(crate) fn max_block_frames(&self) -> usize {
+        self.max_frames
+    }
+
+    /// Validate without touching DSP state. Targets are from this immutable
+    /// execution plan; used by both immediate edits and scheduled preparation.
+    pub(crate) fn checked_parameter_spec(
+        &self,
         target: ParameterTarget,
         value: f64,
-    ) -> Result<(), ParameterError> {
+    ) -> Result<&'static crate::graph::ParameterSpec, ParameterError> {
         let spec = target
             .kind
             .spec()
@@ -443,22 +446,32 @@ impl Engine {
         if !value.is_finite() || value < spec.min || value > spec.max {
             return Err(ParameterError::OutOfRange);
         }
+        if target.kind == NodeKind::Oscillator && value >= self.sample_rate / 2.0 {
+            return Err(ParameterError::FrequencyAboveNyquist);
+        }
+        Ok(spec)
+    }
+
+    /// Applies a value between blocks on the exclusive audio owner. No allocation,
+    /// graph rebuild or phase reset. Invalid values leave state unchanged.
+    /// Targets must belong to this plan. Changes are immediate; smoothing and
+    /// cross-thread command delivery are separate contracts.
+    pub fn set_parameter(
+        &mut self,
+        target: ParameterTarget,
+        value: f64,
+    ) -> Result<(), ParameterError> {
+        let _spec = self.checked_parameter_spec(target, value)?;
         match (self.kernels.get_mut(target.index), target.kind) {
             (Some(Kernel::Sine { step, .. }), NodeKind::Oscillator) => {
-                if value >= self.sample_rate / 2.0 {
-                    return Err(ParameterError::FrequencyAboveNyquist);
-                }
                 *step = value / self.sample_rate;
             }
             (Some(Kernel::FixedSine { step, .. }), NodeKind::Oscillator) => {
-                if value >= self.sample_rate / 2.0 {
-                    return Err(ParameterError::FrequencyAboveNyquist);
-                }
                 *step = fixed_step(value / self.sample_rate);
             }
             (Some(Kernel::Gain { gain, .. }), NodeKind::Gain) => *gain = value as f32,
             #[cfg(feature = "faust-instruments")]
-            (Some(Kernel::Marimba(model)), NodeKind::Marimba) => match spec.id {
+            (Some(Kernel::Marimba(model)), NodeKind::Marimba) => match _spec.id {
                 "frequency" => model.set_frequency(value as f32),
                 "gate" => model.set_gate(value >= 0.5),
                 _ => return Err(ParameterError::UnknownTarget),

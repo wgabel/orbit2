@@ -3,6 +3,7 @@ use orbit_core::edits::{apply_batch, create_patch, list_nodes, Edit};
 use orbit_core::graph::Patch;
 use orbit_core::offline::{PreparedRender, RenderOptions};
 use orbit_core::session::{Session, SessionCommand};
+use orbit_core::timeline::ParameterEvent;
 use orbit_core::{execute, Command};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
@@ -39,6 +40,9 @@ enum CliCommand {
         sample_rate: u32,
         #[arg(long, default_value_t = 128)]
         block_frames: usize,
+        /// Optional JSON array of absolute-frame parameter events.
+        #[arg(long)]
+        events: Option<PathBuf>,
     },
     /// Keep a document in memory and accept newline-delimited JSON commands on stdin.
     Session { patch: Option<PathBuf> },
@@ -68,6 +72,7 @@ fn run(args: Args, mut output: impl Write) -> Result<(), Box<dyn std::error::Err
             frames,
             sample_rate,
             block_frames,
+            events,
         } => {
             let document: Patch = serde_json::from_reader(BufReader::new(File::open(patch)?))?;
             let options = RenderOptions {
@@ -76,7 +81,11 @@ fn run(args: Args, mut output: impl Write) -> Result<(), Box<dyn std::error::Err
                 block_frames,
             };
             let started = Instant::now();
-            let prepared = PreparedRender::new(&document, options)?;
+            let events: Vec<ParameterEvent> = match events {
+                Some(path) => serde_json::from_reader(BufReader::new(File::open(path)?))?,
+                None => Vec::new(),
+            };
+            let prepared = PreparedRender::with_events(&document, options, &events)?;
             let preparation_seconds = started.elapsed().as_secs_f64();
             let file = File::options()
                 .write(true)
@@ -213,6 +222,38 @@ mod tests {
         assert_eq!(original.len(), 56 + 129 * 4);
         assert!(run(args(), Vec::new()).is_err());
         assert_eq!(std::fs::read(&wav).unwrap(), original);
+        let events = root.join("events.json");
+        std::fs::write(
+            &events,
+            r#"[{"frame":0,"node":"missing","parameter":"gain","value":1}]"#,
+        )
+        .unwrap();
+        let invalid_wav = root.join("invalid.wav");
+        let invalid = Args::parse_from([
+            "orbit",
+            "render",
+            patch.to_str().unwrap(),
+            invalid_wav.to_str().unwrap(),
+            "--frames",
+            "129",
+            "--events",
+            events.to_str().unwrap(),
+        ]);
+        assert!(run(invalid, Vec::new()).is_err());
+        assert!(!invalid_wav.exists());
+        std::fs::write(&events, "[]").unwrap();
+        let valid = Args::parse_from([
+            "orbit",
+            "render",
+            patch.to_str().unwrap(),
+            invalid_wav.to_str().unwrap(),
+            "--frames",
+            "129",
+            "--events",
+            events.to_str().unwrap(),
+        ]);
+        run(valid, Vec::new()).unwrap();
+        assert_eq!(std::fs::read(invalid_wav).unwrap(), original);
         std::fs::remove_dir_all(root).unwrap();
     }
 
