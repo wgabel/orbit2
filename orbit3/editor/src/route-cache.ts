@@ -1,6 +1,7 @@
 import { ObstacleIndex, routeAroundObstacles, type RouteResult } from "./obstacle-routing";
 import { TrackIndex } from "./tracks";
 import { crossingLayout } from "./crossings";
+import { sourceTrunks } from "./trunks";
 import { NODE_WIDTH, NODE_HEIGHT, type Edge, type NodePosition } from "./workload";
 
 export interface RouteSnapshot {
@@ -21,6 +22,8 @@ export interface RouteReply {
   readonly elapsedMs: number;
   readonly trackConflictLength: number;
   readonly crossingGapCount: number;
+  readonly sharedTrunkCount: number;
+  readonly sharedTrunkSavings: number;
 }
 
 /** Worker-owned cache. Full immutable snapshots allow recovery after skipped
@@ -88,11 +91,13 @@ export class RouteCache {
       searched++;
     }
     const crossing = crossingLayout(entries);
+    const trunks = sourceTrunks(snapshot.edges, entries);
+    const sharedTrunkSavings = trunks.reduce((sum, trunk) => sum + (trunk.endX - trunk.x) * (trunk.members.length - 1), 0);
     for (let id = 0; id < entries.length; id++) {
       if (entries[id]) changes.push({ id, result: entries[id], gaps: crossing.gaps.get(id) ?? [] });
     }
     this.previous = snapshot;
     this.entries = entries;
-    return { revision: snapshot.revision, changes, searched, reused, elapsedMs: performance.now() - started, trackConflictLength, crossingGapCount: crossing.count };
+    return { revision: snapshot.revision, changes, searched, reused, elapsedMs: performance.now() - started, trackConflictLength, crossingGapCount: crossing.count, sharedTrunkCount: trunks.length, sharedTrunkSavings };
   }
 }
