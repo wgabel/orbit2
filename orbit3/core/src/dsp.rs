@@ -232,13 +232,14 @@ impl ControlSine {
             if self.remaining == 0 {
                 self.set_frequency(modulation.value(signal[offset], maximum) / sample_rate);
             }
-            let count = output.len().saturating_sub(offset).min(
-                if self.remaining == 0 {
+            let count = output
+                .len()
+                .saturating_sub(offset)
+                .min(if self.remaining == 0 {
                     CONTROL_INTERVAL
                 } else {
                     self.remaining
-                },
-            );
+                });
             self.render(&mut output[offset..offset + count]);
             offset += count;
         }
@@ -1829,9 +1830,15 @@ mod tests {
         let mut static_patch = patch.clone();
         static_patch.connections.remove(0);
         let mut reference_patch = static_patch.clone();
-        reference_patch.connections.retain(|edge| edge.from.node != "value");
-        reference_patch.nodes[2].parameters.insert("frequency".into(), 6.5);
-        reference_patch.nodes[4].parameters.insert("gain_depth".into(), 0.225);
+        reference_patch
+            .connections
+            .retain(|edge| edge.from.node != "value");
+        reference_patch.nodes[2]
+            .parameters
+            .insert("frequency".into(), 6.5);
+        reference_patch.nodes[4]
+            .parameters
+            .insert("gain_depth".into(), 0.225);
         let mut routed = Engine::prepare(&static_patch, 48000.0, 257).unwrap();
         let mut reference = Engine::prepare(&reference_patch, 48000.0, 257).unwrap();
         routed.render(&mut whole).unwrap();
