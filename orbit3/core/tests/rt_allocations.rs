@@ -161,7 +161,7 @@ fn scheduled_parameter_events_do_not_touch_heap_during_render() {
                 {"id":"lfo","kind":"lfo","parameters":{"frequency":5}},
                 {"id":"osc","kind":"oscillator"},
                 {"id":"gain","kind":"gain"},
-                {"id":"effect","kind":"tremolo"},
+                {"id":"effect","kind":"pulse"},
                 {"id":"out","kind":"output"}
             ],
             "connections":[
@@ -184,14 +184,16 @@ fn scheduled_parameter_events_do_not_touch_heap_during_render() {
     let mut engine = Engine::prepare(&patch, 48000.0, 128).unwrap();
     let edge = &patch.connections[0];
     let amount = engine.modulation_target(&edge.from, &edge.to).unwrap();
-    let rate = engine.parameter_target("effect", "rate").unwrap();
+    let intensity = engine.parameter_target("effect", "intensity").unwrap();
     let mut output = [0.0; 128];
     COUNT.with(|count| count.set(Some(0)));
     for i in 0..100 {
         engine
             .set_modulation_amount(amount, f64::from(i) / 100.0)
             .unwrap();
-        engine.set_parameter(rate, f64::from(i) / 10.0).unwrap();
+        engine
+            .set_parameter(intensity, f64::from(i) / 100.0)
+            .unwrap();
         engine.render(&mut output).unwrap();
         std::hint::black_box(&output);
     }
@@ -200,9 +202,9 @@ fn scheduled_parameter_events_do_not_touch_heap_during_render() {
     let events: Vec<_> = (0..1000)
         .map(|i| ParameterEvent {
             frame: i * 13,
-            node: "osc".into(),
-            parameter: "frequency".into(),
-            value: 220.0 + i as f64,
+            node: "effect".into(),
+            parameter: "intensity".into(),
+            value: (i % 101) as f64 / 100.0,
         })
         .collect();
     let timeline =

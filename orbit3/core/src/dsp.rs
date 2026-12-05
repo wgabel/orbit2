@@ -1,5 +1,5 @@
 //! Prepared mono DSP prototype. Preparation allocates; rendering does not.
-use crate::composite::{expand, Bindings, Member};
+use crate::composite::{expand, Bindings, MacroMember, Member};
 use crate::graph::{valid_modulation_amount, Endpoint, Node, NodeKind, Patch, ValidationError};
 #[cfg(feature = "faust-instruments")]
 use crate::instrument::Marimba;
@@ -20,9 +20,31 @@ pub struct BlockTooLarge;
 /// Valid only for the prepared plan that produced it; discard on graph replacement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ParameterTarget {
+    address: ParameterAddress,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ParameterAddress {
+    Primitive(PrimitiveTarget),
+    Macro(usize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PrimitiveTarget {
     index: usize,
     kind: NodeKind,
     parameter: usize,
+}
+
+#[derive(Clone, Copy)]
+struct ResolvedMacroMember {
+    target: PrimitiveTarget,
+    mapping: MacroMember,
+}
+
+struct PreparedMacro {
+    spec: &'static crate::graph::ParameterSpec,
+    members: Vec<ResolvedMacroMember>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -360,6 +382,8 @@ pub struct Engine {
     sample_rate: f64,
     indices: BTreeMap<String, usize>,
     bindings: Bindings,
+    macro_indices: BTreeMap<String, BTreeMap<&'static str, usize>>,
+    macros: Vec<PreparedMacro>,
 }
 
 impl Engine {
@@ -546,7 +570,9 @@ impl Engine {
                     NodeKind::Output => Kernel::Output {
                         input: source("audio_in"),
                     },
-                    NodeKind::Tremolo => unreachable!("composites must be expanded"),
+                    NodeKind::Tremolo | NodeKind::Pulse => {
+                        unreachable!("composites must be expanded")
+                    }
                     NodeKind::Lfo => {
                         let frequency = parameter(node, "frequency");
                         if frequency >= sample_rate / (2.0 * CONTROL_INTERVAL as f64) {
@@ -586,7 +612,7 @@ impl Engine {
         } else {
             Vec::new()
         };
-        Ok(Self {
+        let mut engine = Self {
             kernels,
             steps,
             buffers,
@@ -605,13 +631,55 @@ impl Engine {
                 .map(|(id, i)| (id.to_owned(), i))
                 .collect(),
             bindings,
-        })
+            macro_indices: BTreeMap::new(),
+            macros: Vec::new(),
+        };
+        engine.prepare_macros();
+        Ok(engine)
+    }
+
+    /// Resolve reachable macros once, before transferring audio ownership.
+    /// A macro is available only if all of its primitive targets are reachable.
+    fn prepare_macros(&mut self) {
+        for (node, spec, definition, ids) in self.bindings.macros() {
+            let members: Option<Vec<_>> = definition
+                .members
+                .iter()
+                .map(|&mapping| {
+                    let target =
+                        self.primitive_target(&ids[mapping.component], mapping.parameter)?;
+                    Some(ResolvedMacroMember { target, mapping })
+                })
+                .collect();
+            if let Some(members) = members {
+                self.macro_indices
+                    .entry(node.into())
+                    .or_default()
+                    .insert(spec.id, self.macros.len());
+                self.macros.push(PreparedMacro { spec, members });
+            }
+        }
     }
 
     /// Resolve a reachable node's parameter on the control thread, before audio ownership.
     /// Unreachable nodes have no runtime target. No string lookup is needed when applying it.
     pub fn parameter_target(&self, node: &str, parameter: &str) -> Option<ParameterTarget> {
+        if let Some(&index) = self
+            .macro_indices
+            .get(node)
+            .and_then(|parameters| parameters.get(parameter))
+        {
+            return Some(ParameterTarget {
+                address: ParameterAddress::Macro(index),
+            });
+        }
         let (node, parameter) = self.bindings.resolve(node, parameter, Member::Parameter)?;
+        Some(ParameterTarget {
+            address: ParameterAddress::Primitive(self.primitive_target(node, parameter)?),
+        })
+    }
+
+    fn primitive_target(&self, node: &str, parameter: &str) -> Option<PrimitiveTarget> {
         let index = *self.indices.get(node)?;
         let kind = match self.kernels.get(index)? {
             Kernel::Sine { .. }
@@ -629,7 +697,7 @@ impl Engine {
             .parameters
             .iter()
             .position(|p| p.id == parameter)?;
-        Some(ParameterTarget {
+        Some(PrimitiveTarget {
             index,
             kind,
             parameter,
@@ -704,6 +772,29 @@ impl Engine {
         target: ParameterTarget,
         value: f64,
     ) -> Result<&'static crate::graph::ParameterSpec, ParameterError> {
+        match target.address {
+            ParameterAddress::Primitive(target) => self.checked_primitive_spec(target, value),
+            ParameterAddress::Macro(index) => {
+                let prepared = self
+                    .macros
+                    .get(index)
+                    .ok_or(ParameterError::UnknownTarget)?;
+                if !(prepared.spec.min..=prepared.spec.max).contains(&value) {
+                    return Err(ParameterError::OutOfRange);
+                }
+                for member in &prepared.members {
+                    self.checked_primitive_spec(member.target, member.mapping.value(value))?;
+                }
+                Ok(prepared.spec)
+            }
+        }
+    }
+
+    fn checked_primitive_spec(
+        &self,
+        target: PrimitiveTarget,
+        value: f64,
+    ) -> Result<&'static crate::graph::ParameterSpec, ParameterError> {
         let spec = target
             .kind
             .spec()
@@ -736,7 +827,28 @@ impl Engine {
         target: ParameterTarget,
         value: f64,
     ) -> Result<(), ParameterError> {
-        let _spec = self.checked_parameter_spec(target, value)?;
+        self.checked_parameter_spec(target, value)?;
+        match target.address {
+            ParameterAddress::Primitive(target) => self.apply_primitive(target, value),
+            ParameterAddress::Macro(index) => {
+                // All transformed values were validated before the first write.
+                // Copy each resolved binding; no heap operations or lookup.
+                for i in 0..self.macros[index].members.len() {
+                    let member = self.macros[index].members[i];
+                    self.apply_primitive(member.target, member.mapping.value(value))
+                        .expect("validated macro member belongs to this engine");
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn apply_primitive(
+        &mut self,
+        target: PrimitiveTarget,
+        value: f64,
+    ) -> Result<(), ParameterError> {
+        let _spec = &target.kind.spec().parameters[target.parameter];
         match (self.kernels.get_mut(target.index), target.kind) {
             (Some(Kernel::Sine { step, .. }), NodeKind::Oscillator) => {
                 if _spec.id == "frequency" {
