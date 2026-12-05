@@ -1,5 +1,6 @@
 import { ObstacleIndex, routeAroundObstacles, type RouteResult } from "./obstacle-routing";
 import { TrackIndex } from "./tracks";
+import { crossingLayout } from "./crossings";
 import { NODE_WIDTH, NODE_HEIGHT, type Edge, type NodePosition } from "./workload";
 
 export interface RouteSnapshot {
@@ -10,6 +11,7 @@ export interface RouteSnapshot {
 export interface RouteEntry {
   readonly id: number;
   readonly result: RouteResult | null;
+  readonly gaps: readonly number[];
 }
 export interface RouteReply {
   readonly revision: number;
@@ -18,6 +20,7 @@ export interface RouteReply {
   readonly reused: number;
   readonly elapsedMs: number;
   readonly trackConflictLength: number;
+  readonly crossingGapCount: number;
 }
 
 /** Worker-owned cache. Full immutable snapshots allow recovery after skipped
@@ -84,11 +87,12 @@ export class RouteCache {
       reserve(result);
       searched++;
     }
+    const crossing = crossingLayout(entries);
     for (let id = 0; id < entries.length; id++) {
-      if (entries[id]) changes.push({ id, result: entries[id] });
+      if (entries[id]) changes.push({ id, result: entries[id], gaps: crossing.gaps.get(id) ?? [] });
     }
     this.previous = snapshot;
     this.entries = entries;
-    return { revision: snapshot.revision, changes, searched, reused, elapsedMs: performance.now() - started, trackConflictLength };
+    return { revision: snapshot.revision, changes, searched, reused, elapsedMs: performance.now() - started, trackConflictLength, crossingGapCount: crossing.count };
   }
 }

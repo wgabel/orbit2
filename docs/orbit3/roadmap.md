@@ -37,8 +37,9 @@
 - [x] O3-09c.1 — Rounded orthogonal cable geometry and comparative benchmark
 - [x] O3-09c.2a — Obstacle index, bounded corridor routing and workload benchmark
 - [x] O3-09c.2b — Worker route cache, incremental invalidation and renderer integration
-- [ ] O3-09c.2c — Parallel track allocation and route quality (in review)
-- [ ] O3-09c.3 — Crossing bridges and optional shared-source trunks
+- [x] O3-09c.2c — Parallel track allocation and route quality
+- [ ] O3-09c.3a — Crossing underpasses and cached crossing metadata (in review)
+- [ ] O3-09c.3b — Optional shared-source trunks and edge identity
 - [ ] O3-09c.4 — Physical rendering and routing performance comparison
 - [ ] O3-10 — Transport, modulation, sequencing and composites
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
