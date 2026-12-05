@@ -1,5 +1,5 @@
 //! Transactional document commands. No file IO, UI state or audio-thread work.
-use crate::graph::{catalog, Connection, Node, NodeKind, NodeSpec, Patch, ValidationError};
+use crate::graph::{catalog, Connection, Endpoint, Node, NodeKind, NodeSpec, Patch, ValidationError};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -25,6 +25,11 @@ pub enum Edit {
     },
     Disconnect {
         connection: Connection,
+    },
+    SetConnectionAmount {
+        from: Endpoint,
+        to: Endpoint,
+        amount: f64,
     },
 }
 
@@ -107,9 +112,17 @@ fn apply_edit(patch: &mut Patch, edit: &Edit) -> Result<(), EditError> {
             let index = patch
                 .connections
                 .iter()
-                .position(|candidate| candidate == connection)
+                .position(|candidate| candidate.from == connection.from && candidate.to == connection.to)
                 .ok_or(EditError::UnknownConnection)?;
             patch.connections.remove(index);
+        }
+        Edit::SetConnectionAmount { from, to, amount } => {
+            let target = patch
+                .connections
+                .iter_mut()
+                .find(|edge| edge.from == *from && edge.to == *to)
+                .ok_or(EditError::UnknownConnection)?;
+            target.amount = *amount;
         }
     }
     Ok(())
@@ -129,6 +142,7 @@ mod tests {
 
     fn connection() -> Connection {
         Connection {
+            amount: 1.0,
             from: Endpoint {
                 node: "osc".into(),
                 port: "audio_out".into(),
@@ -162,6 +176,47 @@ mod tests {
         let next = apply_batch(&patch, &[Edit::RemoveNode { id: "osc".into() }]).unwrap();
         assert_eq!(next.nodes.len(), 1);
         assert!(next.connections.is_empty());
+    }
+
+    #[test]
+    fn connection_amounts_validate_and_disconnect_by_identity() {
+        let mut patch: Patch = serde_json::from_str(
+            r#"{
+                "schema_version":1,
+                "nodes":[
+                    {"id":"a","kind":"oscillator"},
+                    {"id":"b","kind":"oscillator"},
+                    {"id":"carrier","kind":"oscillator"},
+                    {"id":"out","kind":"output"}
+                ],
+                "connections":[
+                    {"from":{"node":"a","port":"audio_out"},"to":{"node":"carrier","port":"frequency_in"}},
+                    {"from":{"node":"b","port":"audio_out"},"to":{"node":"carrier","port":"frequency_in"},"amount":-0.25},
+                    {"from":{"node":"carrier","port":"audio_out"},"to":{"node":"out","port":"audio_in"}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        patch.validate().unwrap();
+        let edge = patch.connections[0].clone();
+        let edit = |amount| Edit::SetConnectionAmount {
+            from: edge.from.clone(),
+            to: edge.to.clone(),
+            amount,
+        };
+        assert!(apply_batch(&patch, &[edit(1.1)]).is_err());
+        assert_eq!(patch.connections[0].amount, 1.0);
+        patch = apply_batch(&patch, &[edit(-0.5)]).unwrap();
+        assert_eq!(patch.connections[0].amount, -0.5);
+        assert_eq!(patch.connections[1].amount, -0.25);
+        let next = apply_batch(&patch, &[Edit::Disconnect { connection: edge }]).unwrap();
+        assert_eq!(next.connections.len(), 2);
+        let mut invalid = patch.clone();
+        invalid.connections[2].amount = 0.5;
+        assert!(invalid.validate().is_err());
+        invalid = patch;
+        invalid.connections.push(invalid.connections[0].clone());
+        assert!(invalid.validate().is_err());
     }
 
     #[test]

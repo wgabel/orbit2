@@ -1,5 +1,5 @@
 //! Prepared mono DSP prototype. Preparation allocates; rendering does not.
-use crate::graph::{Node, NodeKind, Patch, ValidationError};
+use crate::graph::{valid_modulation_amount, Endpoint, Node, NodeKind, Patch, ValidationError};
 #[cfg(feature = "faust-instruments")]
 use crate::instrument::Marimba;
 use std::collections::BTreeMap;
@@ -114,23 +114,51 @@ impl SineTable {
     }
 }
 
+/// A resolved edge address, valid only for the engine that returned it.
+/// Resolve on the control thread, apply on the exclusive audio owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModulationTarget {
+    kernel: usize,
+    source: usize,
+}
+
+struct ModulationSource {
+    input: usize,
+    amount: f64,
+}
+
 /// Shared bounded audio-rate parameter modulation. Base, depth and limit
 /// use the consumer's units (cycles/sample for frequency, linear gain for gain).
-/// The prepared source index is immutable; edits change only base or depth.
+/// Source order is fixed at preparation; only amounts and values are editable.
 struct ParameterModulation {
-    input: usize,
+    sources: Vec<ModulationSource>,
     base: f64,
     depth: f64,
 }
 
 impl ParameterModulation {
+    /// Sum independently bounded bipolar sources in document order. The
+    /// caller-owned scratch is reused for every modulated kernel, never allocated
+    /// during rendering. The final parameter, not the sum, is clamped.
+    fn mix(&self, scratch: &mut [f64], buffers: &[Vec<f32>], slots: &[usize]) {
+        scratch.fill(0.0);
+        for source in &self.sources {
+            if source.amount == 0.0 {
+                continue;
+            }
+            for (sum, &sample) in scratch.iter_mut().zip(&buffers[slots[source.input]]) {
+                let signal = if sample.is_finite() {
+                    f64::from(sample).clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                };
+                *sum += source.amount * signal;
+            }
+        }
+    }
+
     #[inline]
-    fn value(&self, sample: f32, maximum: f64) -> f64 {
-        let signal = if sample.is_finite() {
-            f64::from(sample).clamp(-1.0, 1.0)
-        } else {
-            0.0
-        };
+    fn value(&self, signal: f64, maximum: f64) -> f64 {
         (self.base + self.depth * signal).clamp(0.0, maximum)
     }
 }
@@ -171,14 +199,14 @@ enum Kernel {
 /// Used off-thread by both fusion and scratch planning. Count each port
 /// separately so a source remains live until every reader has finished.
 fn inputs(kernel: &Kernel) -> impl Iterator<Item = usize> {
-    let ports = match kernel {
-        Kernel::Gain { input, .. } | Kernel::Output { input } => [*input, None],
+    let (audio, sources): (_, &[ModulationSource]) = match kernel {
+        Kernel::Gain { input, .. } | Kernel::Output { input } => (*input, &[]),
         Kernel::ModulatedSine { modulation, .. }
-        | Kernel::ModulatedFixedSine { modulation, .. } => [Some(modulation.input), None],
-        Kernel::ModulatedGain { input, modulation } => [*input, Some(modulation.input)],
-        _ => [None, None],
+        | Kernel::ModulatedFixedSine { modulation, .. } => (None, &modulation.sources),
+        Kernel::ModulatedGain { input, modulation } => (*input, &modulation.sources),
+        _ => (None, &[]),
     };
-    ports.into_iter().flatten()
+    audio.into_iter().chain(sources.iter().map(|source| source.input))
 }
 
 /// Build the schedule once. Only contiguous, unshared oscillator/gain/output
@@ -264,6 +292,7 @@ pub struct Engine {
     kernels: Vec<Kernel>,
     steps: Vec<RenderStep>,
     buffers: Vec<Vec<f32>>,
+    modulation_scratch: Vec<f64>,
     slots: Vec<usize>,
     max_frames: usize,
     sine_table: Option<SineTable>,
@@ -275,7 +304,7 @@ impl Engine {
     /// Validates and prepares reachable nodes in dependency order. Mono outputs
     /// are summed without clipping. Unconnected inputs produce silence.
     /// Defaults to measured fixed-point sine, eligible fusion and scratch reuse.
-    /// Supports acyclic graphs with one source per input port.
+    /// Supports acyclic graphs with multiple sources on modulation ports.
     pub fn prepare(
         patch: &Patch,
         sample_rate: f64,
@@ -349,16 +378,13 @@ impl Engine {
             .iter()
             .map(|node| (node.id.as_str(), node))
             .collect();
-        let inputs: BTreeMap<_, _> = patch
-            .connections
-            .iter()
-            .map(|edge| {
-                (
-                    (edge.to.node.as_str(), edge.to.port.as_str()),
-                    edge.from.node.as_str(),
-                )
-            })
-            .collect();
+        let mut inputs: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for edge in &patch.connections {
+            inputs
+                .entry((edge.to.node.as_str(), edge.to.port.as_str()))
+                .or_default()
+                .push(edge);
+        }
         let mut indices = BTreeMap::new();
         let mut kernels = Vec::new();
 
@@ -374,24 +400,42 @@ impl Engine {
                 if !expanded {
                     pending.push((id, true));
                     for port in node.kind.spec().inputs.iter().rev() {
-                        if let Some(&source) = inputs.get(&(id, port.id)) {
-                            if !indices.contains_key(source) {
-                                pending.push((source, false));
+                        if let Some(edges) = inputs.get(&(id, port.id)) {
+                            for edge in edges.iter().rev() {
+                                let source = edge.from.node.as_str();
+                                if !indices.contains_key(source) {
+                                    pending.push((source, false));
+                                }
                             }
                         }
                     }
                     continue;
                 }
-                let source = |port: &str| inputs.get(&(id, port)).map(|source| indices[source]);
+                let source = |port: &str| {
+                    inputs
+                        .get(&(id, port))
+                        .map(|edges| indices[edges[0].from.node.as_str()])
+                };
+                let modulation_sources = |port: &str| {
+                    inputs.get(&(id, port)).map(|edges| {
+                        edges
+                            .iter()
+                            .map(|edge| ModulationSource {
+                                input: indices[edge.from.node.as_str()],
+                                amount: edge.amount,
+                            })
+                            .collect()
+                    })
+                };
                 let kernel = match node.kind {
                     NodeKind::Oscillator => {
                         let frequency = parameter(node, "frequency");
                         if frequency >= sample_rate / 2.0 {
                             return Err(PrepareError::FrequencyAboveNyquist);
                         }
-                        if let Some(input) = source("frequency_in") {
+                        if let Some(sources) = modulation_sources("frequency_in") {
                             let modulation = ParameterModulation {
-                                input,
+                                sources,
                                 base: frequency / sample_rate,
                                 depth: parameter(node, "frequency_depth") / sample_rate,
                             };
@@ -421,11 +465,11 @@ impl Engine {
                     NodeKind::Gain => {
                         let input = source("audio_in");
                         let gain = parameter(node, "gain");
-                        if let Some(modulator) = source("gain_in") {
+                        if let Some(sources) = modulation_sources("gain_in") {
                             Kernel::ModulatedGain {
                                 input,
                                 modulation: ParameterModulation {
-                                    input: modulator,
+                                    sources,
                                     base: gain,
                                     depth: parameter(node, "gain_depth"),
                                 },
@@ -460,10 +504,23 @@ impl Engine {
         let steps = render_steps(&kernels, mode);
         let (slots, count) = buffer_slots(&kernels, &steps, storage);
         let buffers = vec![vec![0.0; max_frames]; count];
+        let modulation_scratch = if kernels.iter().any(|kernel| {
+            matches!(
+                kernel,
+                Kernel::ModulatedSine { .. }
+                    | Kernel::ModulatedFixedSine { .. }
+                    | Kernel::ModulatedGain { .. }
+            )
+        }) {
+            vec![0.0; max_frames]
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             kernels,
             steps,
             buffers,
+            modulation_scratch,
             slots,
             max_frames,
             sine_table: match algorithm {
@@ -504,6 +561,50 @@ impl Engine {
             kind,
             parameter,
         })
+    }
+
+    /// Resolve a reachable modulation edge by endpoint identity. Ordinary
+    /// audio edges and missing or unreachable connections return None.
+    /// No string lookup is needed after resolution.
+    pub fn modulation_target(&self, from: &Endpoint, to: &Endpoint) -> Option<ModulationTarget> {
+        if from.port != "audio_out" {
+            return None;
+        }
+        let kernel = *self.indices.get(&to.node)?;
+        let input = *self.indices.get(&from.node)?;
+        let modulation = match (self.kernels.get(kernel)?, to.port.as_str()) {
+            (Kernel::ModulatedSine { modulation, .. }, "frequency_in")
+            | (Kernel::ModulatedFixedSine { modulation, .. }, "frequency_in")
+            | (Kernel::ModulatedGain { modulation, .. }, "gain_in") => modulation,
+            _ => return None,
+        };
+        let source = modulation.sources.iter().position(|edge| edge.input == input)?;
+        Some(ModulationTarget { kernel, source })
+    }
+
+    /// Change one signed normalized amount on the audio owner between blocks.
+    /// No allocation, graph rebuild or phase reset; invalid values are rejected.
+    /// Targets must come from this prepared plan. Cross-thread delivery is separate.
+    pub fn set_modulation_amount(
+        &mut self,
+        target: ModulationTarget,
+        amount: f64,
+    ) -> Result<(), ParameterError> {
+        if !valid_modulation_amount(amount) {
+            return Err(ParameterError::OutOfRange);
+        }
+        let modulation = match self.kernels.get_mut(target.kernel) {
+            Some(Kernel::ModulatedSine { modulation, .. })
+            | Some(Kernel::ModulatedFixedSine { modulation, .. })
+            | Some(Kernel::ModulatedGain { modulation, .. }) => modulation,
+            _ => return Err(ParameterError::UnknownTarget),
+        };
+        let source = modulation
+            .sources
+            .get_mut(target.source)
+            .ok_or(ParameterError::UnknownTarget)?;
+        source.amount = amount;
+        Ok(())
     }
 
     /// Maximum caller-owned block length established during preparation.
@@ -673,11 +774,9 @@ impl Engine {
                 }
                 Kernel::ModulatedSine { phase, modulation } => {
                     let maximum = (20_000.0 / self.sample_rate).min(0.5_f64.next_down());
-                    let source_slot = self.slots[modulation.input];
-                    let [destination, source] = self
-                        .buffers
-                        .get_disjoint_mut([slot, source_slot])
-                        .expect("prepared modulation buffers must be distinct");
+                    let source = &mut self.modulation_scratch[..frames];
+                    modulation.mix(source, &self.buffers, &self.slots);
+                    let destination = &mut self.buffers[slot][..frames];
                     if let Some(table) = &self.sine_table {
                         for (sample, value) in
                             destination[..frames].iter_mut().zip(&source[..frames])
@@ -699,11 +798,9 @@ impl Engine {
                 }
                 Kernel::ModulatedFixedSine { phase, modulation } => {
                     let maximum = (20_000.0 / self.sample_rate).min(0.5_f64.next_down());
-                    let source_slot = self.slots[modulation.input];
-                    let [destination, source] = self
-                        .buffers
-                        .get_disjoint_mut([slot, source_slot])
-                        .expect("prepared modulation buffers must be distinct");
+                    let source = &mut self.modulation_scratch[..frames];
+                    modulation.mix(source, &self.buffers, &self.slots);
+                    let destination = &mut self.buffers[slot][..frames];
                     let table = self.sine_table.as_ref().expect("fixed sine table");
                     for (sample, value) in destination[..frames].iter_mut().zip(&source[..frames]) {
                         *sample = table.sample_fixed(*phase);
@@ -727,33 +824,19 @@ impl Engine {
                 },
                 Kernel::ModulatedGain { input, modulation } => match input {
                     Some(source) => {
+                        let control = &mut self.modulation_scratch[..frames];
+                        modulation.mix(control, &self.buffers, &self.slots);
                         let audio_slot = self.slots[*source];
-                        let control_slot = self.slots[modulation.input];
-                        // Both input ports may intentionally read the same
-                        // producer. Only the destination must be distinct.
-                        if audio_slot == control_slot {
-                            let [destination, audio] = self
-                                .buffers
-                                .get_disjoint_mut([slot, audio_slot])
-                                .expect("prepared gain buffers must be distinct");
-                            modulated_gain(
-                                &mut destination[..frames],
-                                &audio[..frames],
-                                &audio[..frames],
-                                modulation,
-                            );
-                        } else {
-                            let [destination, audio, control] = self
-                                .buffers
-                                .get_disjoint_mut([slot, audio_slot, control_slot])
-                                .expect("prepared gain buffers must be distinct");
-                            modulated_gain(
-                                &mut destination[..frames],
-                                &audio[..frames],
-                                &control[..frames],
-                                modulation,
-                            );
-                        }
+                        let [destination, audio] = self
+                            .buffers
+                            .get_disjoint_mut([slot, audio_slot])
+                            .expect("prepared gain buffers must be distinct");
+                        modulated_gain(
+                            &mut destination[..frames],
+                            &audio[..frames],
+                            control,
+                            modulation,
+                        );
                     }
                     None => self.buffers[slot][..frames].fill(0.0),
                 },
@@ -795,12 +878,12 @@ impl Engine {
 }
 
 /// Apply the same bounded modulation calculation used by oscillators.
-/// All three slices have the prepared block length; inputs may alias each
-/// other but never the destination. No allocation or state change.
+/// All slices have the prepared block length. Control is the independently
+/// mixed modulation scratch. No allocation or state change.
 fn modulated_gain(
     destination: &mut [f32],
     audio: &[f32],
-    control: &[f32],
+    control: &[f64],
     modulation: &ParameterModulation,
 ) {
     for ((sample, value), signal) in destination.iter_mut().zip(audio).zip(control) {
@@ -1241,6 +1324,55 @@ mod tests {
         let mut silent = [1.0; 8];
         engine.render(&mut silent).unwrap();
         assert_eq!(silent, [0.0; 8]);
+    }
+
+    #[test]
+    fn weighted_sources_sum_and_live_amount_edits_preserve_phase() {
+        let mut patch: Patch = serde_json::from_str(
+            r#"{
+                "schema_version":1,
+                "nodes":[
+                    {"id":"a","kind":"oscillator","parameters":{"frequency":12000}},
+                    {"id":"b","kind":"oscillator","parameters":{"frequency":12000}},
+                    {"id":"carrier","kind":"oscillator","parameters":{"frequency":6000,"frequency_depth":6000}},
+                    {"id":"out","kind":"output"}
+                ],
+                "connections":[
+                    {"from":{"node":"a","port":"audio_out"},"to":{"node":"carrier","port":"frequency_in"},"amount":0.5},
+                    {"from":{"node":"b","port":"audio_out"},"to":{"node":"carrier","port":"frequency_in"},"amount":0.5},
+                    {"from":{"node":"carrier","port":"audio_out"},"to":{"node":"out","port":"audio_in"}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let mut engine = Engine::prepare(&patch, 48000.0, 8).unwrap();
+        let edge = &patch.connections[1];
+        let target = engine.modulation_target(&edge.from, &edge.to).unwrap();
+        assert_eq!(engine.kernel_count(), 4);
+        assert_eq!(engine.scratch_buffer_count(), 3);
+        patch.connections[0].amount = 1.0;
+        patch.connections.remove(1);
+        let mut reference = Engine::prepare(&patch, 48000.0, 8).unwrap();
+        let mut actual = [0.0; 8];
+        let mut expected = [0.0; 8];
+        engine.render(&mut actual).unwrap();
+        reference.render(&mut expected).unwrap();
+        assert_eq!(actual, expected);
+        engine.set_modulation_amount(target, -0.5).unwrap();
+        assert_eq!(
+            engine.set_modulation_amount(target, f64::NAN),
+            Err(ParameterError::OutOfRange)
+        );
+        reference
+            .set_parameter(
+                reference.parameter_target("carrier", "frequency_depth").unwrap(),
+                0.0,
+            )
+            .unwrap();
+        engine.render(&mut actual[..3]).unwrap();
+        engine.render(&mut actual[3..]).unwrap();
+        reference.render(&mut expected).unwrap();
+        assert_eq!(actual, expected);
     }
 
     #[test]

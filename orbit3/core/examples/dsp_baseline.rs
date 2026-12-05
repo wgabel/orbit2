@@ -19,6 +19,7 @@ fn node(id: String, kind: NodeKind, parameters: BTreeMap<String, f64>) -> Node {
 
 fn connect(from: &str, to: &str) -> Connection {
     Connection {
+        amount: 1.0,
         from: Endpoint {
             node: from.into(),
             port: "audio_out".into(),

@@ -29,6 +29,7 @@ pub fn workload(voices: u32) -> Patch {
         ]);
         for (from, to) in [(&osc, &gain), (&gain, &out)] {
             patch.connections.push(Connection {
+                amount: 1.0,
                 from: Endpoint {
                     node: from.clone(),
                     port: "audio_out".into(),

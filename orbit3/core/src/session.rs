@@ -142,6 +142,7 @@ mod tests {
 
         fn edge(from: &str, to: &str) -> Connection {
             Connection {
+                amount: 1.0,
                 from: Endpoint {
                     node: from.into(),
                     port: "audio_out".into(),
