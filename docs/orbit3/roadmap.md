@@ -3,7 +3,7 @@
 - [x] O3-01 — Mandatory architecture, agent entry point and roadmap
 - [x] O3-02a — Selective PR CI
 - [x] O3-02b — Direct GitHub Pages beta deployment
-- [ ] O3-02c — Mandatory candidate preflight and pinned Rust verification (in review)
+- [x] O3-02c — Mandatory candidate preflight and pinned Rust verification
 - [x] O3-03 — Rust workspace, core and CLI bootstrap
 - [x] O3-04 — Typed graph, node catalog, validation and patch serialization
 - [x] O3-05a — Patch commands and transactional batches
@@ -46,7 +46,8 @@
 - [x] O3-10a — Sample-clock parameter event timeline and offline CLI
 - [x] O3-10b.1 — Constant tempo, beat timing and offline note sequencing
 - [x] O3-10b.2a — Core playback state and headless pull diagnostic
-- [ ] O3-10b.2b — Native playback command delivery and scheduling
+- [ ] O3-10b.2b.1 — Bounded audio-thread command delivery (in review)
+- [ ] O3-10b.2b.2 — Native device playback integration and scheduling
 - [ ] O3-10c — Runtime modulation and control-rate processing
 - [ ] O3-10d — Composite graphs and macro controls
 - [ ] O3-11 — Editor command integration and demand-driven telemetry

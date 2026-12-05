@@ -1,6 +1,7 @@
 //! Dedicated integration test: count heap operations on the rendering thread only.
 use orbit_core::dsp::{BufferMode, Engine, ExecutionMode, SineAlgorithm};
 use orbit_core::graph::Patch;
+use orbit_core::playback::{channel, PlaybackAck, PlaybackCommand};
 use orbit_core::timeline::{ParameterEvent, Timeline};
 use orbit_core::transport::Transport;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -176,18 +177,20 @@ fn scheduled_parameter_events_do_not_touch_heap_during_render() {
         .collect();
     let timeline =
         Timeline::prepare(Engine::prepare(&patch, 48000.0, 128).unwrap(), &events).unwrap();
-    let mut transport = Transport::new(timeline, 14080).unwrap();
+    let transport = Transport::new(timeline, 14080).unwrap();
+    let (mut control, mut audio) = channel(transport);
     let mut output = [0.0; 128];
     COUNT.with(|count| count.set(Some(0)));
-    transport.play().unwrap();
     for _ in 0..110 {
-        transport.pause();
-        transport.render(&mut output).unwrap();
-        transport.play().unwrap();
-        transport.render(&mut output).unwrap();
+        control.submit(PlaybackCommand::Pause).unwrap();
+        assert_eq!(audio.render(&mut output).unwrap(), 0);
+        assert_eq!(control.poll_ack(), Some(PlaybackAck::Applied));
+        control.submit(PlaybackCommand::Play).unwrap();
+        assert_eq!(audio.render(&mut output).unwrap(), 128);
+        assert_eq!(control.poll_ack(), Some(PlaybackAck::Applied));
         std::hint::black_box(&output);
     }
     let operations = COUNT.with(|count| count.replace(None)).unwrap();
     assert_eq!(operations, 0);
-    assert_eq!(transport.status().frame, 14080);
+    assert_eq!(audio.status().frame, 14080);
 }
