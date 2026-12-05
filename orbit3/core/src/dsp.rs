@@ -1,4 +1,5 @@
 //! Prepared mono DSP prototype. Preparation allocates; rendering does not.
+use crate::composite::{expand, Bindings, Member};
 use crate::graph::{valid_modulation_amount, Endpoint, Node, NodeKind, Patch, ValidationError};
 #[cfg(feature = "faust-instruments")]
 use crate::instrument::Marimba;
@@ -358,6 +359,7 @@ pub struct Engine {
     sine_table: Option<SineTable>,
     sample_rate: f64,
     indices: BTreeMap<String, usize>,
+    bindings: Bindings,
 }
 
 impl Engine {
@@ -426,7 +428,7 @@ impl Engine {
         mode: ExecutionMode,
         storage: BufferMode,
     ) -> Result<Self, PrepareError> {
-        patch.validate().map_err(PrepareError::InvalidGraph)?;
+        let (patch, bindings) = expand(patch).map_err(PrepareError::InvalidGraph)?;
         if !sample_rate.is_finite() || sample_rate <= 0.0 {
             return Err(PrepareError::InvalidSampleRate);
         }
@@ -544,6 +546,7 @@ impl Engine {
                     NodeKind::Output => Kernel::Output {
                         input: source("audio_in"),
                     },
+                    NodeKind::Tremolo => unreachable!("composites must be expanded"),
                     NodeKind::Lfo => {
                         let frequency = parameter(node, "frequency");
                         if frequency >= sample_rate / (2.0 * CONTROL_INTERVAL as f64) {
@@ -601,12 +604,14 @@ impl Engine {
                 .into_iter()
                 .map(|(id, i)| (id.to_owned(), i))
                 .collect(),
+            bindings,
         })
     }
 
     /// Resolve a reachable node's parameter on the control thread, before audio ownership.
     /// Unreachable nodes have no runtime target. No string lookup is needed when applying it.
     pub fn parameter_target(&self, node: &str, parameter: &str) -> Option<ParameterTarget> {
+        let (node, parameter) = self.bindings.resolve(node, parameter, Member::Parameter)?;
         let index = *self.indices.get(node)?;
         let kind = match self.kernels.get(index)? {
             Kernel::Sine { .. }
@@ -635,17 +640,19 @@ impl Engine {
     /// audio edges and missing or unreachable connections return None.
     /// No string lookup is needed after resolution.
     pub fn modulation_target(&self, from: &Endpoint, to: &Endpoint) -> Option<ModulationTarget> {
-        let kernel = *self.indices.get(&to.node)?;
-        let input = *self.indices.get(&from.node)?;
+        let (from_node, from_port) = self.bindings.resolve(&from.node, &from.port, Member::Output)?;
+        let (to_node, to_port) = self.bindings.resolve(&to.node, &to.port, Member::Input)?;
+        let kernel = *self.indices.get(to_node)?;
+        let input = *self.indices.get(from_node)?;
         let source_port = if matches!(self.kernels.get(input)?, Kernel::Lfo(_)) {
             "control_out"
         } else {
             "audio_out"
         };
-        if from.port != source_port {
+        if from_port != source_port {
             return None;
         }
-        let modulation = match (self.kernels.get(kernel)?, to.port.as_str()) {
+        let modulation = match (self.kernels.get(kernel)?, to_port) {
             (Kernel::ModulatedSine { modulation, .. }, "frequency_in")
             | (Kernel::ModulatedFixedSine { modulation, .. }, "frequency_in")
             | (Kernel::ModulatedGain { modulation, .. }, "gain_in") => modulation,

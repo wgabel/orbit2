@@ -161,6 +161,7 @@ fn scheduled_parameter_events_do_not_touch_heap_during_render() {
                 {"id":"lfo","kind":"lfo","parameters":{"frequency":5}},
                 {"id":"osc","kind":"oscillator"},
                 {"id":"gain","kind":"gain"},
+                {"id":"effect","kind":"tremolo"},
                 {"id":"out","kind":"output"}
             ],
             "connections":[
@@ -173,6 +174,8 @@ fn scheduled_parameter_events_do_not_touch_heap_during_render() {
                 {"from":{"node":"lfo","port":"control_out"},
                  "to":{"node":"gain","port":"gain_in"}},
                 {"from":{"node":"gain","port":"audio_out"},
+                 "to":{"node":"effect","port":"audio_in"}},
+                {"from":{"node":"effect","port":"audio_out"},
                  "to":{"node":"out","port":"audio_in"}}
             ]
         }"#,
@@ -181,12 +184,14 @@ fn scheduled_parameter_events_do_not_touch_heap_during_render() {
     let mut engine = Engine::prepare(&patch, 48000.0, 128).unwrap();
     let edge = &patch.connections[0];
     let amount = engine.modulation_target(&edge.from, &edge.to).unwrap();
+    let rate = engine.parameter_target("effect", "rate").unwrap();
     let mut output = [0.0; 128];
     COUNT.with(|count| count.set(Some(0)));
     for i in 0..100 {
         engine
             .set_modulation_amount(amount, f64::from(i) / 100.0)
             .unwrap();
+        engine.set_parameter(rate, f64::from(i) / 10.0).unwrap();
         engine.render(&mut output).unwrap();
         std::hint::black_box(&output);
     }
