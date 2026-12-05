@@ -29,7 +29,8 @@ async function start(): Promise<void> {
   const removeCableButton = element<HTMLButtonElement>("remove-cable");
   const params = new URLSearchParams(location.search);
   const requested = params.get("renderer") === "webgpu" ? "webgpu" : "webgl";
-  selector.value = params.get("workload") === "dynamic" ? "dynamic" : "static";
+  const requestedWorkload = params.get("workload");
+  selector.value = requestedWorkload === "dynamic" || requestedWorkload === "dynamic-single" ? requestedWorkload : "static";
   rendererSelector.value = requested;
   detailSelector.value = params.get("detail") === "adaptive" ? "adaptive" : "stress";
   resolutionSelector.value = params.get("resolution") === "native" ? "native" : "1";
