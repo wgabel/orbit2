@@ -39,7 +39,7 @@
 - [x] O3-09c.2b — Worker route cache, incremental invalidation and renderer integration
 - [x] O3-09c.2c — Parallel track allocation and route quality
 - [x] O3-09c.3a — Crossing underpasses and cached crossing metadata
-- [ ] O3-09c.3b.1 — Shared-source prefix membership and savings diagnostics (in review)
+- [x] O3-09c.3b.1 — Shared-source prefix membership and savings diagnostics
 - [ ] O3-09c.3b.2 — Optional shared trunk rendering and edge selection (in review)
 - [ ] O3-09c.4 — Physical rendering and routing performance comparison
 - [ ] O3-10 — Transport, modulation, sequencing and composites
