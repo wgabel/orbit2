@@ -57,8 +57,8 @@
 - [x] O3-10d.1 — Registered composite expansion and direct parameter aliases
 - [x] O3-10d.2 — Multi-target macro bindings and runtime updates
 - [x] O3-10d.3a — Shared normalized control and modulation consumers
-- [ ] O3-10d.3b — Composite macro modulation port expansion and runtime aliases (in review)
-- [ ] O3-10d.3c — Reusable musical instruments
+- [x] O3-10d.3b — Composite macro modulation port expansion and runtime aliases
+- [ ] O3-10d.3c — Reusable musical instruments (in review)
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
 - [ ] O3-12 — Desktop Tauri integration
 - [ ] O3-13 — Android integration
