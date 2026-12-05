@@ -640,7 +640,9 @@ impl Engine {
     /// audio edges and missing or unreachable connections return None.
     /// No string lookup is needed after resolution.
     pub fn modulation_target(&self, from: &Endpoint, to: &Endpoint) -> Option<ModulationTarget> {
-        let (from_node, from_port) = self.bindings.resolve(&from.node, &from.port, Member::Output)?;
+        let (from_node, from_port) =
+            self.bindings
+                .resolve(&from.node, &from.port, Member::Output)?;
         let (to_node, to_port) = self.bindings.resolve(&to.node, &to.port, Member::Input)?;
         let kernel = *self.indices.get(to_node)?;
         let input = *self.indices.get(from_node)?;

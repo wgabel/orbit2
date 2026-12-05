@@ -125,7 +125,11 @@ impl Bindings {
 pub(crate) fn expand(patch: &Patch) -> Result<(Cow<'_, Patch>, Bindings), ValidationError> {
     patch.validate()?;
     let mut bindings = Bindings::default();
-    if !patch.nodes.iter().any(|node| definition(node.kind).is_some()) {
+    if !patch
+        .nodes
+        .iter()
+        .any(|node| definition(node.kind).is_some())
+    {
         return Ok((Cow::Borrowed(patch), bindings));
     }
     let mut reserved: BTreeSet<String> = patch.nodes.iter().map(|node| node.id.clone()).collect();
@@ -138,7 +142,10 @@ pub(crate) fn expand(patch: &Patch) -> Result<(Cow<'_, Patch>, Bindings), Valida
         let mut ids = Vec::with_capacity(spec.components.len());
         let start = flat.nodes.len();
         for (index, &kind) in spec.components.iter().enumerate() {
-            assert!(definition(kind).is_none(), "registered components must be primitive");
+            assert!(
+                definition(kind).is_none(),
+                "registered components must be primitive"
+            );
             let mut suffix = 0;
             let id = loop {
                 let candidate = format!("{}::{}::{}", node.id, index, suffix);
@@ -163,7 +170,11 @@ pub(crate) fn expand(patch: &Patch) -> Result<(Cow<'_, Patch>, Bindings), Valida
                 .iter()
                 .find(|parameter| parameter.id == binding.name)
                 .expect("registered public parameter");
-            let value = node.parameters.get(binding.name).copied().unwrap_or(public.default);
+            let value = node
+                .parameters
+                .get(binding.name)
+                .copied()
+                .unwrap_or(public.default);
             flat.nodes[start + binding.component]
                 .parameters
                 .insert(binding.member.into(), value);
@@ -237,9 +248,13 @@ mod tests {
         .unwrap();
         let (flat, bindings) = expand(&patch).unwrap();
         assert_eq!(flat.nodes.len(), 5);
-        let (lfo, _) = bindings.resolve("effect", "rate", Member::Parameter).unwrap();
+        let (lfo, _) = bindings
+            .resolve("effect", "rate", Member::Parameter)
+            .unwrap();
         assert_ne!(lfo, "effect::0::0");
-        let (gain, _) = bindings.resolve("effect", "level", Member::Parameter).unwrap();
+        let (gain, _) = bindings
+            .resolve("effect", "level", Member::Parameter)
+            .unwrap();
         let mut composite = Engine::prepare(&patch, 48000.0, 128).unwrap();
         let mut reference = Engine::prepare(&flat, 48000.0, 128).unwrap();
         assert!(composite.parameter_target(lfo, "frequency").is_none());
