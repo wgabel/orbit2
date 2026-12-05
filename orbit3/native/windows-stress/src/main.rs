@@ -407,7 +407,12 @@ mod tests {
             Some(127)
         );
         assert_eq!(control.poll_ack(), Some(PlaybackAck::Applied));
-        for (frame, sample) in stereo[..254].as_chunks::<2>().0.iter().zip(&expected[..127]) {
+        for (frame, sample) in stereo[..254]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(&expected[..127])
+        {
             assert_eq!(*frame, [*sample, *sample]);
         }
         control.submit(PlaybackCommand::Pause).unwrap();
@@ -418,7 +423,12 @@ mod tests {
         control.submit(PlaybackCommand::Play).unwrap();
         assert_eq!(render(&mut source, &mut scratch, &mut stereo, 2), Some(130));
         assert_eq!(control.poll_ack(), Some(PlaybackAck::Applied));
-        for (frame, sample) in stereo[..260].as_chunks::<2>().0.iter().zip(&expected[127..]) {
+        for (frame, sample) in stereo[..260]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(&expected[127..])
+        {
             assert_eq!(*frame, [*sample, *sample]);
         }
         assert_eq!(stereo[260..], [0.0; 260]);
