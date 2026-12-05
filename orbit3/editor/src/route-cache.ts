@@ -2,7 +2,7 @@ import { ObstacleIndex, routeAroundObstacles, type RouteResult } from "./obstacl
 import { TrackIndex } from "./tracks";
 import { crossingLayout } from "./crossings";
 import { sourceTrunks } from "./trunks";
-import { NODE_WIDTH, NODE_HEIGHT, type Edge, type NodePosition } from "./workload";
+import { NODE_WIDTH, NODE_HEIGHT, portY, type Edge, type NodePosition } from "./workload";
 
 export interface RouteSnapshot {
   readonly revision: number;
@@ -72,6 +72,8 @@ export class RouteCache {
         }
       }
       if (cached && before?.from === edge.from && before.to === edge.to &&
+          (before.fromPort ?? 0) === (edge.fromPort ?? 0) &&
+          (before.toPort ?? 0) === (edge.toPort ?? 0) &&
           !moved.has(edge.from) && !moved.has(edge.to) && !blocked &&
           (cached.kind === "routed" || !moved.size)) {
         entries[id] = cached;
@@ -84,8 +86,9 @@ export class RouteCache {
     for (const id of pending) {
       const edge = snapshot.edges[id]!;
       const a = snapshot.positions[edge.from], b = snapshot.positions[edge.to];
-      const result = routeAroundObstacles(index, { node: edge.from, x: a.x + NODE_WIDTH, y: a.y + 32 },
-        { node: edge.to, x: b.x, y: b.y + 32 }, id, tracks);
+      const result = routeAroundObstacles(index,
+        { node: edge.from, x: a.x + NODE_WIDTH, y: a.y + portY(edge.fromPort) },
+        { node: edge.to, x: b.x, y: b.y + portY(edge.toPort) }, id, tracks);
       entries[id] = result;
       reserve(result);
       searched++;

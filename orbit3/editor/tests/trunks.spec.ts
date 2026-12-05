@@ -11,11 +11,11 @@ test("shared prefixes retain exact membership and exclude unrelated sources", ()
     path([0, 0, 50, 0, 50, 40, 100, 40]),
     path([0, 0, 70, 0, 70, 60, 100, 60]), path([0, 0, 70, 0])];
   expect(sourceTrunks(edges, routes)).toEqual([
-    { source: 0, x: 0, y: 0, endX: 24, members: [0, 1, 2] },
-    { source: 0, x: 24, y: 0, endX: 44, members: [1, 2] },
+    { source: 0, sourcePort: 0, x: 0, y: 0, endX: 24, members: [0, 1, 2] },
+    { source: 0, sourcePort: 0, x: 24, y: 0, endX: 44, members: [1, 2] },
   ]);
   expect(sourceTrunks([null, ...edges.slice(1)], routes)).toEqual([
-    { source: 0, x: 0, y: 0, endX: 44, members: [1, 2] },
+    { source: 0, sourcePort: 0, x: 0, y: 0, endX: 44, members: [1, 2] },
   ]);
 });
 
@@ -72,4 +72,17 @@ test("shared rendering omits only the initial straight stroke; selection is comp
   router.drawVertices(sink, points, 4, [2, 40]); // highlighting uses full route
   expect(commands[0]).toEqual(["M", 0, 0]);
   expect(commands.slice(1)).toEqual(bundled.slice(1));
+});
+
+test("different outputs of the same node never share trunks", () => {
+  const edges = [{ from: 0, to: 1 }, { from: 0, to: 2, fromPort: 1 }, { from: 0, to: 3, fromPort: 1 }];
+  // Coincident geometry is deliberate: identity alone must keep ports apart.
+  const routes = [path([0, 0, 50, 0]), path([0, 0, 70, 0]), path([0, 0, 90, 0])];
+  expect(sourceTrunks(edges, routes)).toEqual([
+    { source: 0, sourcePort: 1, x: 0, y: 0, endX: 64, members: [1, 2] },
+  ]);
+  const batch = new BatchTrunks();
+  const map = new Map(routes.map((route, id) => [id, route]));
+  batch.prepare(edges, map, 0, 3);
+  expect(edges.map((edge, id) => batch.startX(id, edge, map))).toEqual([undefined, 64, undefined]);
 });

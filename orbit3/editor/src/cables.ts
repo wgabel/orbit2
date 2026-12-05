@@ -34,10 +34,12 @@ export class CableSlots {
     return this.count;
   }
 
-  incoming(node: number): number | null {
+  incoming(node: number, port = 0): number | null {
     let selected: number | null = null;
     for (const id of this.incident[node]) {
-      if (this.slots[id]?.to === node && (selected === null || id > selected)) selected = id;
+      const edge = this.slots[id];
+      if (edge?.to === node && (edge.toPort ?? 0) === port &&
+          (selected === null || id > selected)) selected = id;
     }
     return selected;
   }
@@ -46,16 +48,24 @@ export class CableSlots {
    * Occupied single inputs remain compatible; invalid and duplicate targets
    * never remove an existing edge. No mutation or allocations on this query.
    */
-  canConnect(from: number, to: number, existing: number | null = null): boolean {
+  canConnect(from: number, to: number, existing: number | null = null,
+    fromPort = 0, toPort = 0): boolean {
     if (!Number.isInteger(from) || !Number.isInteger(to) ||
+        !Number.isInteger(fromPort) || !Number.isInteger(toPort) ||
         from === to || !this.incident[from] || !this.incident[to]) return false;
-    const output = this.ports[from].output, input = this.ports[to].input;
-    if (output === null || input === null || output !== input.signal) return false;
+    const output = this.ports[from].outputs[fromPort], input = this.ports[to].inputs[toPort];
+    // Multiple inputs are modulation ports: accept either audio or control
+    // sources, matching the core's current catalog rule.
+    if (!output || !input || (output !== input.signal &&
+        !(input.cardinality === "multiple" && output === "control"))) return false;
     const old = existing === null ? null : this.slots[existing];
-    if (existing !== null && (!old || old.from !== from || old.to === to)) return false;
+    if (existing !== null && (!old || old.from !== from ||
+        (old.fromPort ?? 0) !== fromPort ||
+        (old.to === to && (old.toPort ?? 0) === toPort))) return false;
     for (const id of this.incident[from]) {
       const edge = this.slots[id];
-      if (edge?.from === from && edge.to === to) return false;
+      if (edge?.from === from && edge.to === to &&
+          (edge.fromPort ?? 0) === fromPort && (edge.toPort ?? 0) === toPort) return false;
     }
     return true;
   }
@@ -65,15 +75,21 @@ export class CableSlots {
    * slot. Multi-input destinations never displace unrelated edges. Synchronous
    * UI-thread transaction; no intermediate state is published to the scene.
    */
-  connect(from: number, to: number, existing: number | null = null): CableChange | null {
-    if (!this.canConnect(from, to, existing)) return null;
-    const displaced = this.ports[to].input?.cardinality === "single" ? this.incoming(to) : null;
+  connect(from: number, to: number, existing: number | null = null,
+    fromPort = 0, toPort = 0): CableChange | null {
+    if (!this.canConnect(from, to, existing, fromPort, toPort)) return null;
+    const displaced = this.ports[to].inputs[toPort].cardinality === "single" ?
+      this.incoming(to, toPort) : null;
     const id = existing ?? displaced ?? this.free.pop() ?? this.slots.length;
     const old = this.slots[id];
     if (displaced !== null && displaced !== id) this.remove(displaced);
     if (old) this.unindex(id, old);
     else this.count++;
-    const edge = { from, to };
+    const edge: Edge = {
+      from, to,
+      ...(fromPort === 0 ? {} : { fromPort }),
+      ...(toPort === 0 ? {} : { toPort }),
+    };
     this.slots[id] = edge;
     this.index(id, edge);
     return { id, displaced };

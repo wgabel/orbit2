@@ -1,13 +1,17 @@
 /** Synthetic visual workload, independent of musical graph or audio ownership. */
 export type WorkloadKind = "static" | "dynamic" | "dynamic-single";
 
-/** Synthetic port metadata only. Real musical catalog and validation belong
- * to the core. One displayed output and input per node in this prototype.
+/** Immutable port order within one visual projection. The core owns actual
+ * musical port identities and validation; visual indices are projection-local.
  */
 export type VisualSignal = "audio" | "control";
+export interface VisualInput {
+  readonly signal: VisualSignal;
+  readonly cardinality: "single" | "multiple";
+}
 export interface VisualPorts {
-  readonly input: { readonly signal: VisualSignal; readonly cardinality: "single" | "multiple" } | null;
-  readonly output: VisualSignal | null;
+  readonly inputs: readonly VisualInput[];
+  readonly outputs: readonly VisualSignal[];
 }
 
 export const NODE_WIDTH = 156;
@@ -21,9 +25,25 @@ export interface NodePosition {
   readonly y: number;
 }
 
+/** Node indices plus local port indices. Omitted port means index zero,
+ * preserving the compact single-port synthetic workload representation.
+ */
 export interface Edge {
   readonly from: number;
   readonly to: number;
+  readonly fromPort?: number;
+  readonly toPort?: number;
+}
+
+export function portY(index = 0): number {
+  return 32 + index * 16;
+}
+
+/** Source identity for committed route grouping; never group two outputs
+ * merely because they belong to the same node or share coordinates.
+ */
+export function sourceKey(edge: Edge): string {
+  return edge.from + ":" + (edge.fromPort ?? 0);
 }
 
 export interface Workload {
@@ -51,8 +71,8 @@ export function createWorkload(kind: WorkloadKind): Workload {
     positions,
     edges,
     ports: positions.map(() => ({
-      input: { signal: "audio", cardinality: kind === "dynamic-single" ? "single" : "multiple" },
-      output: "audio",
+      inputs: [{ signal: "audio", cardinality: kind === "dynamic-single" ? "single" : "multiple" }],
+      outputs: ["audio"],
     })),
     dynamic: kind !== "static",
     width: (COLUMNS - 1) * STEP_X + NODE_WIDTH,
