@@ -42,8 +42,9 @@
 - [x] O3-09c.3b.1 — Shared-source prefix membership and savings diagnostics
 - [x] O3-09c.3b.2 — Optional shared trunk rendering and edge selection
 - [ ] O3-09c.4 — Physical rendering and routing performance comparison
-- [ ] O3-10a — Sample-clock parameter event timeline and offline CLI (in review)
-- [ ] O3-10b — Musical transport, tempo and note sequencing
+- [x] O3-10a — Sample-clock parameter event timeline and offline CLI
+- [ ] O3-10b.1 — Constant tempo, beat timing and offline note sequencing (in review)
+- [ ] O3-10b.2 — Live transport, playback controls and scheduling
 - [ ] O3-10c — Runtime modulation and control-rate processing
 - [ ] O3-10d — Composite graphs and macro controls
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
