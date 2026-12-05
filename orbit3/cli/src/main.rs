@@ -278,7 +278,7 @@ mod tests {
             score.to_str().unwrap(),
         ]);
         run(score_args, Vec::new()).unwrap();
-        assert_eq!(std::fs::read(score_wav).unwrap(), original);
+        assert_eq!(std::fs::read(&score_wav).unwrap(), original);
         assert!(Args::try_parse_from([
             "orbit",
             "render",
