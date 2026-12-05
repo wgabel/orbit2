@@ -158,6 +158,7 @@ fn scheduled_parameter_events_do_not_touch_heap_during_render() {
             "schema_version":1,
             "nodes":[
                 {"id":"mod","kind":"oscillator","parameters":{"frequency":220}},
+                {"id":"lfo","kind":"lfo","parameters":{"frequency":5}},
                 {"id":"osc","kind":"oscillator"},
                 {"id":"gain","kind":"gain"},
                 {"id":"out","kind":"output"}
@@ -168,6 +169,8 @@ fn scheduled_parameter_events_do_not_touch_heap_during_render() {
                 {"from":{"node":"osc","port":"audio_out"},
                  "to":{"node":"gain","port":"audio_in"}},
                 {"from":{"node":"mod","port":"audio_out"},
+                 "to":{"node":"gain","port":"gain_in"}},
+                {"from":{"node":"lfo","port":"control_out"},
                  "to":{"node":"gain","port":"gain_in"}},
                 {"from":{"node":"gain","port":"audio_out"},
                  "to":{"node":"out","port":"audio_in"}}
