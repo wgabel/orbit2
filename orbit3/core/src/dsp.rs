@@ -775,7 +775,10 @@ impl Engine {
         match target.address {
             ParameterAddress::Primitive(target) => self.checked_primitive_spec(target, value),
             ParameterAddress::Macro(index) => {
-                let prepared = self.macros.get(index).ok_or(ParameterError::UnknownTarget)?;
+                let prepared = self
+                    .macros
+                    .get(index)
+                    .ok_or(ParameterError::UnknownTarget)?;
                 if !(prepared.spec.min..=prepared.spec.max).contains(&value) {
                     return Err(ParameterError::OutOfRange);
                 }

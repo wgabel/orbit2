@@ -152,8 +152,14 @@ impl Bindings {
     /// Enumerate macro descriptors and their private component IDs for preparation.
     pub(crate) fn macros(
         &self,
-    ) -> impl Iterator<Item = (&str, &'static ParameterSpec, &'static MacroDefinition, &[String])>
-    {
+    ) -> impl Iterator<
+        Item = (
+            &str,
+            &'static ParameterSpec,
+            &'static MacroDefinition,
+            &[String],
+        ),
+    > {
         self.instances.iter().flat_map(|(id, instance)| {
             instance.definition.macros.iter().map(move |definition| {
                 let spec = instance
@@ -457,8 +463,7 @@ mod tests {
             value: 0.9,
         };
         let mut scheduled =
-            Timeline::prepare(Engine::prepare(&patch, 48000.0, 128).unwrap(), &[event])
-                .unwrap();
+            Timeline::prepare(Engine::prepare(&patch, 48000.0, 128).unwrap(), &[event]).unwrap();
         let mut manual = Engine::prepare(&patch, 48000.0, 128).unwrap();
         let target = manual.parameter_target("effect", "intensity").unwrap();
         scheduled.render(&mut a).unwrap();
