@@ -615,7 +615,7 @@ impl Engine {
                     NodeKind::Output => Kernel::Output {
                         input: source("audio_in"),
                     },
-                    NodeKind::Tremolo | NodeKind::Pulse => {
+                    NodeKind::Tremolo | NodeKind::Pulse | NodeKind::FmVoice => {
                         unreachable!("composites must be expanded")
                     }
                     NodeKind::Lfo => {

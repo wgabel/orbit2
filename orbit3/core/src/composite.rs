@@ -201,10 +201,87 @@ const MODULATED_PULSE: Definition = Definition {
     ],
 };
 
+// Pitch controls the carrier, its deviation and the 2:1 modulator together.
+// Brightness attenuates the modulating signal; note gain is independent.
+const FM_VOICE: Definition = Definition {
+    components: &[
+        NodeKind::Oscillator,
+        NodeKind::Gain,
+        NodeKind::Oscillator,
+        NodeKind::Gain,
+    ],
+    wires: &[
+        Wire {
+            from: 0,
+            output: "audio_out",
+            to: 1,
+            input: "audio_in",
+            amount: 1.0,
+        },
+        Wire {
+            from: 1,
+            output: "audio_out",
+            to: 2,
+            input: "frequency_in",
+            amount: 1.0,
+        },
+        Wire {
+            from: 2,
+            output: "audio_out",
+            to: 3,
+            input: "audio_in",
+            amount: 1.0,
+        },
+    ],
+    inputs: &[],
+    outputs: &[Binding {
+        name: "audio_out",
+        component: 3,
+        member: "audio_out",
+    }],
+    parameters: &[
+        Binding {
+            name: "brightness",
+            component: 1,
+            member: "gain",
+        },
+        Binding {
+            name: "gain",
+            component: 3,
+            member: "gain",
+        },
+    ],
+    macros: &[MacroDefinition {
+        name: "frequency",
+        members: &[
+            MacroMember {
+                component: 0,
+                parameter: "frequency",
+                scale: 2.0,
+                offset: 0.0,
+            },
+            MacroMember {
+                component: 2,
+                parameter: "frequency",
+                scale: 1.0,
+                offset: 0.0,
+            },
+            MacroMember {
+                component: 2,
+                parameter: "frequency_depth",
+                scale: 1.0,
+                offset: 0.0,
+            },
+        ],
+    }],
+    initial: &[],
+};
+
 fn definition(kind: NodeKind) -> Option<&'static Definition> {
     match kind {
         NodeKind::Tremolo => Some(&TREMOLO),
         NodeKind::Pulse => Some(&PULSE),
+        NodeKind::FmVoice => Some(&FM_VOICE),
         _ => None,
     }
 }
@@ -669,6 +746,108 @@ mod tests {
                 .kernel_count(),
             4
         );
+    }
+
+    #[test]
+    fn fm_voice_score_matches_explicit_graph_and_respects_rests() {
+        use crate::score::{Note, Score, Track, Voice};
+        use crate::timeline::Timeline;
+
+        let patch: Patch = serde_json::from_str(
+            r#"{
+                "schema_version":1,
+                "nodes":[
+                    {"id":"voice","kind":"fm_voice","parameters":{"brightness":0.7}},
+                    {"id":"out","kind":"output"}
+                ],
+                "connections":[
+                    {"from":{"node":"voice","port":"audio_out"},"to":{"node":"out","port":"audio_in"}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let explicit: Patch = serde_json::from_str(
+            r#"{
+                "schema_version":1,
+                "nodes":[
+                    {"id":"mod","kind":"oscillator","parameters":{"frequency":880}},
+                    {"id":"tone","kind":"gain","parameters":{"gain":0.7}},
+                    {"id":"carrier","kind":"oscillator","parameters":{"frequency":440,"frequency_depth":440}},
+                    {"id":"level","kind":"gain","parameters":{"gain":0}},
+                    {"id":"out","kind":"output"}
+                ],
+                "connections":[
+                    {"from":{"node":"mod","port":"audio_out"},"to":{"node":"tone","port":"audio_in"}},
+                    {"from":{"node":"tone","port":"audio_out"},"to":{"node":"carrier","port":"frequency_in"}},
+                    {"from":{"node":"carrier","port":"audio_out"},"to":{"node":"level","port":"audio_in"}},
+                    {"from":{"node":"level","port":"audio_out"},"to":{"node":"out","port":"audio_in"}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let score = Score {
+            bpm: 120,
+            tracks: vec![Track {
+                voice: Voice::Gain {
+                    pitch_node: "voice".into(),
+                    gain_node: "voice".into(),
+                },
+                notes: vec![
+                    Note {
+                        tick: 10,
+                        duration_ticks: 20,
+                        midi: 69,
+                        velocity: 32,
+                    },
+                    Note {
+                        tick: 40,
+                        duration_ticks: 20,
+                        midi: 57,
+                        velocity: 64,
+                    },
+                ],
+            }],
+        };
+        let events = score.compile(48000, 1750).unwrap();
+        let mut reference_events = Vec::new();
+        for event in &events {
+            if event.parameter == "frequency" {
+                for (node, parameter, scale) in [
+                    ("mod", "frequency", 2.0),
+                    ("carrier", "frequency", 1.0),
+                    ("carrier", "frequency_depth", 1.0),
+                ] {
+                    let mut mapped = event.clone();
+                    mapped.node = node.into();
+                    mapped.parameter = parameter.into();
+                    mapped.value *= scale;
+                    reference_events.push(mapped);
+                }
+            } else {
+                let mut mapped = event.clone();
+                mapped.node = "level".into();
+                reference_events.push(mapped);
+            }
+        }
+        let engine = Engine::prepare(&patch, 48000.0, 128).unwrap();
+        assert_eq!(engine.kernel_count(), 5);
+        let reference = Engine::prepare(&explicit, 48000.0, 128).unwrap();
+        let mut timeline = Timeline::prepare(engine, &events).unwrap();
+        let mut reference = Timeline::prepare(reference, &reference_events).unwrap();
+        let mut a = [0.0; 1750];
+        let mut b = [0.0; 1750];
+        for block in a.chunks_mut(128) {
+            timeline.render(block).unwrap();
+        }
+        for block in b.chunks_mut(53) {
+            reference.render(block).unwrap();
+        }
+        assert_eq!(a, b);
+        for rest in [&a[..250], &a[750..1000], &a[1500..]] {
+            assert!(rest.iter().all(|&sample| sample == 0.0));
+        }
+        assert!(a[250..750].iter().any(|sample| sample.abs() > 0.1));
+        assert!(a[1000..1500].iter().any(|sample| sample.abs() > 0.2));
     }
 
     #[test]
