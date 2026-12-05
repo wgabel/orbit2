@@ -70,6 +70,8 @@ export class Scene {
   private readonly routes = new Map<number, RouteResult>();
   private readonly crossingGaps = new Map<number, readonly number[]>();
   private crossingGapCount = 0;
+  private sharedTrunkCount = 0;
+  private sharedTrunkSavings = 0;
   private readonly pendingRouteBatches = new Set<number>();
   private awaitingRoutes = false;
   private searchedRoutes = 0;
@@ -393,6 +395,8 @@ export class Scene {
   get unroutedCount(): number { return this.unrouted; }
   get parallelConflictLength(): number { return this.trackConflictLength; }
   get bridgeCount(): number { return this.crossingGapCount; }
+  get trunkCount(): number { return this.sharedTrunkCount; }
+  get trunkSavings(): number { return this.sharedTrunkSavings; }
 
   /** Consume worker replies on the existing scheduler. Compare path contents
    * (structured clone changes identity); publish at most two batches per tick.
@@ -407,6 +411,8 @@ export class Scene {
       this.workerRouteMs += reply.elapsedMs;
       this.trackConflictLength = reply.trackConflictLength;
       this.crossingGapCount = reply.crossingGapCount;
+      this.sharedTrunkCount = reply.sharedTrunkCount;
+      this.sharedTrunkSavings = reply.sharedTrunkSavings;
       this.unrouted = 0;
       for (const entry of reply.changes) {
         const previous = this.routes.get(entry.id);
