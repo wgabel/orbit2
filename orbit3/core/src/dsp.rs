@@ -211,7 +211,9 @@ impl ControlSine {
                 *sample = self.value as f32;
                 self.value += self.delta;
             }
-            self.phase = self.phase.wrapping_add(self.step.wrapping_mul(count as u64));
+            self.phase = self
+                .phase
+                .wrapping_add(self.step.wrapping_mul(count as u64));
             self.remaining -= count;
             output = tail;
         }
