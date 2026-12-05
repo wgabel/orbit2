@@ -38,8 +38,9 @@
 - [x] O3-09c.2a — Obstacle index, bounded corridor routing and workload benchmark
 - [x] O3-09c.2b — Worker route cache, incremental invalidation and renderer integration
 - [x] O3-09c.2c — Parallel track allocation and route quality
-- [ ] O3-09c.3a — Crossing underpasses and cached crossing metadata (in review)
-- [ ] O3-09c.3b — Optional shared-source trunks and edge identity
+- [x] O3-09c.3a — Crossing underpasses and cached crossing metadata
+- [ ] O3-09c.3b.1 — Shared-source prefix membership and savings diagnostics (in review)
+- [ ] O3-09c.3b.2 — Optional shared trunk rendering and edge selection
 - [ ] O3-09c.4 — Physical rendering and routing performance comparison
 - [ ] O3-10 — Transport, modulation, sequencing and composites
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
