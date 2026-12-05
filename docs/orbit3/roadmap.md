@@ -46,8 +46,9 @@
 - [x] O3-10a — Sample-clock parameter event timeline and offline CLI
 - [x] O3-10b.1 — Constant tempo, beat timing and offline note sequencing
 - [x] O3-10b.2a — Core playback state and headless pull diagnostic
-- [ ] O3-10b.2b.1 — Bounded audio-thread command delivery (in review)
-- [ ] O3-10b.2b.2 — Native device playback integration and scheduling
+- [x] O3-10b.2b.1 — Bounded audio-thread command delivery
+- [ ] O3-10b.2b.2a — Windows scheduled score playback (in review)
+- [ ] O3-10b.2b.2b — Android scheduled score playback
 - [ ] O3-10c — Runtime modulation and control-rate processing
 - [ ] O3-10d — Composite graphs and macro controls
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
