@@ -9,6 +9,7 @@ on:
       - 'orbit3/core/src/**'
       - 'orbit3/core/Cargo.toml'
       - 'orbit3/Cargo.toml'
+      - 'orbit3/rust-toolchain.toml'
       - '.github/workflows/orbit3-wasapi.yml'
 
 permissions:

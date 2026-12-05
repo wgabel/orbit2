@@ -9,6 +9,7 @@ on:
       - 'orbit3/core/src/**'
       - 'orbit3/core/Cargo.toml'
       - 'orbit3/Cargo.toml'
+      - 'orbit3/rust-toolchain.toml'
       - '.github/workflows/orbit3-oboe.yml'
 
 permissions:
@@ -40,6 +41,7 @@ jobs:
           # Override the obsolete default package named 'tools'.
           packages: 'platform-tools'
       - name: Configure SDK and Rust
+        working-directory: orbit3
         run: |
           sdkmanager "platforms;android-35" "ndk;$NDK_VERSION" "cmake;3.22.1"
           rustup target add aarch64-linux-android

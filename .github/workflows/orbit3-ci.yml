@@ -84,9 +84,12 @@ jobs:
           grep -F 'roadmap.md' docs/orbit3/architecture.md
       - name: Configure Rust
         if: steps.scope.outputs.rust == 'true'
+        working-directory: orbit3
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup override set stable
+          cargo --version
+          rustc --version
+          cargo fmt --version
+          cargo clippy --version
       - uses: actions/cache@v4
         if: steps.scope.outputs.rust == 'true'
         with:
@@ -94,16 +97,11 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             orbit3/target
-          key: orbit3-rust-${{ runner.os }}-${{ hashFiles('orbit3/**/Cargo.toml', 'orbit3/Cargo.lock') }}
+          key: orbit3-rust-${{ runner.os }}-${{ hashFiles('orbit3/rust-toolchain.toml', 'orbit3/**/Cargo.toml', 'orbit3/Cargo.lock') }}
       - name: Format, lint, test and build
         if: steps.scope.outputs.rust == 'true'
         working-directory: orbit3
-        run: |
-          cargo fmt --all -- --check
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo test --workspace
-          cargo build --workspace
-          cargo run --quiet -p orbit-cli -- info
+        run: python3 scripts/verify-rust.py
       - name: Compare scratch storage
         if: steps.scope.outputs.buffer_benchmark == 'true'
         working-directory: orbit3
