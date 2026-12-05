@@ -11,6 +11,7 @@ pub enum NodeKind {
     Oscillator,
     Gain,
     Output,
+    Lfo,
     #[cfg(feature = "faust-instruments")]
     Marimba,
 }
@@ -113,6 +114,21 @@ const CATALOG: &[NodeSpec] = &[
         outputs: &[],
         parameters: &[],
     },
+    NodeSpec {
+        kind: NodeKind::Lfo,
+        inputs: &[],
+        outputs: &[PortSpec {
+            id: "control_out",
+            signal: SignalKind::Control,
+            modulation: false,
+        }],
+        parameters: &[ParameterSpec {
+            id: "frequency",
+            default: 1.0,
+            min: 0.0,
+            max: 20.0,
+        }],
+    },
     #[cfg(feature = "faust-instruments")]
     NodeSpec {
         kind: NodeKind::Marimba,
@@ -147,8 +163,9 @@ impl NodeKind {
             Self::Oscillator => &CATALOG[0],
             Self::Gain => &CATALOG[1],
             Self::Output => &CATALOG[2],
+            Self::Lfo => &CATALOG[3],
             #[cfg(feature = "faust-instruments")]
-            Self::Marimba => &CATALOG[3],
+            Self::Marimba => &CATALOG[4],
         }
     }
 }
@@ -301,7 +318,9 @@ impl Patch {
                 .iter()
                 .find(|p| p.id == edge.to.port)
                 .ok_or_else(|| ValidationError::new(UnknownPort, &edge.to.port))?;
-            if output.signal != input.signal {
+            if output.signal != input.signal
+                && !(input.modulation && output.signal == SignalKind::Control)
+            {
                 return Err(ValidationError::new(SignalMismatch, "incompatible signals"));
             }
             if !edges.insert((&edge.from, &edge.to)) {

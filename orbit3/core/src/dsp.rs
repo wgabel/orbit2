@@ -163,6 +163,63 @@ impl ParameterModulation {
     }
 }
 
+/// An explicit slow control generator. Evaluate sine once per 32 samples and
+/// interpolate a continuous ramp; phase and ramp state survive arbitrary block
+/// boundaries. Frequency edits begin a new ramp from the current value without
+/// resetting phase. All output storage belongs to the prepared engine.
+const CONTROL_INTERVAL: usize = 32;
+
+struct ControlSine {
+    phase: u64,
+    step: u64,
+    value: f64,
+    delta: f64,
+    remaining: usize,
+}
+
+impl ControlSine {
+    fn new(ratio: f64) -> Self {
+        Self {
+            phase: 0,
+            step: fixed_step(ratio),
+            value: 0.0,
+            delta: 0.0,
+            remaining: 0,
+        }
+    }
+
+    fn set_frequency(&mut self, ratio: f64) {
+        self.step = fixed_step(ratio);
+        self.remaining = 0;
+    }
+
+    /// The fixed phase clock is independent of render partitioning. Recompute
+    /// the next endpoint only at control boundaries, or after a frequency edit.
+    fn render(&mut self, mut output: &mut [f32]) {
+        while !output.is_empty() {
+            if self.remaining == 0 {
+                let end = self
+                    .phase
+                    .wrapping_add(self.step.wrapping_mul(CONTROL_INTERVAL as u64));
+                let target = (end as f64 / PHASE_SCALE * std::f64::consts::TAU).sin();
+                self.delta = (target - self.value) / CONTROL_INTERVAL as f64;
+                self.remaining = CONTROL_INTERVAL;
+            }
+            let count = output.len().min(self.remaining);
+            let (block, tail) = output.split_at_mut(count);
+            for sample in block {
+                *sample = self.value as f32;
+                self.value += self.delta;
+            }
+            self.phase = self
+                .phase
+                .wrapping_add(self.step.wrapping_mul(count as u64));
+            self.remaining -= count;
+            output = tail;
+        }
+    }
+}
+
 enum Kernel {
     Sine {
         phase: f64,
@@ -191,6 +248,7 @@ enum Kernel {
     Output {
         input: Option<usize>,
     },
+    Lfo(ControlSine),
     #[cfg(feature = "faust-instruments")]
     Marimba(Box<Marimba>),
 }
@@ -486,6 +544,13 @@ impl Engine {
                     NodeKind::Output => Kernel::Output {
                         input: source("audio_in"),
                     },
+                    NodeKind::Lfo => {
+                        let frequency = parameter(node, "frequency");
+                        if frequency >= sample_rate / (2.0 * CONTROL_INTERVAL as f64) {
+                            return Err(PrepareError::FrequencyAboveNyquist);
+                        }
+                        Kernel::Lfo(ControlSine::new(frequency / sample_rate))
+                    }
                     #[cfg(feature = "faust-instruments")]
                     NodeKind::Marimba => {
                         if !matches!(sample_rate, 44100.0 | 48000.0) {
@@ -550,6 +615,7 @@ impl Engine {
             | Kernel::ModulatedFixedSine { .. } => NodeKind::Oscillator,
             Kernel::Gain { .. } | Kernel::ModulatedGain { .. } => NodeKind::Gain,
             Kernel::Output { .. } => return None,
+            Kernel::Lfo(_) => NodeKind::Lfo,
             #[cfg(feature = "faust-instruments")]
             Kernel::Marimba(_) => NodeKind::Marimba,
         };
@@ -569,11 +635,16 @@ impl Engine {
     /// audio edges and missing or unreachable connections return None.
     /// No string lookup is needed after resolution.
     pub fn modulation_target(&self, from: &Endpoint, to: &Endpoint) -> Option<ModulationTarget> {
-        if from.port != "audio_out" {
-            return None;
-        }
         let kernel = *self.indices.get(&to.node)?;
         let input = *self.indices.get(&from.node)?;
+        let source_port = if matches!(self.kernels.get(input)?, Kernel::Lfo(_)) {
+            "control_out"
+        } else {
+            "audio_out"
+        };
+        if from.port != source_port {
+            return None;
+        }
         let modulation = match (self.kernels.get(kernel)?, to.port.as_str()) {
             (Kernel::ModulatedSine { modulation, .. }, "frequency_in")
             | (Kernel::ModulatedFixedSine { modulation, .. }, "frequency_in")
@@ -639,6 +710,11 @@ impl Engine {
         {
             return Err(ParameterError::FrequencyAboveNyquist);
         }
+        if target.kind == NodeKind::Lfo
+            && value >= self.sample_rate / (2.0 * CONTROL_INTERVAL as f64)
+        {
+            return Err(ParameterError::FrequencyAboveNyquist);
+        }
         Ok(spec)
     }
 
@@ -687,6 +763,9 @@ impl Engine {
                 } else {
                     modulation.depth = value;
                 }
+            }
+            (Some(Kernel::Lfo(lfo)), NodeKind::Lfo) => {
+                lfo.set_frequency(value / self.sample_rate);
             }
             #[cfg(feature = "faust-instruments")]
             (Some(Kernel::Marimba(model)), NodeKind::Marimba) => match _spec.id {
@@ -845,6 +924,7 @@ impl Engine {
                     }
                     None => self.buffers[slot][..frames].fill(0.0),
                 },
+                Kernel::Lfo(lfo) => lfo.render(&mut self.buffers[slot][..frames]),
                 #[cfg(feature = "faust-instruments")]
                 Kernel::Marimba(model) => model.render(&mut self.buffers[slot][..frames]),
                 Kernel::Output { input } => {
@@ -1380,6 +1460,82 @@ mod tests {
         engine.render(&mut actual[3..]).unwrap();
         reference.render(&mut expected).unwrap();
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn control_sine_interpolates_and_keeps_an_independent_sample_clock() {
+        let mut whole = ControlSine::new(20.0 / 48000.0);
+        let mut split = ControlSine::new(20.0 / 48000.0);
+        let mut a = [0.0; 257];
+        let mut b = [0.0; 257];
+        whole.render(&mut a);
+        for block in b.chunks_mut(13) {
+            split.render(block);
+        }
+        assert_eq!(a, b);
+        for (frame, sample) in a.into_iter().enumerate() {
+            let ideal = (frame as f64 * 20.0 / 48000.0 * std::f64::consts::TAU).sin();
+            assert!((f64::from(sample) - ideal).abs() < 0.0009);
+        }
+        let phase = split.phase;
+        let value = split.value as f32;
+        split.set_frequency(3.0 / 48000.0);
+        assert_eq!(split.phase, phase);
+        split.render(&mut b[..1]);
+        assert_eq!(b[0], value);
+        whole.set_frequency(3.0 / 48000.0);
+        whole.render(&mut a[..1]);
+        assert_eq!(a[0], b[0]);
+        whole.render(&mut a);
+        for block in b.chunks_mut(7) {
+            split.render(block);
+        }
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn control_sources_mix_with_audio_modulation_but_cannot_feed_audio_ports() {
+        let mut patch: Patch = serde_json::from_str(
+            r#"{
+                "schema_version":1,
+                "nodes":[
+                    {"id":"lfo","kind":"lfo","parameters":{"frequency":5}},
+                    {"id":"mod","kind":"oscillator","parameters":{"frequency":110}},
+                    {"id":"carrier","kind":"oscillator"},
+                    {"id":"out","kind":"output"}
+                ],
+                "connections":[
+                    {"from":{"node":"lfo","port":"control_out"},"to":{"node":"carrier","port":"frequency_in"},"amount":0.5},
+                    {"from":{"node":"mod","port":"audio_out"},"to":{"node":"carrier","port":"frequency_in"}},
+                    {"from":{"node":"carrier","port":"audio_out"},"to":{"node":"out","port":"audio_in"}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let mut engine = Engine::prepare(&patch, 48000.0, 257).unwrap();
+        let mut reference = Engine::prepare(&patch, 48000.0, 257).unwrap();
+        let edge = &patch.connections[0];
+        let target = engine.modulation_target(&edge.from, &edge.to).unwrap();
+        let mut invalid = edge.from.clone();
+        invalid.port = "audio_out".into();
+        assert!(engine.modulation_target(&invalid, &edge.to).is_none());
+        let mut a = [0.0; 257];
+        let mut b = [0.0; 257];
+        engine.render(&mut a).unwrap();
+        for block in b.chunks_mut(17) {
+            reference.render(block).unwrap();
+        }
+        assert_eq!(a, b);
+        engine.set_modulation_amount(target, 0.0).unwrap();
+        let frequency = engine.parameter_target("lfo", "frequency").unwrap();
+        engine.set_parameter(frequency, 20.0).unwrap();
+        engine.render(&mut a).unwrap();
+        assert!(a.iter().all(|sample| sample.is_finite()));
+        patch.connections[2].from = patch.connections[0].from.clone();
+        assert_eq!(
+            patch.validate().unwrap_err().code,
+            crate::graph::ErrorCode::SignalMismatch
+        );
     }
 
     #[test]
