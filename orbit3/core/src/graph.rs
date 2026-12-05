@@ -13,6 +13,7 @@ pub enum NodeKind {
     Output,
     Lfo,
     Tremolo,
+    Pulse,
     #[cfg(feature = "faust-instruments")]
     Marimba,
 }
@@ -155,6 +156,25 @@ const CATALOG: &[NodeSpec] = &[
             },
         ],
     },
+    NodeSpec {
+        kind: NodeKind::Pulse,
+        inputs: &[AUDIO_IN],
+        outputs: &[AUDIO_OUT],
+        parameters: &[
+            ParameterSpec {
+                id: "intensity",
+                default: 0.5,
+                min: 0.0,
+                max: 1.0,
+            },
+            ParameterSpec {
+                id: "level",
+                default: 0.5,
+                min: 0.0,
+                max: 4.0,
+            },
+        ],
+    },
     #[cfg(feature = "faust-instruments")]
     NodeSpec {
         kind: NodeKind::Marimba,
@@ -191,8 +211,9 @@ impl NodeKind {
             Self::Output => &CATALOG[2],
             Self::Lfo => &CATALOG[3],
             Self::Tremolo => &CATALOG[4],
+            Self::Pulse => &CATALOG[5],
             #[cfg(feature = "faust-instruments")]
-            Self::Marimba => &CATALOG[5],
+            Self::Marimba => &CATALOG[6],
         }
     }
 }

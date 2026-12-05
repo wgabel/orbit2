@@ -54,8 +54,8 @@
 - [x] O3-10c.2b — Per-connection modulation amounts and multiple sources
 - [x] O3-10c.3a — Typed control-rate LFO and interpolation
 - [x] O3-10c.3b — Control-rate modulation performance comparison
-- [ ] O3-10d.1 — Registered composite expansion and direct parameter aliases (in review)
-- [ ] O3-10d.2 — Multi-target macro bindings and runtime updates
+- [x] O3-10d.1 — Registered composite expansion and direct parameter aliases
+- [ ] O3-10d.2 — Multi-target macro bindings and runtime updates (in review)
 - [ ] O3-10d.3 — Composite modulation targets and reusable musical instruments
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
 - [ ] O3-12 — Desktop Tauri integration

@@ -1,16 +1,37 @@
 //! Registered composite definitions and application-thread expansion.
 //! A document instance retains its public identity; private nodes exist only
 //! in a prepared graph. The audio callback never sees a composite kernel.
-use crate::graph::{Connection, Endpoint, Node, NodeKind, Patch, ValidationError};
+use crate::graph::{Connection, Endpoint, Node, NodeKind, ParameterSpec, Patch, ValidationError};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One public member maps directly to one primitive component member.
-/// Direct aliases preserve units and ranges; multi-target transforms are later work.
+/// Direct aliases preserve units and ranges.
 struct Binding {
     name: &'static str,
     component: usize,
     member: &'static str,
+}
+
+/// Affine transform shared by expansion and live/scheduled updates.
+/// Registered mappings must stay within the primitive catalog range.
+#[derive(Clone, Copy)]
+pub(crate) struct MacroMember {
+    pub(crate) component: usize,
+    pub(crate) parameter: &'static str,
+    scale: f64,
+    offset: f64,
+}
+
+impl MacroMember {
+    pub(crate) fn value(self, input: f64) -> f64 {
+        self.offset + self.scale * input
+    }
+}
+
+pub(crate) struct MacroDefinition {
+    name: &'static str,
+    pub(crate) members: &'static [MacroMember],
 }
 
 struct Wire {
@@ -27,6 +48,7 @@ struct Definition {
     inputs: &'static [Binding],
     outputs: &'static [Binding],
     parameters: &'static [Binding],
+    macros: &'static [MacroDefinition],
 }
 
 const TREMOLO: Definition = Definition {
@@ -65,16 +87,48 @@ const TREMOLO: Definition = Definition {
             member: "gain_depth",
         },
     ],
+    macros: &[],
+};
+
+const PULSE: Definition = Definition {
+    components: TREMOLO.components,
+    wires: TREMOLO.wires,
+    inputs: TREMOLO.inputs,
+    outputs: TREMOLO.outputs,
+    parameters: &[Binding {
+        name: "level",
+        component: 1,
+        member: "gain",
+    }],
+    macros: &[MacroDefinition {
+        name: "intensity",
+        members: &[
+            MacroMember {
+                component: 0,
+                parameter: "frequency",
+                scale: 11.0,
+                offset: 1.0,
+            },
+            MacroMember {
+                component: 1,
+                parameter: "gain_depth",
+                scale: 0.45,
+                offset: 0.0,
+            },
+        ],
+    }],
 };
 
 fn definition(kind: NodeKind) -> Option<&'static Definition> {
     match kind {
         NodeKind::Tremolo => Some(&TREMOLO),
+        NodeKind::Pulse => Some(&PULSE),
         _ => None,
     }
 }
 
 struct Instance {
+    kind: NodeKind,
     definition: &'static Definition,
     ids: Vec<String>,
 }
@@ -95,6 +149,25 @@ pub(crate) enum Member {
 }
 
 impl Bindings {
+    /// Enumerate macro descriptors and their private component IDs for preparation.
+    pub(crate) fn macros(
+        &self,
+    ) -> impl Iterator<Item = (&str, &'static ParameterSpec, &'static MacroDefinition, &[String])>
+    {
+        self.instances.iter().flat_map(|(id, instance)| {
+            instance.definition.macros.iter().map(move |definition| {
+                let spec = instance
+                    .kind
+                    .spec()
+                    .parameters
+                    .iter()
+                    .find(|parameter| parameter.id == definition.name)
+                    .expect("registered macro parameter");
+                (id.as_str(), spec, definition, instance.ids.as_slice())
+            })
+        })
+    }
+
     pub(crate) fn resolve<'a>(
         &'a self,
         node: &'a str,
@@ -179,6 +252,45 @@ pub(crate) fn expand(patch: &Patch) -> Result<(Cow<'_, Patch>, Bindings), Valida
                 .parameters
                 .insert(binding.member.into(), value);
         }
+        // Each primitive parameter has one public owner: direct alias or
+        // macro. Reject conflicting registered mappings before inserting values.
+        let mut owners = BTreeSet::new();
+        for binding in spec.parameters {
+            assert!(owners.insert((binding.component, binding.member)));
+        }
+        for definition in spec.macros {
+            let public = node
+                .kind
+                .spec()
+                .parameters
+                .iter()
+                .find(|parameter| parameter.id == definition.name)
+                .expect("registered macro parameter");
+            let value = node
+                .parameters
+                .get(definition.name)
+                .copied()
+                .unwrap_or(public.default);
+            assert!(!definition.members.is_empty());
+            for member in definition.members {
+                assert!(owners.insert((member.component, member.parameter)));
+                let target = &mut flat.nodes[start + member.component];
+                let primitive = target
+                    .kind
+                    .spec()
+                    .parameters
+                    .iter()
+                    .find(|parameter| parameter.id == member.parameter)
+                    .expect("registered primitive parameter");
+                for endpoint in [public.min, public.max] {
+                    let mapped = member.value(endpoint);
+                    assert!((primitive.min..=primitive.max).contains(&mapped));
+                }
+                target
+                    .parameters
+                    .insert(member.parameter.into(), member.value(value));
+            }
+        }
         for wire in spec.wires {
             flat.connections.push(Connection {
                 from: Endpoint {
@@ -195,6 +307,7 @@ pub(crate) fn expand(patch: &Patch) -> Result<(Cow<'_, Patch>, Bindings), Valida
         bindings.instances.insert(
             node.id.clone(),
             Instance {
+                kind: node.kind,
                 definition: spec,
                 ids,
             },
@@ -277,6 +390,82 @@ mod tests {
             assert_eq!(a, b);
         }
         assert_eq!(patch.nodes.len(), 4);
+    }
+
+    #[test]
+    fn multi_target_macro_matches_explicit_updates_and_rejects_atomically() {
+        let patch: Patch = serde_json::from_str(
+            r#"{
+                "schema_version":1,
+                "nodes":[
+                    {"id":"osc","kind":"oscillator","parameters":{"frequency":110}},
+                    {"id":"effect","kind":"pulse"},
+                    {"id":"out","kind":"output"}
+                ],
+                "connections":[
+                    {"from":{"node":"osc","port":"audio_out"},"to":{"node":"effect","port":"audio_in"}},
+                    {"from":{"node":"effect","port":"audio_out"},"to":{"node":"out","port":"audio_in"}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let (flat, bindings) = expand(&patch).unwrap();
+        let (_, _, definition, ids) = bindings.macros().next().unwrap();
+        assert_eq!(definition.members.len(), 2);
+        let mut engine = Engine::prepare(&patch, 48000.0, 128).unwrap();
+        let mut reference = Engine::prepare(&flat, 48000.0, 128).unwrap();
+        let intensity = engine.parameter_target("effect", "intensity").unwrap();
+        let rate = reference.parameter_target(&ids[0], "frequency").unwrap();
+        let depth = reference.parameter_target(&ids[1], "gain_depth").unwrap();
+        assert!(engine.parameter_target(&ids[0], "frequency").is_none());
+        assert!(engine.parameter_target("effect", "rate").is_none());
+        let mut a = [0.0; 128];
+        let mut b = [0.0; 128];
+        engine.render(&mut a).unwrap();
+        reference.render(&mut b).unwrap();
+        assert_eq!(a, b);
+        for value in [0.0, 1.0, 0.3, 0.8] {
+            engine.set_parameter(intensity, value).unwrap();
+            reference.set_parameter(rate, 1.0 + 11.0 * value).unwrap();
+            reference.set_parameter(depth, 0.45 * value).unwrap();
+            engine.render(&mut a).unwrap();
+            reference.render(&mut b[..53]).unwrap();
+            reference.render(&mut b[53..]).unwrap();
+            assert_eq!(a, b);
+        }
+        // The second transformed value is in range even when the LFO exceeds
+        // its control Nyquist. Neither primitive may change on rejection.
+        let mut low = Engine::prepare(&patch, 512.0, 128).unwrap();
+        let mut unchanged = Engine::prepare(&patch, 512.0, 128).unwrap();
+        let target = low.parameter_target("effect", "intensity").unwrap();
+        assert!(low.set_parameter(target, f64::NAN).is_err());
+        assert!(low.set_parameter(target, 1.1).is_err());
+        assert_eq!(
+            low.set_parameter(target, 1.0),
+            Err(crate::dsp::ParameterError::FrequencyAboveNyquist)
+        );
+        low.render(&mut a).unwrap();
+        unchanged.render(&mut b).unwrap();
+        assert_eq!(a, b);
+
+        // The same public target works in the sample-clock timeline.
+        use crate::timeline::{ParameterEvent, Timeline};
+        let event = ParameterEvent {
+            frame: 17,
+            node: "effect".into(),
+            parameter: "intensity".into(),
+            value: 0.9,
+        };
+        let mut scheduled =
+            Timeline::prepare(Engine::prepare(&patch, 48000.0, 128).unwrap(), &[event])
+                .unwrap();
+        let mut manual = Engine::prepare(&patch, 48000.0, 128).unwrap();
+        let target = manual.parameter_target("effect", "intensity").unwrap();
+        scheduled.render(&mut a).unwrap();
+        manual.render(&mut b[..17]).unwrap();
+        manual.set_parameter(target, 0.9).unwrap();
+        manual.render(&mut b[17..]).unwrap();
+        assert_eq!(a, b);
     }
 
     #[test]
