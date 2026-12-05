@@ -4,7 +4,7 @@ use orbit_core::edits::{apply_batch, create_patch, list_nodes, Edit};
 use orbit_core::graph::Patch;
 use orbit_core::offline::{PreparedRender, RenderOptions};
 use orbit_core::score::Score;
-use orbit_core::session::{Session, SessionCommand};
+use orbit_core::session::Session;
 use orbit_core::timeline::{ParameterEvent, Timeline};
 use orbit_core::transport::Transport;
 use orbit_core::{execute, Command};
@@ -191,16 +191,7 @@ fn run_session(
 ) -> Result<(), Box<dyn std::error::Error>> {
     for line in input.lines() {
         let line = line?;
-        match serde_json::from_str::<SessionCommand>(&line) {
-            Ok(command) => serde_json::to_writer(&mut output, &session.execute(command))?,
-            Err(error) => serde_json::to_writer(
-                &mut output,
-                &serde_json::json!({"status": "error", "error": {
-                    "code": "invalid_request", "detail": error.to_string()
-                }}),
-            )?,
-        }
-        writeln!(output)?;
+        writeln!(output, "{}", session.execute_json(&line)?)?;
         output.flush()?;
     }
     Ok(())
@@ -306,7 +297,7 @@ mod tests {
     #[test]
     fn session_recovers_from_invalid_request() {
         let mut session = Session::new(create_patch(), 10).unwrap();
-        let input = b"invalid\n{\"command\":\"snapshot\"}\n";
+        let input = b"invalid\n{\"command\":\"snapshot\"}\n{\"command\":\"catalog\"}\n";
         let mut output = Vec::new();
         run_session(&mut session, &input[..], &mut output).unwrap();
         let replies: Vec<serde_json::Value> = std::str::from_utf8(&output)
@@ -314,9 +305,14 @@ mod tests {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
-        assert_eq!(replies.len(), 2);
+        assert_eq!(replies.len(), 3);
         assert_eq!(replies[0]["error"]["code"], "invalid_request");
         assert_eq!(replies[1]["status"], "snapshot");
+        assert_eq!(replies[2]["status"], "catalog");
+        assert_eq!(
+            replies[2]["nodes"],
+            serde_json::to_value(list_nodes()).unwrap()
+        );
     }
 
     #[test]

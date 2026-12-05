@@ -1,6 +1,6 @@
 //! Application-thread session ownership and bounded document history.
 use crate::edits::{apply_batch, Edit, EditError};
-use crate::graph::{Patch, ValidationError};
+use crate::graph::{catalog, NodeSpec, Patch, ValidationError};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -18,6 +18,7 @@ pub struct Session {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SessionCommand {
+    Catalog,
     Snapshot,
     Apply { edits: Vec<Edit> },
     Undo,
@@ -28,6 +29,7 @@ pub enum SessionCommand {
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum SessionReply<'a> {
+    Catalog { nodes: &'static [NodeSpec] },
     Snapshot { patch: &'a Patch },
     Applied { changed: bool },
     Error { error: EditError },
@@ -45,9 +47,28 @@ impl Session {
         })
     }
 
+    /// Process one complete JSON request using the same typed commands as the
+    /// native application API. Invalid JSON or command shape returns an error
+    /// reply without changing the document. Serialization failure is separate.
+    /// Call only on the serialized application owner; allocates, performs no IO,
+    /// and is not suitable for audio callbacks. The transport owns framing.
+    pub fn execute_json(&mut self, request: &str) -> serde_json::Result<String> {
+        match serde_json::from_str::<SessionCommand>(request) {
+            Ok(command) => serde_json::to_string(&self.execute(command)),
+            Err(error) => serde_json::to_string(&serde_json::json!({
+                "status": "error",
+                "error": {
+                    "code": "invalid_request",
+                    "detail": error.to_string()
+                }
+            })),
+        }
+    }
+
     /// The borrowed reply cannot outlive this session borrow. No IO is performed.
     pub fn execute(&mut self, command: SessionCommand) -> SessionReply<'_> {
         match command {
+            SessionCommand::Catalog => SessionReply::Catalog { nodes: catalog() },
             SessionCommand::Snapshot => SessionReply::Snapshot { patch: &self.patch },
             SessionCommand::Apply { edits } => match apply_batch(&self.patch, &edits) {
                 Ok(next) if next == self.patch => SessionReply::Applied { changed: false },
