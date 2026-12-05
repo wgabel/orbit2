@@ -659,8 +659,16 @@ mod tests {
             .connections
             .retain(|edge| edge.to.port != "intensity_in");
         let (flat, _) = expand(&unconnected).unwrap();
-        assert!(!flat.nodes.iter().any(|node| node.kind == NodeKind::ControlValue));
-        assert_eq!(Engine::prepare(&unconnected, 48000.0, 128).unwrap().kernel_count(), 4);
+        assert!(!flat
+            .nodes
+            .iter()
+            .any(|node| node.kind == NodeKind::ControlValue));
+        assert_eq!(
+            Engine::prepare(&unconnected, 48000.0, 128)
+                .unwrap()
+                .kernel_count(),
+            4
+        );
     }
 
     #[test]
