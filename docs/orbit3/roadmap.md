@@ -49,8 +49,10 @@
 - [x] O3-10b.2b.1 — Bounded audio-thread command delivery
 - [x] O3-10b.2b.2a — Windows scheduled score playback
 - [x] O3-10b.2b.2b — Android scheduled score playback
-- [ ] O3-10c.1 — Audio-rate oscillator frequency modulation (in review)
-- [ ] O3-10c.2 — General parameter modulation and control-rate processing
+- [x] O3-10c.1 — Audio-rate oscillator frequency modulation
+- [ ] O3-10c.2a — Multi-input scheduling and shared gain modulation (in review)
+- [ ] O3-10c.2b — Per-connection modulation amounts and multiple sources
+- [ ] O3-10c.3 — Control-rate processing and modulation performance
 - [ ] O3-10d — Composite graphs and macro controls
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
 - [ ] O3-12 — Desktop Tauri integration

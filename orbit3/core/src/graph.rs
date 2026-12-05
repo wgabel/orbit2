@@ -78,14 +78,28 @@ const CATALOG: &[NodeSpec] = &[
     },
     NodeSpec {
         kind: NodeKind::Gain,
-        inputs: &[AUDIO_IN],
+        inputs: &[
+            AUDIO_IN,
+            PortSpec {
+                id: "gain_in",
+                signal: SignalKind::Audio,
+            },
+        ],
         outputs: &[AUDIO_OUT],
-        parameters: &[ParameterSpec {
-            id: "gain",
-            default: 1.0,
-            min: 0.0,
-            max: 4.0,
-        }],
+        parameters: &[
+            ParameterSpec {
+                id: "gain",
+                default: 1.0,
+                min: 0.0,
+                max: 4.0,
+            },
+            ParameterSpec {
+                id: "gain_depth",
+                default: 1.0,
+                min: 0.0,
+                max: 4.0,
+            },
+        ],
     },
     NodeSpec {
         kind: NodeKind::Output,
