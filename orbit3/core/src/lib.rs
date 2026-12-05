@@ -10,6 +10,7 @@ pub mod offline;
 pub mod score;
 pub mod session;
 pub mod timeline;
+pub mod transport;
 
 use serde::{Deserialize, Serialize};
 

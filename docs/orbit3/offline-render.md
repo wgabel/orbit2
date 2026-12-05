@@ -66,3 +66,16 @@ Example for an oscillator connected through a gain node to an output, with node 
 `cargo run --release -p orbit-cli -- render patch.json output.wav --frames 48000 --score score.json`
 
 At 48 kHz the example lasts one second. A note may end exactly at the exclusive render boundary; its final note-off is then unnecessary. Invalid duration, out-of-order/overlapping notes, duplicate parameter ownership, invalid MIDI/velocity, out-of-render notes and unsupported runtime targets reject the render before opening a file. Tracks can play concurrently using separate graph voices; no automatic voice allocation or musical graph mutation. Gate voice binding is `{"kind":"gate","instrument":"bar"}` for a supported instrument with frequency and gate parameters. The existing timeline validates reachable parameters and sample-rate-dependent limits. Connecting the specified gain to the intended oscillator is the caller's responsibility. Abrupt gain changes may click; envelopes and smoothing are later work. Constant tempo only, no tempo map, loop, live transport, play/pause, seek or time signatures yet. All compilation and sorting occur off the audio thread. Native scheduling and physical verification remain separate roadmap work.
+
+
+## Playback transport (O3-10b.2a)
+
+PR #312 merged after all four verification workflows passed. Transport wraps the existing prepared Timeline with a finite duration and Ready/Playing/Paused/Stopped/Finished states. The exclusive audio owner applies controls between render calls; no allocation, locks, IO, graph rebuild or string lookup during control or rendering. Paused state freezes musical samples and DSP state, returns silence, and play resumes at the same sample. Stop is terminal and retains the last rendered position for diagnostics. At the exclusive duration boundary the remainder of the device block is zero-filled, then playback is Finished. Both terminal states reject play until a fresh transport is prepared outside the callback; restart resets all DSP state, rather than rewinding only the event cursor. Oversized blocks reject before touching state or output. The playhead reports generated, not audible, position.
+
+Headless diagnostic (not a device player):
+
+```sh
+cargo run --release -p orbit-cli -- playback patch.json score.json --frames 48000
+```
+
+Send newline-delimited JSON commands on stdin: {"command":"play"}, {"command":"render","frames":128}, {"command":"pause"}, {"command":"status"}, {"command":"stop"}, {"command":"restart"}. A render command returns the advanced sample count, peak and status; it does not play sound. Each command returns one JSON record. Restart prepares a new transport with the same patch and score before replacing the old one; the new state is Ready at zero, requiring Play. Invalid requests leave state unchanged. The application owns the reusable pull buffer; no extra buffer in Transport. Core tests compare uninterrupted versus paused/resumed samples, terminal silence, invalid blocks and reset by fresh preparation. The existing allocation test now exercises both scheduled events and transport controls. No device callback integration, thread-to-thread control queue, live tempo changes, seeking, looping or click-free fades yet. Native scheduling and physical verification remain open.
