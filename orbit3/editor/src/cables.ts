@@ -1,19 +1,29 @@
-import type { Edge } from "./workload";
+import type { Edge, VisualPorts } from "./workload";
+
+/** Committed visual change. The surviving id is selected; displaced identifies
+ * an overwritten target slot (possibly the same id) for cache invalidation.
+ */
+export interface CableChange {
+  readonly id: number;
+  readonly displaced: number | null;
+}
 
 /** Visual-only cable slots. Stable IDs and bounded batches survive deletion.
  * Mutate on committed UI edits only, never on a pointer move or audio thread.
- * Multiple incoming edges are permitted in this synthetic diagnostic; the core
- * will own real signal, cardinality and cycle validation.
+ * Port metadata is immutable and initial edges must satisfy its cardinality.
+ * Musical validation, cycles and undo remain the Rust core's responsibility.
  */
 export class CableSlots {
   readonly slots: (Edge | null)[];
   readonly incident: Set<number>[];
   private readonly free: number[] = [];
+  private readonly ports: readonly VisualPorts[];
   private count: number;
 
-  constructor(nodeCount: number, edges: readonly Edge[]) {
+  constructor(ports: readonly VisualPorts[], edges: readonly Edge[]) {
+    this.ports = ports;
     this.slots = edges.map(edge => ({ ...edge }));
-    this.incident = Array.from({ length: nodeCount }, () => new Set<number>());
+    this.incident = Array.from({ length: ports.length }, () => new Set<number>());
     this.count = edges.length;
     this.slots.forEach((edge, id) => {
       if (edge) this.index(id, edge);
@@ -32,10 +42,15 @@ export class CableSlots {
     return selected;
   }
 
-  /** Shared eligibility query for port highlights and committed visual edits. */
+  /** Shared eligibility query for port highlights and committed visual edits.
+   * Occupied single inputs remain compatible; invalid and duplicate targets
+   * never remove an existing edge. No mutation or allocations on this query.
+   */
   canConnect(from: number, to: number, existing: number | null = null): boolean {
     if (!Number.isInteger(from) || !Number.isInteger(to) ||
         from === to || !this.incident[from] || !this.incident[to]) return false;
+    const output = this.ports[from].output, input = this.ports[to].input;
+    if (output === null || input === null || output !== input.signal) return false;
     const old = existing === null ? null : this.slots[existing];
     if (existing !== null && (!old || old.from !== from || old.to === to)) return false;
     for (const id of this.incident[from]) {
@@ -45,17 +60,23 @@ export class CableSlots {
     return true;
   }
 
-  /** Returns changed slot, or null for invalid, duplicate or unchanged drop. */
-  connect(from: number, to: number, existing: number | null = null): number | null {
+  /** Validate before changing either endpoint. New connections reuse the
+   * displaced slot; reconnections keep their own slot and release the target
+   * slot. Multi-input destinations never displace unrelated edges. Synchronous
+   * UI-thread transaction; no intermediate state is published to the scene.
+   */
+  connect(from: number, to: number, existing: number | null = null): CableChange | null {
     if (!this.canConnect(from, to, existing)) return null;
-    const old = existing === null ? null : this.slots[existing];
-    const id = existing ?? this.free.pop() ?? this.slots.length;
+    const displaced = this.ports[to].input?.cardinality === "single" ? this.incoming(to) : null;
+    const id = existing ?? displaced ?? this.free.pop() ?? this.slots.length;
+    const old = this.slots[id];
+    if (displaced !== null && displaced !== id) this.remove(displaced);
     if (old) this.unindex(id, old);
     else this.count++;
     const edge = { from, to };
     this.slots[id] = edge;
     this.index(id, edge);
-    return id;
+    return { id, displaced };
   }
 
   remove(id: number): boolean {

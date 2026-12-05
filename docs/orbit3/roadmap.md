@@ -32,7 +32,7 @@
 - [x] O3-09b.3b.1 — Local node drag, slider editing and incident cable updates
 - [x] O3-09b.3b.2a — Visual connection creation, reconnection and removal
 - [x] O3-09b.3b.2c — Shared nonmodal overlay and persistent connection interaction controller
-- [ ] O3-09b.3b.2d — Atomic occupied-input replacement and connection compatibility
+- [ ] O3-09b.3b.2d — Atomic occupied-input replacement and connection compatibility (in review)
 - [ ] O3-09b.3b.2b — Physical gesture measurements
 - [x] O3-09c.1 — Rounded orthogonal cable geometry and comparative benchmark
 - [x] O3-09c.2a — Obstacle index, bounded corridor routing and workload benchmark
@@ -40,7 +40,7 @@
 - [x] O3-09c.2c — Parallel track allocation and route quality
 - [x] O3-09c.3a — Crossing underpasses and cached crossing metadata
 - [x] O3-09c.3b.1 — Shared-source prefix membership and savings diagnostics
-- [ ] O3-09c.3b.2 — Optional shared trunk rendering and edge selection (in review)
+- [x] O3-09c.3b.2 — Optional shared trunk rendering and edge selection
 - [ ] O3-09c.4 — Physical rendering and routing performance comparison
 - [ ] O3-10 — Transport, modulation, sequencing and composites
 - [ ] O3-11 — Editor command integration and demand-driven telemetry

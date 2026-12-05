@@ -105,7 +105,7 @@ export class Scene {
     this.batchTrunks = cableStyle === "obstacle-trunks" ? new BatchTrunks() : null;
     this.atlas = detail === "adaptive" ? new LabelAtlas() : null;
     this.positions = workload.positions.map(p => ({ ...p }));
-    this.cables = new CableSlots(this.positions.length, workload.edges);
+    this.cables = new CableSlots(workload.ports, workload.edges);
     this.root.addChild(this.cableLayer);
     this.preview.visible = false;
     // Prebuild bounded batches so whole offscreen cable regions can be skipped.
@@ -349,19 +349,28 @@ export class Scene {
   }
 
   connectCable(from: number, to: number, existing: number | null): number | null {
-    const id = this.cables.connect(from, to, existing);
-    if (id !== null) {
-      this.routes.delete(id);
-      this.crossingGaps.delete(id);
-      const batch = Math.floor(id / 32);
+    const change = this.cables.connect(from, to, existing);
+    if (!change) return null;
+    // Invalidate every changed slot before any batch rebuild. Both branches
+    // of a replacement are published together, with one worker snapshot.
+    this.dirtyBatches.clear();
+    this.routes.delete(change.id);
+    this.crossingGaps.delete(change.id);
+    this.dirtyBatches.add(Math.floor(change.id / 32));
+    if (change.displaced !== null) {
+      this.routes.delete(change.displaced);
+      this.crossingGaps.delete(change.displaced);
+      this.dirtyBatches.add(Math.floor(change.displaced / 32));
+    }
+    for (const batch of this.dirtyBatches) {
       if (batch === this.batches.length) {
         this.addBatch(batch * 32);
         this.rebuiltBatches++;
       } else this.refreshBatch(batch);
-      this.topologyUpdates++;
-      this.commitLayout();
     }
-    return id;
+    this.topologyUpdates++;
+    this.commitLayout();
+    return change.id;
   }
 
   removeCable(id: number): boolean {

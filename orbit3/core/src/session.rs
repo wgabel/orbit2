@@ -137,6 +137,77 @@ mod tests {
     }
 
     #[test]
+    fn replacing_an_input_is_one_undoable_validated_batch() {
+        use crate::graph::{Connection, Endpoint};
+
+        fn edge(from: &str, to: &str) -> Connection {
+            Connection {
+                from: Endpoint {
+                    node: from.into(),
+                    port: "audio_out".into(),
+                },
+                to: Endpoint {
+                    node: to.into(),
+                    port: "audio_in".into(),
+                },
+            }
+        }
+
+        let old = edge("a", "out");
+        let replacement = edge("b", "out");
+        let original = apply_batch(
+            &Patch::default(),
+            &[
+                Edit::AddNode {
+                    id: "a".into(),
+                    kind: NodeKind::Oscillator,
+                },
+                Edit::AddNode {
+                    id: "b".into(),
+                    kind: NodeKind::Oscillator,
+                },
+                Edit::AddNode {
+                    id: "out".into(),
+                    kind: NodeKind::Output,
+                },
+                Edit::Connect {
+                    connection: old.clone(),
+                },
+            ],
+        )
+        .unwrap();
+        let mut session = Session::new(original.clone(), 4).unwrap();
+        assert!(matches!(
+            session.execute(SessionCommand::Apply {
+                edits: vec![
+                    Edit::Disconnect {
+                        connection: old.clone(),
+                    },
+                    Edit::Connect {
+                        connection: edge("missing", "out"),
+                    },
+                ],
+            }),
+            SessionReply::Error { .. }
+        ));
+        assert_eq!(session.patch, original);
+        assert!(!changed(session.execute(SessionCommand::Undo)));
+        assert!(changed(session.execute(SessionCommand::Apply {
+            edits: vec![
+                Edit::Disconnect { connection: old },
+                Edit::Connect {
+                    connection: replacement.clone(),
+                },
+            ],
+        })));
+        assert_eq!(session.patch.connections, vec![replacement.clone()]);
+        assert!(changed(session.execute(SessionCommand::Undo)));
+        assert_eq!(session.patch, original);
+        assert!(changed(session.execute(SessionCommand::Redo)));
+        assert_eq!(session.patch.connections, vec![replacement]);
+    }
+
+    #[test]
     fn rejected_and_empty_edits_preserve_redo() {
         let mut session = Session::new(Patch::default(), 2).unwrap();
         assert!(changed(session.execute(add("a"))));
