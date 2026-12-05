@@ -4,7 +4,9 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SizedSample};
 use orbit_core::dsp::Engine;
 use orbit_core::graph::Patch;
-use orbit_core::playback::{channel, PlaybackAck, PlaybackCommand, PlaybackController, PlaybackRenderer};
+use orbit_core::playback::{
+    channel, PlaybackAck, PlaybackCommand, PlaybackController, PlaybackRenderer,
+};
 use orbit_core::score::Score;
 use orbit_core::timeline::Timeline;
 use orbit_core::transport::Transport;
@@ -265,7 +267,9 @@ fn play<T: SizedSample + FromSample<f32>>(
             let advanced = render(&mut source, &mut scratch, output, channels);
             let elapsed = start.elapsed().as_nanos() as u64;
             if let Some(frames) = advanced {
-                callback_stats.musical_frames.fetch_add(frames as u64, Relaxed);
+                callback_stats
+                    .musical_frames
+                    .fetch_add(frames as u64, Relaxed);
             }
             let timestamp = info.timestamp();
             let delay = timestamp.playback.duration_since(&timestamp.callback);
@@ -378,8 +382,8 @@ mod tests {
         let mut scratch = [0.0; CHUNK];
         let mut stereo = [0.0_f32; 514];
         assert_eq!(render(&mut source, &mut scratch, &mut stereo, 2), Some(257));
-        for (frame, sample) in stereo.chunks_exact(2).zip(expected) {
-            assert_eq!(frame, [sample, sample]);
+        for (frame, sample) in stereo.as_chunks::<2>().0.iter().zip(expected) {
+            assert_eq!(*frame, [sample, sample]);
         }
     }
 
@@ -403,25 +407,19 @@ mod tests {
             Some(127)
         );
         assert_eq!(control.poll_ack(), Some(PlaybackAck::Applied));
-        for (frame, sample) in stereo[..254].chunks_exact(2).zip(&expected[..127]) {
-            assert_eq!(frame, [*sample, *sample]);
+        for (frame, sample) in stereo[..254].as_chunks::<2>().0.iter().zip(&expected[..127]) {
+            assert_eq!(*frame, [*sample, *sample]);
         }
         control.submit(PlaybackCommand::Pause).unwrap();
-        assert_eq!(
-            render(&mut source, &mut scratch, &mut stereo, 2),
-            Some(0)
-        );
+        assert_eq!(render(&mut source, &mut scratch, &mut stereo, 2), Some(0));
         assert_eq!(stereo, [0.0; 520]);
         assert_eq!(control.poll_ack(), Some(PlaybackAck::Applied));
 
         control.submit(PlaybackCommand::Play).unwrap();
-        assert_eq!(
-            render(&mut source, &mut scratch, &mut stereo, 2),
-            Some(130)
-        );
+        assert_eq!(render(&mut source, &mut scratch, &mut stereo, 2), Some(130));
         assert_eq!(control.poll_ack(), Some(PlaybackAck::Applied));
-        for (frame, sample) in stereo[..260].chunks_exact(2).zip(&expected[127..]) {
-            assert_eq!(frame, [*sample, *sample]);
+        for (frame, sample) in stereo[..260].as_chunks::<2>().0.iter().zip(&expected[127..]) {
+            assert_eq!(*frame, [*sample, *sample]);
         }
         assert_eq!(stereo[260..], [0.0; 260]);
     }
