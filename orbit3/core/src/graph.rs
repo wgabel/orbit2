@@ -26,6 +26,8 @@ pub enum SignalKind {
 pub struct PortSpec {
     pub id: &'static str,
     pub signal: SignalKind,
+    /// Modulation ports accept multiple weighted sources; ordinary ports do not.
+    pub modulation: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -47,10 +49,12 @@ pub struct NodeSpec {
 const AUDIO_IN: PortSpec = PortSpec {
     id: "audio_in",
     signal: SignalKind::Audio,
+    modulation: false,
 };
 const AUDIO_OUT: PortSpec = PortSpec {
     id: "audio_out",
     signal: SignalKind::Audio,
+    modulation: false,
 };
 
 const CATALOG: &[NodeSpec] = &[
@@ -59,6 +63,7 @@ const CATALOG: &[NodeSpec] = &[
         inputs: &[PortSpec {
             id: "frequency_in",
             signal: SignalKind::Audio,
+            modulation: true,
         }],
         outputs: &[AUDIO_OUT],
         parameters: &[
@@ -83,6 +88,7 @@ const CATALOG: &[NodeSpec] = &[
             PortSpec {
                 id: "gain_in",
                 signal: SignalKind::Audio,
+                modulation: true,
             },
         ],
         outputs: &[AUDIO_OUT],
@@ -164,11 +170,22 @@ pub struct Endpoint {
     pub port: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Connection {
     pub from: Endpoint,
     pub to: Endpoint,
+    /// Signed normalized modulation amount. Ordinary audio edges require 1.
+    #[serde(default = "unity_amount")]
+    pub amount: f64,
+}
+
+fn unity_amount() -> f64 {
+    1.0
+}
+
+pub(crate) fn valid_modulation_amount(amount: f64) -> bool {
+    (-1.0..=1.0).contains(&amount)
 }
 
 /// Editable document, not a validated execution plan. Validate after deserialization
@@ -205,6 +222,7 @@ pub enum ErrorCode {
     SignalMismatch,
     DuplicateConnection,
     OccupiedInput,
+    InvalidConnectionAmount,
     Cycle,
 }
 
@@ -234,7 +252,7 @@ impl std::error::Error for ValidationError {}
 impl Patch {
     /// Validates without mutating the document. Returns the first deterministic error.
     /// Empty/disconnected graphs are legal editing states. Initial graph rules permit
-    /// one source per input and no feedback; explicit delay/feedback support is later work.
+    /// one source per ordinary input, multiple modulation sources and no feedback.
     /// Allocates temporary indexes: application thread only, never audio callback.
     pub fn validate(&self) -> Result<(), ValidationError> {
         use ErrorCode::*;
@@ -289,7 +307,15 @@ impl Patch {
             if !edges.insert((&edge.from, &edge.to)) {
                 return Err(ValidationError::new(DuplicateConnection, "duplicate edge"));
             }
-            if !inputs.insert(&edge.to) {
+            if (input.modulation && !valid_modulation_amount(edge.amount))
+                || (!input.modulation && edge.amount != 1.0)
+            {
+                return Err(ValidationError::new(
+                    InvalidConnectionAmount,
+                    "invalid connection amount",
+                ));
+            }
+            if !input.modulation && !inputs.insert(&edge.to) {
                 return Err(ValidationError::new(
                     OccupiedInput,
                     "input already connected",
@@ -340,6 +366,7 @@ mod tests {
 
     fn edge(from: &str, to: &str) -> Connection {
         Connection {
+            amount: 1.0,
             from: Endpoint {
                 node: from.into(),
                 port: "audio_out".into(),

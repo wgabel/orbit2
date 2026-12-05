@@ -175,6 +175,20 @@ fn scheduled_parameter_events_do_not_touch_heap_during_render() {
         }"#,
     )
     .unwrap();
+    let mut engine = Engine::prepare(&patch, 48000.0, 128).unwrap();
+    let edge = &patch.connections[0];
+    let amount = engine.modulation_target(&edge.from, &edge.to).unwrap();
+    let mut output = [0.0; 128];
+    COUNT.with(|count| count.set(Some(0)));
+    for i in 0..100 {
+        engine
+            .set_modulation_amount(amount, f64::from(i) / 100.0)
+            .unwrap();
+        engine.render(&mut output).unwrap();
+        std::hint::black_box(&output);
+    }
+    let operations = COUNT.with(|count| count.replace(None)).unwrap();
+    assert_eq!(operations, 0);
     let events: Vec<_> = (0..1000)
         .map(|i| ParameterEvent {
             frame: i * 13,

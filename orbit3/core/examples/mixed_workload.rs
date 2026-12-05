@@ -44,6 +44,7 @@ mod benchmark {
             ]);
             for pair in ids.windows(2) {
                 patch.connections.push(Connection {
+                    amount: 1.0,
                     from: Endpoint {
                         node: pair[0].clone(),
                         port: "audio_out".into(),
