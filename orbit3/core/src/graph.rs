@@ -56,14 +56,25 @@ const AUDIO_OUT: PortSpec = PortSpec {
 const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: NodeKind::Oscillator,
-        inputs: &[],
-        outputs: &[AUDIO_OUT],
-        parameters: &[ParameterSpec {
-            id: "frequency",
-            default: 440.0,
-            min: 0.0,
-            max: 20_000.0,
+        inputs: &[PortSpec {
+            id: "frequency_in",
+            signal: SignalKind::Audio,
         }],
+        outputs: &[AUDIO_OUT],
+        parameters: &[
+            ParameterSpec {
+                id: "frequency",
+                default: 440.0,
+                min: 0.0,
+                max: 20_000.0,
+            },
+            ParameterSpec {
+                id: "frequency_depth",
+                default: 100.0,
+                min: 0.0,
+                max: 20_000.0,
+            },
+        ],
     },
     NodeSpec {
         kind: NodeKind::Gain,

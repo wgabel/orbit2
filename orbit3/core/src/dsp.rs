@@ -114,6 +114,27 @@ impl SineTable {
     }
 }
 
+/// Audio-rate bipolar modulation in normalized cycles per sample. The
+/// source is resolved during preparation; the base and depth remain editable
+/// independently. Clamp to the supported frequency range before advancing phase.
+struct FrequencyModulation {
+    input: usize,
+    base: f64,
+    depth: f64,
+}
+
+impl FrequencyModulation {
+    #[inline]
+    fn step(&self, sample: f32, maximum: f64) -> f64 {
+        let signal = if sample.is_finite() {
+            f64::from(sample).clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        (self.base + self.depth * signal).clamp(0.0, maximum)
+    }
+}
+
 enum Kernel {
     Sine {
         phase: f64,
@@ -122,6 +143,14 @@ enum Kernel {
     FixedSine {
         phase: u64,
         step: u64,
+    },
+    ModulatedSine {
+        phase: f64,
+        modulation: FrequencyModulation,
+    },
+    ModulatedFixedSine {
+        phase: u64,
+        modulation: FrequencyModulation,
     },
     Gain {
         input: Option<usize>,
@@ -134,21 +163,25 @@ enum Kernel {
     Marimba(Box<Marimba>),
 }
 
+/// Current nodes have at most one incoming signal. Use the same dependency
+/// lookup for fusion eligibility and scratch lifetime planning.
+fn input(kernel: &Kernel) -> Option<usize> {
+    match kernel {
+        Kernel::Gain { input, .. } | Kernel::Output { input } => *input,
+        Kernel::ModulatedSine { modulation, .. }
+        | Kernel::ModulatedFixedSine { modulation, .. } => Some(modulation.input),
+        _ => None,
+    }
+}
+
 /// Build the schedule once. Only contiguous, unshared oscillator/gain/output
 /// chains qualify. Keep original kernel indices and output summation order.
 /// Fan-out and all other topologies use the existing independent steps.
 fn render_steps(kernels: &[Kernel], mode: ExecutionMode) -> Vec<RenderStep> {
     let mut consumers = vec![0_usize; kernels.len()];
     for kernel in kernels {
-        if let Kernel::Gain {
-            input: Some(source),
-            ..
-        }
-        | Kernel::Output {
-            input: Some(source),
-        } = kernel
-        {
-            consumers[*source] += 1;
+        if let Some(source) = input(kernel) {
+            consumers[source] += 1;
         }
     }
     let mut steps = Vec::with_capacity(kernels.len());
@@ -182,13 +215,6 @@ fn render_steps(kernels: &[Kernel], mode: ExecutionMode) -> Vec<RenderStep> {
 fn buffer_slots(kernels: &[Kernel], steps: &[RenderStep], mode: BufferMode) -> (Vec<usize>, usize) {
     if mode == BufferMode::Dedicated {
         return ((0..kernels.len()).collect(), kernels.len());
-    }
-
-    fn input(kernel: &Kernel) -> Option<usize> {
-        match kernel {
-            Kernel::Gain { input, .. } | Kernel::Output { input } => *input,
-            _ => None,
-        }
     }
 
     let mut remaining = vec![0_usize; kernels.len()];
@@ -345,7 +371,24 @@ impl Engine {
                         if frequency >= sample_rate / 2.0 {
                             return Err(PrepareError::FrequencyAboveNyquist);
                         }
-                        if algorithm == SineAlgorithm::FixedPointTable {
+                        if let Some(input) = input {
+                            let modulation = FrequencyModulation {
+                                input,
+                                base: frequency / sample_rate,
+                                depth: parameter(node, "frequency_depth") / sample_rate,
+                            };
+                            if algorithm == SineAlgorithm::FixedPointTable {
+                                Kernel::ModulatedFixedSine {
+                                    phase: 0,
+                                    modulation,
+                                }
+                            } else {
+                                Kernel::ModulatedSine {
+                                    phase: 0.0,
+                                    modulation,
+                                }
+                            }
+                        } else if algorithm == SineAlgorithm::FixedPointTable {
                             Kernel::FixedSine {
                                 phase: 0,
                                 step: fixed_step(frequency / sample_rate),
@@ -407,7 +450,10 @@ impl Engine {
     pub fn parameter_target(&self, node: &str, parameter: &str) -> Option<ParameterTarget> {
         let index = *self.indices.get(node)?;
         let kind = match self.kernels.get(index)? {
-            Kernel::Sine { .. } | Kernel::FixedSine { .. } => NodeKind::Oscillator,
+            Kernel::Sine { .. }
+            | Kernel::FixedSine { .. }
+            | Kernel::ModulatedSine { .. }
+            | Kernel::ModulatedFixedSine { .. } => NodeKind::Oscillator,
             Kernel::Gain { .. } => NodeKind::Gain,
             Kernel::Output { .. } => return None,
             #[cfg(feature = "faust-instruments")]
@@ -446,7 +492,10 @@ impl Engine {
         if !value.is_finite() || value < spec.min || value > spec.max {
             return Err(ParameterError::OutOfRange);
         }
-        if target.kind == NodeKind::Oscillator && value >= self.sample_rate / 2.0 {
+        if target.kind == NodeKind::Oscillator
+            && spec.id == "frequency"
+            && value >= self.sample_rate / 2.0
+        {
             return Err(ParameterError::FrequencyAboveNyquist);
         }
         Ok(spec)
@@ -464,10 +513,27 @@ impl Engine {
         let _spec = self.checked_parameter_spec(target, value)?;
         match (self.kernels.get_mut(target.index), target.kind) {
             (Some(Kernel::Sine { step, .. }), NodeKind::Oscillator) => {
-                *step = value / self.sample_rate;
+                if _spec.id == "frequency" {
+                    *step = value / self.sample_rate;
+                }
             }
             (Some(Kernel::FixedSine { step, .. }), NodeKind::Oscillator) => {
-                *step = fixed_step(value / self.sample_rate);
+                if _spec.id == "frequency" {
+                    *step = fixed_step(value / self.sample_rate);
+                }
+            }
+            (
+                Some(
+                    Kernel::ModulatedSine { modulation, .. }
+                    | Kernel::ModulatedFixedSine { modulation, .. },
+                ),
+                NodeKind::Oscillator,
+            ) => {
+                if _spec.id == "frequency" {
+                    modulation.base = value / self.sample_rate;
+                } else {
+                    modulation.depth = value / self.sample_rate;
+                }
             }
             (Some(Kernel::Gain { gain, .. }), NodeKind::Gain) => *gain = value as f32,
             #[cfg(feature = "faust-instruments")]
@@ -557,6 +623,45 @@ impl Engine {
                     for sample in block {
                         *sample = table.sample_fixed(*phase);
                         *phase = phase.wrapping_add(*step);
+                    }
+                }
+                Kernel::ModulatedSine { phase, modulation } => {
+                    let maximum = (20_000.0 / self.sample_rate).min(0.5_f64.next_down());
+                    let source_slot = self.slots[modulation.input];
+                    let [destination, source] = self
+                        .buffers
+                        .get_disjoint_mut([slot, source_slot])
+                        .expect("prepared modulation buffers must be distinct");
+                    if let Some(table) = &self.sine_table {
+                        for (sample, value) in
+                            destination[..frames].iter_mut().zip(&source[..frames])
+                        {
+                            *sample = table.sample(*phase);
+                            *phase += modulation.step(*value, maximum);
+                            if *phase >= 1.0 {
+                                *phase -= 1.0;
+                            }
+                        }
+                    } else {
+                        for (sample, value) in
+                            destination[..frames].iter_mut().zip(&source[..frames])
+                        {
+                            *sample = (*phase * std::f64::consts::TAU).sin() as f32;
+                            *phase = (*phase + modulation.step(*value, maximum)).fract();
+                        }
+                    }
+                }
+                Kernel::ModulatedFixedSine { phase, modulation } => {
+                    let maximum = (20_000.0 / self.sample_rate).min(0.5_f64.next_down());
+                    let source_slot = self.slots[modulation.input];
+                    let [destination, source] = self
+                        .buffers
+                        .get_disjoint_mut([slot, source_slot])
+                        .expect("prepared modulation buffers must be distinct");
+                    let table = self.sine_table.as_ref().expect("fixed sine table");
+                    for (sample, value) in destination[..frames].iter_mut().zip(&source[..frames]) {
+                        *sample = table.sample_fixed(*phase);
+                        *phase = phase.wrapping_add(fixed_step(modulation.step(*value, maximum)));
                     }
                 }
                 Kernel::Gain { input, gain } => match input {
@@ -905,6 +1010,70 @@ mod tests {
         )
         .unwrap();
         assert_eq!(fused.scratch_buffer_count(), 0);
+    }
+
+    #[test]
+    fn frequency_modulation_preserves_phase_and_buffer_lifetimes() {
+        let document: Patch = serde_json::from_str(
+            r#"{
+                "schema_version":1,
+                "nodes":[
+                    {"id":"mod","kind":"oscillator","parameters":{"frequency":12000}},
+                    {"id":"carrier","kind":"oscillator","parameters":{"frequency":6000,"frequency_depth":6000}},
+                    {"id":"out","kind":"output"}
+                ],
+                "connections":[
+                    {"from":{"node":"mod","port":"audio_out"},"to":{"node":"carrier","port":"frequency_in"}},
+                    {"from":{"node":"carrier","port":"audio_out"},"to":{"node":"out","port":"audio_in"}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        for algorithm in [
+            SineAlgorithm::Direct,
+            SineAlgorithm::InterpolatedTable,
+            SineAlgorithm::FixedPointTable,
+        ] {
+            let mut reference =
+                Engine::prepare_with_sine(&document, 48000.0, 8, algorithm).unwrap();
+            let mut reused = Engine::prepare_with_storage(
+                &document,
+                48000.0,
+                8,
+                algorithm,
+                ExecutionMode::FusedChains,
+                BufferMode::Reuse,
+            )
+            .unwrap();
+            assert_eq!(reused.kernel_count(), 3);
+            assert_eq!(reused.fused_chain_count(), 0);
+            assert_eq!(reused.scratch_buffer_count(), 2);
+            let mut whole = [0.0; 8];
+            let mut split = [0.0; 8];
+            reference.render(&mut whole).unwrap();
+            reused.render(&mut split[..3]).unwrap();
+            reused.render(&mut split[3..]).unwrap();
+            assert_eq!(whole, split);
+            let expected = [
+                0.0,
+                std::f32::consts::FRAC_1_SQRT_2,
+                std::f32::consts::FRAC_1_SQRT_2,
+                0.0,
+                0.0,
+                -std::f32::consts::FRAC_1_SQRT_2,
+                -std::f32::consts::FRAC_1_SQRT_2,
+                0.0,
+            ];
+            for (actual, expected) in whole.into_iter().zip(expected) {
+                assert!((actual - expected).abs() < 1e-6);
+            }
+            let depth = reused.parameter_target("carrier", "frequency_depth").unwrap();
+            reused.set_parameter(depth, 0.0).unwrap();
+            let mut next = [0.0; 2];
+            reused.render(&mut next).unwrap();
+            assert!(next[0].abs() < 1e-6);
+            assert!((next[1] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6);
+        }
     }
 
     #[test]
