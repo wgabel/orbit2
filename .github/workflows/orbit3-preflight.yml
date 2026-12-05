@@ -50,10 +50,16 @@ jobs:
               and not p.lower().endswith(".md")
               for p in paths
           )
+          android = any(
+              p.startswith(("orbit3/native/android-stress/", "orbit3/native/stress-common/"))
+              and not p.lower().endswith(".md")
+              for p in paths
+          )
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               print(f"rust={str(rust).lower()}", file=out)
               print(f"editor={str(editor).lower()}", file=out)
               print(f"windows={str(windows).lower()}", file=out)
+              print(f"android={str(android).lower()}", file=out)
           PY
       - name: Configure pinned Rust
         if: steps.scope.outputs.rust == 'true'
@@ -83,6 +89,15 @@ jobs:
           status=0
           cargo fmt -- --check || status=1
           cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings || status=1
+          exit "$status"
+      - name: Android Rust bridge preflight
+        if: steps.scope.outputs.android == 'true'
+        working-directory: orbit3/native/android-stress/rust
+        run: |
+          status=0
+          cargo fmt -- --check || status=1
+          cargo clippy --all-targets -- -D warnings || status=1
+          cargo test || status=1
           exit "$status"
       - uses: actions/setup-node@v4
         if: steps.scope.outputs.editor == 'true'

@@ -9,13 +9,19 @@
 #include <cstdint>
 #include <memory>
 #include <sstream>
+#include <string>
 #include <thread>
 #include <time.h>
 
 struct Renderer;
+struct PlaybackController;
 extern "C" Renderer* orbit_create(uint32_t voices, uint32_t rate, uint32_t mode, uint32_t algorithm, uint32_t execution);
+extern "C" Renderer* orbit_create_score(const uint8_t*, size_t, const uint8_t*, size_t, uint32_t, uint64_t, PlaybackController**);
+extern "C" bool orbit_submit(PlaybackController*, uint32_t);
+extern "C" int32_t orbit_poll_ack(PlaybackController*);
+extern "C" void orbit_destroy_controller(PlaybackController*);
 extern "C" uint32_t orbit_fused_chain_count(const Renderer*);
-extern "C" bool orbit_render(Renderer*, float*, uint32_t frames);
+extern "C" int32_t orbit_render(Renderer*, float*, uint32_t frames);
 extern "C" void orbit_destroy(Renderer*);
 
 namespace {
@@ -48,6 +54,7 @@ struct Probe : oboe::AudioStreamDataCallback, oboe::AudioStreamErrorCallback {
     double peak = 0.0, sumSquares = 0.0;
     uint64_t nonzeroSamples = 0, nonfiniteSamples = 0;
     std::atomic<int32_t> streamError{0};
+    std::atomic<uint64_t> musicalFrames{0};
 
     // Stream is opened but not started before setting renderer and rate.
     // The callback alone writes these counters. Read only after stream closure.
@@ -58,7 +65,9 @@ struct Probe : oboe::AudioStreamDataCallback, oboe::AudioStreamErrorCallback {
         uint64_t cpuStart = 0, cpuEnd = 0;
         const bool cpuStarted = threadCpuNs(cpuStart);
         const auto renderStart = Clock::now();
-        const bool ok = orbit_render(renderer, output, static_cast<uint32_t>(n));
+        const auto advanced = orbit_render(renderer, output, static_cast<uint32_t>(n));
+        const bool ok = advanced >= 0;
+        if (ok) musicalFrames.fetch_add(static_cast<uint64_t>(advanced), std::memory_order_relaxed);
         const auto renderNs = static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - renderStart).count());
         renderTotalNs += renderNs;
@@ -135,9 +144,23 @@ std::string failure(const char* stage, int code) {
     return s.str();
 }
 
-std::string run(Control& control, int voices, int seconds, int requestedBuffer, int mode, int algorithm, int execution) {
+// Only the worker waits; the callback acknowledges without blocking.
+bool command(PlaybackController* playback, uint32_t request, const Probe& probe, const Control& control) {
+    if (!orbit_submit(playback, request)) return false;
+    const auto deadline = Clock::now() + std::chrono::seconds(3);
+    while (Clock::now() < deadline && !control.stop.load(std::memory_order_acquire) &&
+           probe.streamError.load(std::memory_order_acquire) == 0) {
+        const auto ack = orbit_poll_ack(playback);
+        if (ack != 0) return ack == 1;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return false;
+}
+
+std::string run(Control& control, int voices, int seconds, int requestedBuffer, int mode, int algorithm, int execution,
+                const std::string& patch, const std::string& score, bool exercise) {
     if (voices < 1 || voices > 512 || seconds < 1 || seconds > 1800 ||
-        requestedBuffer < 0 || requestedBuffer > 8192 || mode < 0 || mode > 2 ||
+        requestedBuffer < 0 || requestedBuffer > 8192 || mode < 0 || mode > 3 ||
         (mode == 2 && voices != 1) || algorithm < 0 || algorithm > 2 || execution < 0 || execution > 1) return failure("arguments", -1);
     auto probe = std::make_shared<Probe>();
     std::shared_ptr<oboe::AudioStream> stream;
@@ -177,7 +200,18 @@ std::string run(Control& control, int voices, int seconds, int requestedBuffer, 
         }
     }
     const int buffer = stream->getBufferSizeInFrames();
-    probe->renderer = orbit_create(static_cast<uint32_t>(voices), static_cast<uint32_t>(probe->rate), static_cast<uint32_t>(mode), static_cast<uint32_t>(algorithm), static_cast<uint32_t>(execution));
+    const bool scheduled = mode == 3;
+    const auto durationFrames = static_cast<uint64_t>(probe->rate) * static_cast<uint64_t>(seconds);
+    PlaybackController* playback = nullptr;
+    if (scheduled) {
+        probe->renderer = orbit_create_score(
+            reinterpret_cast<const uint8_t*>(patch.data()), patch.size(),
+            reinterpret_cast<const uint8_t*>(score.data()), score.size(),
+            static_cast<uint32_t>(probe->rate), durationFrames, &playback);
+    } else {
+        probe->renderer = orbit_create(static_cast<uint32_t>(voices), static_cast<uint32_t>(probe->rate),
+                                       static_cast<uint32_t>(mode), static_cast<uint32_t>(algorithm), static_cast<uint32_t>(execution));
+    }
     if (!probe->renderer) {
         stream->close();
         return failure("prepare", -1);
@@ -188,32 +222,59 @@ std::string run(Control& control, int voices, int seconds, int requestedBuffer, 
     if (started != oboe::Result::OK) {
         stream->close();
         orbit_destroy(probe->renderer);
+        orbit_destroy_controller(playback);
         return failure("start", static_cast<int>(started));
     }
     const auto start = Clock::now();
-    const auto end = start + std::chrono::seconds(seconds);
-    while (Clock::now() < end && !control.stop.load(std::memory_order_acquire) &&
+    const auto end = start + std::chrono::seconds(seconds + (scheduled ? 10 : 0));
+    bool commandsOk = !scheduled || command(playback, 1, *probe, control);
+    bool exercised = false;
+    while (commandsOk && Clock::now() < end && !control.stop.load(std::memory_order_acquire) &&
            probe->streamError.load(std::memory_order_acquire) == 0) {
+        if (scheduled) {
+            const auto position = probe->musicalFrames.load(std::memory_order_relaxed);
+            if (position >= durationFrames) break;
+            if (exercise && !exercised && position >= durationFrames / 2) {
+                commandsOk = command(playback, 2, *probe, control);
+                if (commandsOk) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                    commandsOk = command(playback, 1, *probe, control);
+                }
+                exercised = commandsOk;
+            }
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    const bool scoreComplete = !scheduled || probe->musicalFrames.load(std::memory_order_relaxed) >= durationFrames;
+    if (scheduled && scoreComplete && commandsOk && !control.stop.load(std::memory_order_acquire)) {
+        commandsOk = command(playback, 3, *probe, control);
+        // Grace period for queued output; not an acoustic completion guarantee.
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }
     const auto elapsed = std::chrono::duration<double>(Clock::now() - start).count();
     const auto stopped = stream->stop();
     const auto finalXruns = stream->getXRunCount();
     const auto closed = stream->close();
     orbit_destroy(probe->renderer);
+    orbit_destroy_controller(playback);
     probe->renderer = nullptr;
 
     const int streamError = probe->streamError.load(std::memory_order_acquire);
-    const bool success = probe->callbacks > 0 && probe->nonzeroSamples > 0 &&
+    const bool success = commandsOk && scoreComplete && (!scheduled || !exercise || exercised) &&
+        probe->callbacks > 0 && (scheduled || probe->nonzeroSamples > 0) &&
         !probe->nonfiniteSamples && !probe->renderErrors && !streamError &&
         stopped == oboe::Result::OK && closed == oboe::Result::OK;
     std::ostringstream s;
     s << "{\"status\":\"" << (success ? "ok" : "error") << "\""
       << ",\"backend\":\"oboe\",\"audio_api\":" << api << ",\"sharing_mode\":" << sharing
       << ",\"output_device_id\":" << deviceId
-      << ",\"test_mode\":\"" << (mode == 2 ? "reference_880hz" : mode == 1 ? "audible_stress_880hz" : "original_stress") << "\""
-      << ",\"sine_algorithm\":\"" << (algorithm == 0 ? "direct" : algorithm == 1 ? "interpolated_table" : "fixed_point_table") << "\""
-      << ",\"execution_mode\":\"" << (execution == 0 ? "separate" : "fused_chains") << "\""
+      << ",\"test_mode\":\"" << (scheduled ? "scheduled_score" : mode == 2 ? "reference_880hz" : mode == 1 ? "audible_stress_880hz" : "original_stress") << "\""
+      << ",\"sine_algorithm\":\"" << (scheduled ? "fixed_point_table" : algorithm == 0 ? "direct" : algorithm == 1 ? "interpolated_table" : "fixed_point_table") << "\""
+      << ",\"execution_mode\":\"" << (scheduled ? "fused_chains" : execution == 0 ? "separate" : "fused_chains") << "\""
+      << ",\"musical_frames\":" << probe->musicalFrames.load(std::memory_order_relaxed)
+      << ",\"score_complete\":" << (scoreComplete ? "true" : "false")
+      << ",\"commands_ok\":" << (commandsOk ? "true" : "false")
+      << ",\"controls_exercised\":" << (exercised ? "true" : "false")
       << ",\"fused_chain_count\":" << fusedChains
       << ",\"signal_peak\":" << probe->peak
       << ",\"signal_rms\":" << (probe->frames ? std::sqrt(probe->sumSquares / probe->frames) : 0.0)
@@ -269,8 +330,23 @@ Java_org_orbit3_stress_MainActivity_nativeCancel(JNIEnv*, jclass, jlong handle) 
 }
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_orbit3_stress_MainActivity_nativeRun(JNIEnv* env, jclass, jlong handle,
-                                             jint voices, jint seconds, jint buffer, jint mode, jint algorithm, jint execution) {
-    const auto report = run(*reinterpret_cast<Control*>(handle), voices, seconds, buffer, mode, algorithm, execution);
+                                             jint voices, jint seconds, jint buffer, jint mode, jint algorithm, jint execution,
+                                             jbyteArray patch, jbyteArray score, jboolean exercise) {
+    std::string patchJson, scoreJson;
+    if (mode == 3) {
+        if (!patch || !score) return env->NewStringUTF(failure("score_arguments", -1).c_str());
+        const auto patchLen = env->GetArrayLength(patch);
+        const auto scoreLen = env->GetArrayLength(score);
+        if (patchLen > 1024 * 1024 || scoreLen > 1024 * 1024)
+            return env->NewStringUTF(failure("score_size", -1).c_str());
+        patchJson.resize(static_cast<size_t>(patchLen));
+        scoreJson.resize(static_cast<size_t>(scoreLen));
+        env->GetByteArrayRegion(patch, 0, patchLen, reinterpret_cast<jbyte*>(patchJson.data()));
+        env->GetByteArrayRegion(score, 0, scoreLen, reinterpret_cast<jbyte*>(scoreJson.data()));
+        if (env->ExceptionCheck()) return nullptr;
+    }
+    const auto report = run(*reinterpret_cast<Control*>(handle), voices, seconds, buffer, mode, algorithm, execution,
+                            patchJson, scoreJson, exercise == JNI_TRUE);
     return env->NewStringUTF(report.c_str());
 }
 extern "C" JNIEXPORT void JNICALL

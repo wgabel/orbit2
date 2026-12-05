@@ -28,3 +28,5 @@ Candidate verification consumes one short Linux workflow rather than repeating n
 Physical audio and editor measurements still require representative devices. A successful build is not proof of real-time performance.
 
 Windows adapter candidates additionally run pinned Rust formatting and cross-target Clippy (including test compilation) for x86_64-pc-windows-gnu when Windows or shared native source changes. The Windows PR workflow still performs native tests and build. A cross-target compile is not a hardware test.
+
+Android adapter candidates additionally verify the independent Rust bridge with pinned formatting, Clippy and host tests. JNI/Java/C++ compilation, Android target linking and APK packaging remain in the full Android PR workflow.

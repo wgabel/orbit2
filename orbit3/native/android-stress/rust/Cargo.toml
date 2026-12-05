@@ -12,3 +12,4 @@ crate-type = ["staticlib"]
 [dependencies]
 orbit-core = { path = "../../../core" }
 orbit-stress-common = { path = "../../stress-common" }
+serde_json = "1"
