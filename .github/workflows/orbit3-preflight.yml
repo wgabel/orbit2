@@ -60,6 +60,7 @@ jobs:
               print(f"editor={str(editor).lower()}", file=out)
               print(f"windows={str(windows).lower()}", file=out)
               print(f"android={str(android).lower()}", file=out)
+              print(f"modulation_benchmark={str('orbit3/core/examples/modulation_comparison.rs' in paths).lower()}", file=out)
           PY
       - name: Configure pinned Rust
         if: steps.scope.outputs.rust == 'true'
@@ -81,6 +82,10 @@ jobs:
         if: steps.scope.outputs.rust == 'true'
         working-directory: orbit3
         run: python3 scripts/verify-rust.py
+      - name: Compare modulation rates
+        if: steps.scope.outputs.modulation_benchmark == 'true'
+        working-directory: orbit3
+        run: cargo run --release -p orbit-core --example modulation_comparison
       - name: Windows adapter compile and lint
         if: steps.scope.outputs.windows == 'true'
         working-directory: orbit3/native/windows-stress
