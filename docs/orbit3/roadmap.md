@@ -52,8 +52,8 @@
 - [x] O3-10c.1 — Audio-rate oscillator frequency modulation
 - [x] O3-10c.2a — Multi-input scheduling and shared gain modulation
 - [x] O3-10c.2b — Per-connection modulation amounts and multiple sources
-- [ ] O3-10c.3a — Typed control-rate LFO and interpolation (in review)
-- [ ] O3-10c.3b — Control-rate modulation performance comparison
+- [x] O3-10c.3a — Typed control-rate LFO and interpolation
+- [ ] O3-10c.3b — Control-rate modulation performance comparison (in review)
 - [ ] O3-10d — Composite graphs and macro controls
 - [ ] O3-11 — Editor command integration and demand-driven telemetry
 - [ ] O3-12 — Desktop Tauri integration
