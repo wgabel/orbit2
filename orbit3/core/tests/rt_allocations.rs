@@ -157,10 +157,13 @@ fn scheduled_parameter_events_do_not_touch_heap_during_render() {
         r#"{
             "schema_version":1,
             "nodes":[
+                {"id":"mod","kind":"oscillator","parameters":{"frequency":220}},
                 {"id":"osc","kind":"oscillator"},
                 {"id":"out","kind":"output"}
             ],
             "connections":[
+                {"from":{"node":"mod","port":"audio_out"},
+                 "to":{"node":"osc","port":"frequency_in"}},
                 {"from":{"node":"osc","port":"audio_out"},
                  "to":{"node":"out","port":"audio_in"}}
             ]
