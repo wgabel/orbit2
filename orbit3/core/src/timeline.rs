@@ -156,10 +156,10 @@ mod tests {
     #[test]
     fn exact_event_boundaries_and_same_frame_order_across_block_sizes() {
         let events = [gain(0, 0.25), gain(3, 0.5), gain(3, 0.75), gain(7, 0.0)];
-        let mut a = Timeline::prepare(Engine::prepare(&patch(), 48000.0, 12).unwrap(), &events)
-            .unwrap();
-        let mut b = Timeline::prepare(Engine::prepare(&patch(), 48000.0, 4).unwrap(), &events)
-            .unwrap();
+        let mut a =
+            Timeline::prepare(Engine::prepare(&patch(), 48000.0, 12).unwrap(), &events).unwrap();
+        let mut b =
+            Timeline::prepare(Engine::prepare(&patch(), 48000.0, 4).unwrap(), &events).unwrap();
         let mut whole = [0.0; 12];
         let mut split = [0.0; 12];
         a.render(&mut whole).unwrap();

@@ -149,7 +149,6 @@ fn physical_marimba_rings_without_heap_operations() {
     assert!(output.iter().any(|sample| sample.abs() > 1e-8));
 }
 
-
 #[test]
 fn scheduled_parameter_events_do_not_touch_heap_during_render() {
     let patch: Patch = serde_json::from_str(

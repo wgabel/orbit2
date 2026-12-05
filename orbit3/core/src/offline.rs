@@ -62,7 +62,10 @@ impl PreparedRender {
             .ok_or_else(|| invalid("render exceeds RIFF size limit"))?;
         let engine = Engine::prepare(patch, f64::from(options.sample_rate), options.block_frames)
             .map_err(|error| invalid(format!("DSP preparation: {error:?}")))?;
-        if let Some(index) = events.iter().position(|event| event.frame >= options.frames) {
+        if let Some(index) = events
+            .iter()
+            .position(|event| event.frame >= options.frames)
+        {
             return Err(invalid(format!("event {index} lies outside the render")));
         }
         let timeline = Timeline::prepare(engine, events)
