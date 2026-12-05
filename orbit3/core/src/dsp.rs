@@ -198,7 +198,7 @@ enum Kernel {
 /// Enumerate all input readers, including two ports sharing a source.
 /// Used off-thread by both fusion and scratch planning. Count each port
 /// separately so a source remains live until every reader has finished.
-fn inputs(kernel: &Kernel) -> impl Iterator<Item = usize> {
+fn inputs(kernel: &Kernel) -> impl Iterator<Item = usize> + '_ {
     let (audio, sources): (_, &[ModulationSource]) = match kernel {
         Kernel::Gain { input, .. } | Kernel::Output { input } => (*input, &[]),
         Kernel::ModulatedSine { modulation, .. }
@@ -206,7 +206,9 @@ fn inputs(kernel: &Kernel) -> impl Iterator<Item = usize> {
         Kernel::ModulatedGain { input, modulation } => (*input, &modulation.sources),
         _ => (None, &[]),
     };
-    audio.into_iter().chain(sources.iter().map(|source| source.input))
+    audio
+        .into_iter()
+        .chain(sources.iter().map(|source| source.input))
 }
 
 /// Build the schedule once. Only contiguous, unshared oscillator/gain/output
@@ -578,7 +580,10 @@ impl Engine {
             | (Kernel::ModulatedGain { modulation, .. }, "gain_in") => modulation,
             _ => return None,
         };
-        let source = modulation.sources.iter().position(|edge| edge.input == input)?;
+        let source = modulation
+            .sources
+            .iter()
+            .position(|edge| edge.input == input)?;
         Some(ModulationTarget { kernel, source })
     }
 
@@ -1365,7 +1370,9 @@ mod tests {
         );
         reference
             .set_parameter(
-                reference.parameter_target("carrier", "frequency_depth").unwrap(),
+                reference
+                    .parameter_target("carrier", "frequency_depth")
+                    .unwrap(),
                 0.0,
             )
             .unwrap();

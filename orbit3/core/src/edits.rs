@@ -1,5 +1,7 @@
 //! Transactional document commands. No file IO, UI state or audio-thread work.
-use crate::graph::{catalog, Connection, Endpoint, Node, NodeKind, NodeSpec, Patch, ValidationError};
+use crate::graph::{
+    catalog, Connection, Endpoint, Node, NodeKind, NodeSpec, Patch, ValidationError,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -112,7 +114,9 @@ fn apply_edit(patch: &mut Patch, edit: &Edit) -> Result<(), EditError> {
             let index = patch
                 .connections
                 .iter()
-                .position(|candidate| candidate.from == connection.from && candidate.to == connection.to)
+                .position(|candidate| {
+                    candidate.from == connection.from && candidate.to == connection.to
+                })
                 .ok_or(EditError::UnknownConnection)?;
             patch.connections.remove(index);
         }
