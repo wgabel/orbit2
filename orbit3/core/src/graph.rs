@@ -176,7 +176,14 @@ const CATALOG: &[NodeSpec] = &[
     },
     NodeSpec {
         kind: NodeKind::Pulse,
-        inputs: &[AUDIO_IN],
+        inputs: &[
+            AUDIO_IN,
+            PortSpec {
+                id: "intensity_in",
+                signal: SignalKind::Audio,
+                modulation: true,
+            },
+        ],
         outputs: &[AUDIO_OUT],
         parameters: &[
             ParameterSpec {

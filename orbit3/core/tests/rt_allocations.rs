@@ -182,6 +182,8 @@ fn scheduled_parameter_events_do_not_touch_heap_during_render() {
                  "to":{"node":"gain","port":"depth_scale_in"}},
                 {"from":{"node":"gain","port":"audio_out"},
                  "to":{"node":"effect","port":"audio_in"}},
+                {"from":{"node":"lfo","port":"control_out"},
+                 "to":{"node":"effect","port":"intensity_in"},"amount":0.2},
                 {"from":{"node":"effect","port":"audio_out"},
                  "to":{"node":"out","port":"audio_in"}}
             ]
@@ -189,7 +191,11 @@ fn scheduled_parameter_events_do_not_touch_heap_during_render() {
     )
     .unwrap();
     let mut engine = Engine::prepare(&patch, 48000.0, 128).unwrap();
-    let edge = &patch.connections[0];
+    let edge = patch
+        .connections
+        .iter()
+        .find(|edge| edge.to.port == "intensity_in")
+        .unwrap();
     let amount = engine.modulation_target(&edge.from, &edge.to).unwrap();
     let intensity = engine.parameter_target("effect", "intensity").unwrap();
     let mut output = [0.0; 128];
