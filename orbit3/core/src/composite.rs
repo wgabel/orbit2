@@ -34,12 +34,21 @@ pub(crate) struct MacroDefinition {
     pub(crate) members: &'static [MacroMember],
 }
 
+#[derive(Clone, Copy)]
 struct Wire {
     from: usize,
     output: &'static str,
     to: usize,
     input: &'static str,
     amount: f64,
+}
+
+/// Fixed primitive parameter owned by a registered definition, not exposed
+/// for document or runtime edits.
+struct InitialParameter {
+    component: usize,
+    member: &'static str,
+    value: f64,
 }
 
 struct Definition {
@@ -49,6 +58,7 @@ struct Definition {
     outputs: &'static [Binding],
     parameters: &'static [Binding],
     macros: &'static [MacroDefinition],
+    initial: &'static [InitialParameter],
 }
 
 const TREMOLO: Definition = Definition {
@@ -88,7 +98,12 @@ const TREMOLO: Definition = Definition {
         },
     ],
     macros: &[],
+    initial: &[],
 };
+
+const PULSE_RATE_OFFSET: f64 = 1.0;
+const PULSE_RATE_SCALE: f64 = 11.0;
+const PULSE_DEPTH_SCALE: f64 = 0.45;
 
 const PULSE: Definition = Definition {
     components: TREMOLO.components,
@@ -106,17 +121,84 @@ const PULSE: Definition = Definition {
             MacroMember {
                 component: 0,
                 parameter: "frequency",
-                scale: 11.0,
-                offset: 1.0,
+                scale: PULSE_RATE_SCALE,
+                offset: PULSE_RATE_OFFSET,
             },
             MacroMember {
                 component: 1,
                 parameter: "gain_depth",
-                scale: 0.45,
+                scale: PULSE_DEPTH_SCALE,
                 offset: 0.0,
             },
         ],
     }],
+    initial: &[],
+};
+
+// A connected macro uses a single normalized control signal, not repeated
+// parameter commands. The affine mapping constants are shared with PULSE.
+const MODULATED_PULSE: Definition = Definition {
+    components: &[NodeKind::Lfo, NodeKind::Gain, NodeKind::ControlValue],
+    wires: &[
+        TREMOLO.wires[0],
+        Wire {
+            from: 2,
+            output: "control_out",
+            to: 0,
+            input: "frequency_in",
+            amount: 1.0,
+        },
+        Wire {
+            from: 2,
+            output: "control_out",
+            to: 1,
+            input: "depth_scale_in",
+            amount: 1.0,
+        },
+    ],
+    inputs: &[
+        Binding {
+            name: "audio_in",
+            component: 1,
+            member: "audio_in",
+        },
+        Binding {
+            name: "intensity_in",
+            component: 2,
+            member: "value_in",
+        },
+    ],
+    outputs: TREMOLO.outputs,
+    parameters: &[
+        Binding {
+            name: "level",
+            component: 1,
+            member: "gain",
+        },
+        Binding {
+            name: "intensity",
+            component: 2,
+            member: "value",
+        },
+    ],
+    macros: &[],
+    initial: &[
+        InitialParameter {
+            component: 0,
+            member: "frequency",
+            value: PULSE_RATE_OFFSET,
+        },
+        InitialParameter {
+            component: 0,
+            member: "frequency_depth",
+            value: PULSE_RATE_SCALE,
+        },
+        InitialParameter {
+            component: 1,
+            member: "gain_depth",
+            value: PULSE_DEPTH_SCALE,
+        },
+    ],
 };
 
 fn definition(kind: NodeKind) -> Option<&'static Definition> {
@@ -212,11 +294,23 @@ pub(crate) fn expand(patch: &Patch) -> Result<(Cow<'_, Patch>, Bindings), Valida
         return Ok((Cow::Borrowed(patch), bindings));
     }
     let mut reserved: BTreeSet<String> = patch.nodes.iter().map(|node| node.id.clone()).collect();
+    let connected_inputs: BTreeSet<_> = patch
+        .connections
+        .iter()
+        .map(|edge| (edge.to.node.as_str(), edge.to.port.as_str()))
+        .collect();
     let mut flat = Patch::default();
     for node in &patch.nodes {
         let Some(spec) = definition(node.kind) else {
             flat.nodes.push(node.clone());
             continue;
+        };
+        let spec = if node.kind == NodeKind::Pulse
+            && connected_inputs.contains(&(node.id.as_str(), "intensity_in"))
+        {
+            &MODULATED_PULSE
+        } else {
+            spec
         };
         let mut ids = Vec::with_capacity(spec.components.len());
         let start = flat.nodes.len();
@@ -263,6 +357,12 @@ pub(crate) fn expand(patch: &Patch) -> Result<(Cow<'_, Patch>, Bindings), Valida
         let mut owners = BTreeSet::new();
         for binding in spec.parameters {
             assert!(owners.insert((binding.component, binding.member)));
+        }
+        for initial in spec.initial {
+            assert!(owners.insert((initial.component, initial.member)));
+            flat.nodes[start + initial.component]
+                .parameters
+                .insert(initial.member.into(), initial.value);
         }
         for definition in spec.macros {
             let public = node
@@ -471,6 +571,104 @@ mod tests {
         manual.set_parameter(target, 0.9).unwrap();
         manual.render(&mut b[17..]).unwrap();
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn connected_macro_uses_shared_control_and_public_runtime_aliases() {
+        let patch: Patch = serde_json::from_str(
+            r#"{
+                "schema_version":1,
+                "nodes":[
+                    {"id":"source","kind":"lfo","parameters":{"frequency":3}},
+                    {"id":"other","kind":"lfo","parameters":{"frequency":7}},
+                    {"id":"osc","kind":"oscillator","parameters":{"frequency":110}},
+                    {"id":"pulse","kind":"pulse","parameters":{"intensity":0.4,"level":0.6}},
+                    {"id":"out","kind":"output"}
+                ],
+                "connections":[
+                    {"from":{"node":"source","port":"control_out"},"to":{"node":"pulse","port":"intensity_in"},"amount":0.5},
+                    {"from":{"node":"other","port":"control_out"},"to":{"node":"pulse","port":"intensity_in"},"amount":-0.2},
+                    {"from":{"node":"osc","port":"audio_out"},"to":{"node":"pulse","port":"audio_in"}},
+                    {"from":{"node":"pulse","port":"audio_out"},"to":{"node":"out","port":"audio_in"}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let explicit: Patch = serde_json::from_str(
+            r#"{
+                "schema_version":1,
+                "nodes":[
+                    {"id":"source","kind":"lfo","parameters":{"frequency":3}},
+                    {"id":"other","kind":"lfo","parameters":{"frequency":7}},
+                    {"id":"osc","kind":"oscillator","parameters":{"frequency":110}},
+                    {"id":"value","kind":"control_value","parameters":{"value":0.4}},
+                    {"id":"rate","kind":"lfo","parameters":{"frequency":1,"frequency_depth":11}},
+                    {"id":"gain","kind":"gain","parameters":{"gain":0.6,"gain_depth":0.45}},
+                    {"id":"out","kind":"output"}
+                ],
+                "connections":[
+                    {"from":{"node":"rate","port":"control_out"},"to":{"node":"gain","port":"gain_in"}},
+                    {"from":{"node":"value","port":"control_out"},"to":{"node":"rate","port":"frequency_in"}},
+                    {"from":{"node":"value","port":"control_out"},"to":{"node":"gain","port":"depth_scale_in"}},
+                    {"from":{"node":"source","port":"control_out"},"to":{"node":"value","port":"value_in"},"amount":0.5},
+                    {"from":{"node":"other","port":"control_out"},"to":{"node":"value","port":"value_in"},"amount":-0.2},
+                    {"from":{"node":"osc","port":"audio_out"},"to":{"node":"gain","port":"audio_in"}},
+                    {"from":{"node":"gain","port":"audio_out"},"to":{"node":"out","port":"audio_in"}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let original = patch.clone();
+        let (flat, bindings) = expand(&patch).unwrap();
+        assert_eq!(flat.nodes.len(), 7);
+        let (private, _) = bindings
+            .resolve("pulse", "intensity", Member::Parameter)
+            .unwrap();
+        let mut engine = Engine::prepare(&patch, 48000.0, 128).unwrap();
+        let mut reference = Engine::prepare(&explicit, 48000.0, 128).unwrap();
+        assert!(engine.parameter_target(private, "value").is_none());
+        let target = engine.parameter_target("pulse", "intensity").unwrap();
+        let reference_target = reference.parameter_target("value", "value").unwrap();
+        let edge = &patch.connections[0];
+        let reference_edge = &explicit.connections[3];
+        let amount = engine.modulation_target(&edge.from, &edge.to).unwrap();
+        let reference_amount = reference
+            .modulation_target(&reference_edge.from, &reference_edge.to)
+            .unwrap();
+        let mut a = [0.0; 128];
+        let mut b = [0.0; 128];
+        for i in 0..50 {
+            if i == 9 {
+                engine.set_parameter(target, 0.8).unwrap();
+                reference.set_parameter(reference_target, 0.8).unwrap();
+            }
+            if i == 21 {
+                engine.set_modulation_amount(amount, -0.75).unwrap();
+                reference
+                    .set_modulation_amount(reference_amount, -0.75)
+                    .unwrap();
+            }
+            engine.render(&mut a).unwrap();
+            reference.render(&mut b[..53]).unwrap();
+            reference.render(&mut b[53..]).unwrap();
+            assert_eq!(a, b);
+        }
+        assert_eq!(patch, original);
+        let mut unconnected = patch.clone();
+        unconnected
+            .connections
+            .retain(|edge| edge.to.port != "intensity_in");
+        let (flat, _) = expand(&unconnected).unwrap();
+        assert!(!flat
+            .nodes
+            .iter()
+            .any(|node| node.kind == NodeKind::ControlValue));
+        assert_eq!(
+            Engine::prepare(&unconnected, 48000.0, 128)
+                .unwrap()
+                .kernel_count(),
+            4
+        );
     }
 
     #[test]
