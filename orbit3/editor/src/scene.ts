@@ -1,5 +1,5 @@
 import { Container, Graphics, Sprite, Texture } from "pixi.js";
-import { NODE_HEIGHT, NODE_WIDTH, type Workload } from "./workload";
+import { controlTop, nodeWidth, nodeHeight, portY, type Workload } from "./workload";
 import { CachedLabel, LabelAtlas } from "./labels";
 import { CableSlots } from "./cables";
 import type { ConnectionSource } from "./connection";
@@ -15,7 +15,8 @@ const PERCENT_LABELS = Array.from({ length: 101 }, (_, i) => String(i).padStart(
 
 interface NodeVisual {
   readonly root: Container;
-  readonly inputPort: Sprite;
+  readonly inputPorts: readonly Sprite[];
+  readonly labelCount: number;
   readonly index: number;
   readonly indicators: readonly Sprite[];
   readonly markers: readonly Sprite[];
@@ -63,7 +64,7 @@ export class Scene {
   readonly root = new Container();
   private readonly nodes: NodeVisual[] = [];
   private readonly batches: EdgeBatch[] = [];
-  private readonly positions: { x: number; y: number }[];
+  private readonly positions: { x: number; y: number; width?: number; height?: number }[];
   private readonly cables: CableSlots;
   private readonly dirtyBatches = new Set<number>();
   private readonly cableLayer = new Container();
@@ -103,7 +104,7 @@ export class Scene {
     this.router = new CableRouter(cableStyle);
     this.routeClient = cableStyle === "obstacle" || cableStyle === "obstacle-trunks" ? new RouteClient() : null;
     this.batchTrunks = cableStyle === "obstacle-trunks" ? new BatchTrunks() : null;
-    this.atlas = detail === "adaptive" ? new LabelAtlas() : null;
+    this.atlas = detail === "adaptive" || workload.musical ? new LabelAtlas() : null;
     this.positions = workload.positions.map(p => ({ ...p }));
     this.cables = new CableSlots(workload.ports, workload.edges);
     this.root.addChild(this.cableLayer);
@@ -118,38 +119,67 @@ export class Scene {
     for (const point of workload.positions) {
       const root = new Container();
       root.position.set(point.x, point.y);
-      root.addChild(rect(0, 0, NODE_WIDTH, NODE_HEIGHT, 0x40536d));
-      root.addChild(rect(1, 1, NODE_WIDTH - 2, NODE_HEIGHT - 2, 0x243244));
-      root.addChild(rect(1, 1, NODE_WIDTH - 2, 16, 0x385171));
-      const inputPort = rect(-3, 29, 6, 6, 0x8db6de);
-      root.addChild(inputPort, rect(NODE_WIDTH - 3, 29, 6, 6, 0x8db6de));
+      const index = this.nodes.length;
+      const musical = workload.musical?.[index];
+      const width = nodeWidth(point), height = nodeHeight(point);
+      root.addChild(rect(0, 0, width, height, 0x40536d));
+      root.addChild(rect(1, 1, width - 2, height - 2, 0x243244));
+      root.addChild(rect(1, 1, width - 2, 16, 0x385171));
+      const inputs = workload.ports[index].inputs;
+      const outputs = workload.ports[index].outputs;
+      const inputPorts = inputs.map((port, i) => rect(-3, portY(i) - 3, 6, 6,
+        musical && (port.signal === "control" || port.cardinality === "multiple") ? 0x59bd9b : 0x8db6de));
+      root.addChild(...inputPorts, ...outputs.map((signal, i) =>
+        rect(width - 3, portY(i) - 3, 6, 6, signal === "control" ? 0x59bd9b : 0x8db6de)));
       const indicators: Sprite[] = [];
       const markers: Sprite[] = [];
-      const manual = new Float32Array(4).fill(NaN);
+      const rows = musical?.controls.length ?? 4;
+      const manual = new Float32Array(rows).fill(NaN);
       const controls = new Container();
       const labels = this.atlas ? new Container() : null;
       const values: CachedLabel[] = [];
-      for (let i = 0; i < 4; i++) {
-        const barWidth = this.atlas ? 76 : 132;
-        controls.addChild(rect(12, 24 + i * 16, barWidth, 8, 0x151f2c));
-        const marker = rect(12, 24 + i * 16, this.atlas ? 40 : barWidth / 2, 8, 0x59bd9b);
+      let labelCount = 0;
+      const addLabel = (text: string, x: number, y: number, size: number): void => {
+        if (!this.atlas || !labels) return;
+        labels.addChild(new CachedLabel(this.atlas, text.toUpperCase().replaceAll("_", " "), x, y, size).root);
+        labelCount++;
+      };
+      if (musical) {
+        musical.inputs.forEach((name, i) => addLabel(name, 8, portY(i) - 5, 10));
+        musical.outputs.forEach((name, i) => addLabel(name, width - 8 - name.length * 7.5, portY(i) - 5, 10));
+      }
+      for (let i = 0; i < rows; i++) {
+        const parameter = musical?.controls[i];
+        const barWidth = musical ? width - 24 : this.atlas ? 76 : 132;
+        const top = musical ? controlTop(musical) + i * 28 : 24 + i * 16;
+        const normalized = parameter ? Math.max(0, Math.min(1,
+          (parameter.value - parameter.min) / Math.max(Number.EPSILON, parameter.max - parameter.min))) : 0.5;
+        const barY = musical ? top + 14 : top;
+        controls.addChild(rect(12, barY, barWidth, 8, 0x151f2c));
+        const marker = rect(12, barY, musical ? barWidth * normalized : this.atlas ? 40 : barWidth / 2, 8, 0x59bd9b);
         controls.addChild(marker);
         markers.push(marker);
         if (workload.dynamic) indicators.push(marker);
         if (this.atlas && labels) {
-          const value = new CachedLabel(this.atlas, "050%", 96, 22 + i * 16, 12);
-          values.push(value);
-          labels.addChild(value.root);
+          if (parameter) {
+            addLabel(parameter.id, 12, top, 10);
+            const valueText = Number(parameter.value.toPrecision(6)).toString().toUpperCase();
+            addLabel(valueText, width - 12 - valueText.length * 7.5, top, 10);
+          } else {
+            const value = new CachedLabel(this.atlas, "050%", 96, 22 + i * 16, 12);
+            values.push(value);
+            labels.addChild(value.root);
+            labelCount++;
+          }
         }
       }
       root.addChild(controls);
       if (this.atlas && labels) {
-        const title = new CachedLabel(this.atlas,
-          "NODE " + String(this.nodes.length + 1).padStart(4, "0"), 5, 2, 13);
-        labels.addChild(title.root);
+        addLabel(musical ? (musical.kind + " " + musical.id).slice(0, 23) :
+          "NODE " + String(index + 1).padStart(4, "0"), 5, 2, 13);
         root.addChild(labels);
       }
-      this.nodes.push({ root, inputPort, index: this.nodes.length, indicators, markers, manual, controls, labels, values });
+      this.nodes.push({ root, inputPorts, labelCount, index, indicators, markers, manual, controls, labels, values });
       bodies.addChild(root);
     }
     this.commitLayout();
@@ -166,11 +196,12 @@ export class Scene {
     this.visibleIndicators = 0;
     this.visibleLabels = 0;
     this.controlsShown = this.detail === "stress" || scale >= CONTROL_SCALE;
-    this.labelsShown = this.detail === "adaptive" && scale >= TEXT_SCALE;
+    this.labelsShown = (this.detail === "adaptive" || Boolean(this.workload.musical)) && scale >= TEXT_SCALE;
     for (const node of this.nodes) {
       const { x, y } = node.root;
-      node.root.visible = x + NODE_WIDTH + 4 >= left && x - 4 <= right &&
-        y + NODE_HEIGHT >= top && y <= bottom;
+      const point = this.positions[node.index];
+      node.root.visible = x + nodeWidth(point) + 4 >= left && x - 4 <= right &&
+        y + nodeHeight(point) >= top && y <= bottom;
       if (node.root.visible) {
         node.controls.visible = this.controlsShown;
         if (node.labels) node.labels.visible = this.labelsShown;
@@ -180,7 +211,7 @@ export class Scene {
             if (Number.isNaN(node.manual[i])) this.visibleIndicators++;
           }
         }
-        if (this.labelsShown) this.visibleLabels += 1 + node.values.length;
+        if (this.labelsShown) this.visibleLabels += node.labelCount;
       }
     }
     this.refreshInputHighlights();
@@ -222,20 +253,20 @@ export class Scene {
    * during movement. Adaptive close zoom only; stress workload is unchanged.
    */
   hitEdit(x: number, y: number): EditTarget | null {
-    if (this.detail !== "adaptive" || this.root.scale.x < TEXT_SCALE) return null;
+    if (this.detail !== "adaptive" || this.root.scale.x < TEXT_SCALE || this.workload.musical) return null;
     for (let i = this.visible.length - 1; i >= 0; i--) {
       const node = this.visible[i];
       const localX = x - node.root.x;
       const localY = y - node.root.y;
       const radius = 10 / this.root.scale.x;
       if (Math.abs(localY - 32) <= radius) {
-        if (Math.abs(localX - NODE_WIDTH) <= radius) return { node: node.index, kind: "cable", from: node.index, existing: null };
+        if (Math.abs(localX - nodeWidth(this.positions[node.index])) <= radius) return { node: node.index, kind: "cable", from: node.index, existing: null };
         if (Math.abs(localX) <= radius) {
           const existing = this.cables.incoming(node.index);
           if (existing !== null) return { node: node.index, kind: "cable", from: this.cables.slots[existing]!.from, existing };
         }
       }
-      if (localX < 0 || localX > NODE_WIDTH || localY < 0 || localY > NODE_HEIGHT) continue;
+      if (localX < 0 || localX > nodeWidth(this.positions[node.index]) || localY < 0 || localY > nodeHeight(this.positions[node.index])) continue;
       if (localY <= 17) return { node: node.index, kind: "node", x: node.root.x, y: node.root.y };
       const row = Math.floor((localY - 19) / 16);
       if (row >= 0 && row < 4 && localX >= 8 && localX <= 92) {
@@ -300,7 +331,7 @@ export class Scene {
   previewCable(from: number, x: number, y: number): void {
     const a = this.positions[from];
     this.preview.clear();
-    this.router.draw(this.preview, a.x + NODE_WIDTH, a.y + 32, x, y);
+    this.router.draw(this.preview, a.x + nodeWidth(a), a.y + 32, x, y);
     this.preview.stroke({ width: 3, color: 0x59bd9b });
     this.preview.visible = true;
     this.previewUpdates++;
@@ -312,7 +343,7 @@ export class Scene {
     const a = this.positions[edge.from];
     const b = this.positions[edge.to];
     this.preview.clear();
-    this.drawCommitted(this.preview, id, a.x + NODE_WIDTH, a.y + 32, b.x, b.y + 32);
+    this.drawCommitted(this.preview, id, a.x + nodeWidth(a), a.y + portY(edge.fromPort), b.x, b.y + portY(edge.toPort));
     this.preview.stroke({ width: 3, color: 0xf2bc68 });
     this.preview.visible = true;
   }
@@ -330,16 +361,20 @@ export class Scene {
   private refreshInputHighlights(): void {
     const source = this.connectionSource;
     for (const node of this.visible) {
-      const compatible = source !== null && this.root.scale.x >= CONTROL_SCALE &&
-        this.cables.canConnect(source.from, node.index, source.existing);
-      node.inputPort.tint = compatible ? 0x59bd9b : 0x8db6de;
-      node.inputPort.width = node.inputPort.height = compatible ? 10 : 6;
-      node.inputPort.position.set(compatible ? -5 : -3, compatible ? 27 : 29);
+      if (this.workload.musical) continue;
+      for (let i = 0; i < node.inputPorts.length; i++) {
+        const port = node.inputPorts[i];
+        const compatible = source !== null && this.root.scale.x >= CONTROL_SCALE &&
+          this.cables.canConnect(source.from, node.index, source.existing, 0, i);
+        port.tint = compatible ? 0x59bd9b : 0x8db6de;
+        port.width = port.height = compatible ? 10 : 6;
+        port.position.set(compatible ? -5 : -3, portY(i) - (compatible ? 5 : 3));
+      }
     }
   }
 
   inputAt(x: number, y: number): number | null {
-    if (this.root.scale.x < CONTROL_SCALE) return null;
+    if (this.root.scale.x < CONTROL_SCALE || this.workload.musical) return null;
     const radius = 10 / this.root.scale.x;
     for (let i = this.visible.length - 1; i >= 0; i--) {
       const node = this.visible[i];
@@ -498,8 +533,8 @@ export class Scene {
         const a = this.positions[edge.from];
         const b = this.positions[edge.to];
         const startX = this.batchTrunks?.startX(i, edge, this.routes);
-        if (startX !== undefined) batch.sharedPrefixSavings += startX - (a.x + NODE_WIDTH);
-        this.drawCommitted(graphics, i, a.x + NODE_WIDTH, a.y + 32, b.x, b.y + 32, startX);
+        if (startX !== undefined) batch.sharedPrefixSavings += startX - (a.x + nodeWidth(a));
+        this.drawCommitted(graphics, i, a.x + nodeWidth(a), a.y + portY(edge.fromPort), b.x, b.y + portY(edge.toPort), startX);
         left = Math.min(left, this.router.left);
         right = Math.max(right, this.router.right);
         top = Math.min(top, this.router.top);

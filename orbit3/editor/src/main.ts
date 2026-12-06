@@ -5,7 +5,9 @@ import { FrameMeasurement } from "./measure";
 import { ConnectionController } from "./connection";
 import { OverlayHost } from "./overlay";
 import type { CableStyle } from "./routing";
-import { createWorkload, type WorkloadKind } from "./workload";
+import { createWorkload, type Workload, type WorkloadKind } from "./workload";
+import { projectMusicalPatch } from "./musical-projection";
+import type { NodeSpec, Patch } from "./musical-session";
 
 function element<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -27,6 +29,8 @@ async function start(): Promise<void> {
   const report = element<HTMLTextAreaElement>("report");
   const editButton = element<HTMLButtonElement>("edit");
   const removeCableButton = element<HTMLButtonElement>("remove-cable");
+  const openPreviewButton = element<HTMLButtonElement>("open-preview");
+  const previewFile = element<HTMLInputElement>("preview-file");
   const params = new URLSearchParams(location.search);
   const requested = params.get("renderer") === "webgpu" ? "webgpu" : "webgl";
   const requestedWorkload = params.get("workload");
@@ -180,7 +184,7 @@ async function start(): Promise<void> {
   function summary(): string {
     const backend = renderer.toUpperCase() +
       (fallbackReason ? " (fallback from " + requested.toUpperCase() + ")" : "");
-    return backend + " · " + scene.workload.positions.length + " nodes · " +
+    return backend + (scene.workload.musical ? " · Read-only patch preview" : "") + " · " + scene.workload.positions.length + " nodes · " +
       scene.cableCount + " cables · " +
       scene.visibleNodeCount + " visible · " +
       scene.visibleControlCount + " animated controls · " + scene.visibleLabelCount + " labels" +
@@ -207,6 +211,7 @@ async function start(): Promise<void> {
     measureButton.disabled = false;
     stopButton.disabled = true;
     selector.disabled = false;
+    openPreviewButton.disabled = false;
     rendererSelector.disabled = false;
     detailSelector.disabled = false;
     resolutionSelector.disabled = false;
@@ -274,7 +279,7 @@ async function start(): Promise<void> {
       result.p95CpuMs.toFixed(2) + " ms";
   }
 
-  selector.addEventListener("change", () => {
+  function replaceScene(workload: Workload): void {
     finish();
     edit = null;
     pendingRemoval = null;
@@ -284,8 +289,9 @@ async function start(): Promise<void> {
     delete status.dataset.lastEdit;
     app.stage.removeChild(scene.root);
     scene.destroy();
-    scene = new Scene(createWorkload(selector.value as WorkloadKind), detailSelector.value as DetailMode,
+    scene = new Scene(workload, workload.musical ? "adaptive" : detailSelector.value as DetailMode,
       cableStyleSelector.value as CableStyle);
+    editButton.disabled = Boolean(workload.musical);
     initialRouteBuildMs = scene.editCounters.routeBuildMs;
     app.stage.addChild(scene.root);
     fit();
@@ -296,6 +302,21 @@ async function start(): Promise<void> {
     copyButton.disabled = true;
     report.hidden = true;
     status.textContent = summary();
+  }
+  selector.addEventListener("change", () => replaceScene(createWorkload(selector.value as WorkloadKind)));
+  openPreviewButton.addEventListener("click", () => previewFile.click());
+  previewFile.addEventListener("change", async () => {
+    const file = previewFile.files?.[0];
+    previewFile.value = "";
+    if (!file) return;
+    try {
+      const document = JSON.parse(await file.text()) as { catalog: readonly NodeSpec[]; patch: Patch };
+      const workload = projectMusicalPatch(document.patch, document.catalog);
+      replaceScene(workload);
+    } catch (error) {
+      overlay.show({ message: "Cannot open patch preview: " + String(error),
+        actions: [{ label: "Close", invoke: () => overlay.hide() }], dismiss: () => overlay.hide() });
+    }
   });
   element<HTMLButtonElement>("fit").addEventListener("click", fit);
   element<HTMLButtonElement>("actual-size").addEventListener("click", () => {
@@ -329,6 +350,7 @@ async function start(): Promise<void> {
     measureButton.disabled = true;
     stopButton.disabled = false;
     selector.disabled = true;
+    openPreviewButton.disabled = true;
     rendererSelector.disabled = true;
     detailSelector.disabled = true;
     resolutionSelector.disabled = true;
@@ -353,7 +375,7 @@ async function start(): Promise<void> {
       if (gesture.down(event.pointerId, event.offsetX, event.offsetY)) app.canvas.setPointerCapture(event.pointerId);
       return;
     }
-    if (editMode && !gesture.active && !cameraDirty) {
+    if (editMode && !scene.workload.musical && !gesture.active && !cameraDirty) {
       const x = (event.offsetX - camera.x) / camera.scale;
       const y = (event.offsetY - camera.y) / camera.scale;
       const target = scene.hitEdit(x, y);
