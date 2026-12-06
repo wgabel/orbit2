@@ -60,8 +60,9 @@
 - [x] O3-10d.3b — Composite macro modulation port expansion and runtime aliases
 - [x] O3-10d.3c — Reusable musical instruments
 - [x] O3-11a — Shared session JSON boundary and typed editor client
-- [ ] O3-11b.1 — Multi-port cable identities, routing and shared trunks (in review)
-- [ ] O3-11b.2 — Multi-port scene and catalog-driven node projection
+- [x] O3-11b.1 — Multi-port cable identities, routing and shared trunks
+- [ ] O3-11b.2a — Catalog-driven read-only scene projection (in review)
+- [ ] O3-11b.2b — Multi-port gesture identities and parameter edit previews
 - [ ] O3-11c — Embedded session transport and authoritative document editing
 - [ ] O3-11d — Live parameter commands and demand-driven telemetry
 - [ ] O3-12 — Desktop Tauri integration

@@ -23,6 +23,16 @@ const COLUMNS = 25;
 export interface NodePosition {
   readonly x: number;
   readonly y: number;
+  readonly width?: number;
+  readonly height?: number;
+}
+
+export function nodeWidth(point: NodePosition): number {
+  return point.width ?? NODE_WIDTH;
+}
+
+export function nodeHeight(point: NodePosition): number {
+  return point.height ?? NODE_HEIGHT;
 }
 
 /** Node indices plus local port indices. Omitted port means index zero,
@@ -46,11 +56,32 @@ export function sourceKey(edge: Edge): string {
   return edge.from + ":" + (edge.fromPort ?? 0);
 }
 
+/** Static projection of core metadata. Values are base values, not telemetry. */
+export interface MusicalControl {
+  readonly id: string;
+  readonly min: number;
+  readonly max: number;
+  readonly value: number;
+}
+
+export interface MusicalVisual {
+  readonly id: string;
+  readonly kind: string;
+  readonly inputs: readonly string[];
+  readonly outputs: readonly string[];
+  readonly controls: readonly MusicalControl[];
+}
+
+export function controlTop(node: MusicalVisual): number {
+  return 32 + Math.max(node.inputs.length, node.outputs.length, 1) * 16;
+}
+
 export interface Workload {
   readonly positions: readonly NodePosition[];
   readonly edges: readonly Edge[];
   readonly ports: readonly VisualPorts[];
   readonly dynamic: boolean;
+  readonly musical?: readonly MusicalVisual[];
   readonly width: number;
   readonly height: number;
 }

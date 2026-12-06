@@ -2,7 +2,7 @@ import { ObstacleIndex, routeAroundObstacles, type RouteResult } from "./obstacl
 import { TrackIndex } from "./tracks";
 import { crossingLayout } from "./crossings";
 import { sourceTrunks } from "./trunks";
-import { NODE_WIDTH, NODE_HEIGHT, portY, type Edge, type NodePosition } from "./workload";
+import { nodeWidth, nodeHeight, portY, type Edge, type NodePosition } from "./workload";
 
 export interface RouteSnapshot {
   readonly revision: number;
@@ -41,10 +41,11 @@ export class RouteCache {
     const moved = new Set<number>();
     for (let id = 0; id < snapshot.positions.length; id++) {
       const p = snapshot.positions[id], before = old?.positions[id];
-      if (!before || p.x !== before.x || p.y !== before.y) moved.add(id);
+      if (!before || p.x !== before.x || p.y !== before.y ||
+          nodeWidth(p) !== nodeWidth(before) || nodeHeight(p) !== nodeHeight(before)) moved.add(id);
     }
     const rectangles = snapshot.positions.map((p, id) => ({
-      id, left: p.x, top: p.y, right: p.x + NODE_WIDTH, bottom: p.y + NODE_HEIGHT,
+      id, left: p.x, top: p.y, right: p.x + nodeWidth(p), bottom: p.y + nodeHeight(p),
     }));
     const index = new ObstacleIndex(rectangles);
     const changedObstacles = moved.size ? new ObstacleIndex(rectangles.filter(r => moved.has(r.id))) : null;
@@ -87,7 +88,7 @@ export class RouteCache {
       const edge = snapshot.edges[id]!;
       const a = snapshot.positions[edge.from], b = snapshot.positions[edge.to];
       const result = routeAroundObstacles(index,
-        { node: edge.from, x: a.x + NODE_WIDTH, y: a.y + portY(edge.fromPort) },
+        { node: edge.from, x: a.x + nodeWidth(a), y: a.y + portY(edge.fromPort) },
         { node: edge.to, x: b.x, y: b.y + portY(edge.toPort) }, id, tracks);
       entries[id] = result;
       reserve(result);
