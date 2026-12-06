@@ -1,5 +1,5 @@
 import type { RouteResult } from "./obstacle-routing";
-import type { Edge } from "./workload";
+import { sourceKey, type Edge } from "./workload";
 
 /** Shared straight source prefixes, before the first rounded bend.
  * Logical edge slots remain authoritative. No unrelated sources are merged.
@@ -7,6 +7,7 @@ import type { Edge } from "./workload";
  */
 export interface SourceTrunk {
   readonly source: number;
+  readonly sourcePort: number;
   readonly x: number;
   readonly y: number;
   readonly endX: number;
@@ -34,30 +35,31 @@ export function sourcePrefixEnd(route: RouteResult | null | undefined): number |
  */
 export function sourceTrunks(edges: readonly (Edge | null)[],
   routes: readonly (RouteResult | null)[]): SourceTrunk[] {
-  const groups = new Map<number, { x: number; y: number; runs: { id: number; end: number }[] }>();
+  const groups = new Map<string, { source: number; sourcePort: number; x: number; y: number; runs: { id: number; end: number }[] }>();
   for (let id = 0; id < edges.length; id++) {
     const edge = edges[id], route = routes[id];
     if (!edge || route?.kind !== "routed") continue;
     const p = route.points;
     const end = sourcePrefixEnd(route);
     if (end === null) continue;
-    let group = groups.get(edge.from);
+    const key = sourceKey(edge);
+    let group = groups.get(key);
     if (!group) {
-      group = { x: p[0], y: p[1], runs: [] };
-      groups.set(edge.from, group);
+      group = { source: edge.from, sourcePort: edge.fromPort ?? 0, x: p[0], y: p[1], runs: [] };
+      groups.set(key, group);
     }
     if (group.x !== p[0] || group.y !== p[1]) continue;
     group.runs.push({ id, end });
   }
   const result: SourceTrunk[] = [];
-  for (const [source, group] of groups) {
+  for (const group of groups.values()) {
     if (group.runs.length < 2) continue;
     const ends = [...new Set(group.runs.map(run => run.end))].sort((a,b) => a-b);
     let start = group.x;
     for (const end of ends) {
       const members = group.runs.filter(run => run.end >= end).map(run => run.id);
       if (members.length < 2) break;
-      result.push({ source, x: start, y: group.y, endX: end, members });
+      result.push({ source: group.source, sourcePort: group.sourcePort, x: start, y: group.y, endX: end, members });
       start = end;
     }
   }
@@ -72,7 +74,7 @@ export function sourceTrunks(edges: readonly (Edge | null)[],
  * No call on camera or telemetry ticks and no mutation of routes or edges.
  */
 export class BatchTrunks {
-  private readonly owners = new Map<number, number>();
+  private readonly owners = new Map<string, number>();
 
   prepare(edges: readonly (Edge | null)[], routes: ReadonlyMap<number, RouteResult>,
     start: number, end: number): void {
@@ -82,9 +84,10 @@ export class BatchTrunks {
       if (!edge) continue;
       const prefix = sourcePrefixEnd(routes.get(id));
       if (prefix === null) continue;
-      const owner = this.owners.get(edge.from);
+      const key = sourceKey(edge);
+      const owner = this.owners.get(key);
       const previous = owner === undefined ? null : sourcePrefixEnd(routes.get(owner));
-      if (previous === null || prefix > previous) this.owners.set(edge.from, id);
+      if (previous === null || prefix > previous) this.owners.set(key, id);
     }
   }
 
@@ -93,7 +96,7 @@ export class BatchTrunks {
    * their normal fallback. Caller uses the same snapshot as prepare().
    */
   startX(id: number, edge: Edge, routes: ReadonlyMap<number, RouteResult>): number | undefined {
-    const owner = this.owners.get(edge.from);
+    const owner = this.owners.get(sourceKey(edge));
     if (owner === undefined || owner === id) return undefined;
     const route = routes.get(id), covering = routes.get(owner);
     if (route?.kind !== "routed" || covering?.kind !== "routed") return undefined;

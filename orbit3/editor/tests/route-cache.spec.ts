@@ -39,3 +39,15 @@ test("failed path is retried when an obstructing node moves away", () => {
   expect(reply.searched).toBe(1);
   expect(reply.changes[0].result?.kind).toBe("routed");
 });
+
+test("port-only reconnection invalidates cached route and uses actual endpoint coordinates", () => {
+  const cache = new RouteCache();
+  const positions = [{ x: 0, y: 0 }, { x: 384, y: 0 }];
+  const first = cache.update({ revision: 1, positions, edges: [{ from: 0, to: 1 }] });
+  expect(first.changes[0].result).toMatchObject({ kind: "routed", points: [156, 32, 384, 32] });
+  const edges = [{ from: 0, to: 1, fromPort: 1, toPort: 1 }];
+  const second = cache.update({ revision: 2, positions, edges });
+  expect(second.searched).toBe(1);
+  expect(second.changes[0].result).toMatchObject({ kind: "routed", points: [156, 48, 384, 48] });
+  expect(cache.update({ revision: 3, positions, edges }).reused).toBe(1);
+});

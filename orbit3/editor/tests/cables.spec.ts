@@ -3,9 +3,9 @@ import { CableSlots } from "../src/cables";
 import { ConnectionController } from "../src/connection";
 import { createWorkload, type VisualPorts } from "../src/workload";
 
-const single: VisualPorts = { input: { signal: "audio", cardinality: "single" }, output: "audio" };
-const multiple: VisualPorts = { input: { signal: "audio", cardinality: "multiple" }, output: "audio" };
-const control: VisualPorts = { input: { signal: "control", cardinality: "single" }, output: "control" };
+const single: VisualPorts = { inputs: [{ signal: "audio", cardinality: "single" }], outputs: ["audio"] };
+const multiple: VisualPorts = { inputs: [{ signal: "audio", cardinality: "multiple" }], outputs: ["audio"] };
+const control: VisualPorts = { inputs: [{ signal: "control", cardinality: "single" }], outputs: ["control"] };
 
 test("single input replacement is atomic and keeps stable slots and incident indexes", () => {
   const slots = new CableSlots([single, single, single, single, multiple, control],
@@ -53,5 +53,34 @@ test("benchmark graphs are unchanged and single-input workload has valid initial
   expect(workload.dynamic).toBe(true);
   expect(workload.edges).toHaveLength(500);
   expect(new Set(workload.edges.map(edge => edge.to)).size).toBe(500);
-  expect(workload.ports.every(port => port.input?.cardinality === "single")).toBe(true);
+  expect(workload.ports.every(port => port.inputs[0]?.cardinality === "single")).toBe(true);
+});
+
+test("multiple port identities preserve independent inputs, output identities and modulation compatibility", () => {
+  const multi: VisualPorts = {
+    inputs: [
+      { signal: "audio", cardinality: "single" },
+      { signal: "audio", cardinality: "multiple" },
+      { signal: "control", cardinality: "single" },
+    ],
+    outputs: ["audio", "control"],
+  };
+  const slots = new CableSlots([multi, single, multi, control], [{ from: 0, to: 2 }]);
+  expect(slots.connect(0, 2, null, 0, 1)?.id).toBe(1);
+  expect(slots.connect(0, 2, null, 1, 1)?.id).toBe(2);
+  expect(slots.connect(0, 2, null, 1, 2)?.id).toBe(3);
+  expect(slots.connect(0, 2, null, 1, 0)).toBeNull();
+  expect(slots.connect(0, 2, null, 0, 2)).toBeNull();
+  expect(slots.connect(0, 2, null, 1, 1)).toBeNull();
+  expect(slots.connect(0, 2, null, 9, 1)).toBeNull();
+  expect(slots.connect(1, 2)).toEqual({ id: 0, displaced: 0 });
+  expect(slots.incoming(2, 0)).toBe(0);
+  expect(slots.incoming(2, 1)).toBe(2);
+  expect(slots.incoming(2, 2)).toBe(3);
+  expect(slots.slots[1]).toEqual({ from: 0, to: 2, toPort: 1 });
+  expect(slots.connect(3, 2, null, 0, 2)).toEqual({ id: 3, displaced: 3 });
+  expect(slots.connect(0, 3, 2, 0, 0)).toBeNull(); // wrong source port
+  expect(slots.connect(0, 3, 2, 1, 0)).toEqual({ id: 2, displaced: null });
+  expect(slots.incoming(2, 1)).toBe(1);
+  expect(slots.size).toBe(4);
 });
