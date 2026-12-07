@@ -1,5 +1,5 @@
 import { Container, Graphics, Sprite, Texture } from "pixi.js";
-import { controlTop, nodeWidth, nodeHeight, portY, type Workload } from "./workload";
+import { controlTop, nodeWidth, nodeHeight, portY, portIndexAt, type Workload } from "./workload";
 import { CachedLabel, LabelAtlas } from "./labels";
 import { CableSlots } from "./cables";
 import type { ConnectionSource } from "./connection";
@@ -58,7 +58,10 @@ function rect(
  */
 export type EditTarget = { node: number; kind: "node"; x: number; y: number } |
   { node: number; kind: "control"; row: number; value: number | null } |
-  { node: number; kind: "cable"; from: number; existing: number | null };
+  { node: number; kind: "cable"; from: number; fromPort?: number; existing: number | null };
+
+/** Projection-local input endpoint. No musical document mutation. */
+export interface InputEndpoint { readonly node: number; readonly port: number }
 
 export class Scene {
   readonly root = new Container();
@@ -253,21 +256,29 @@ export class Scene {
    * during movement. Adaptive close zoom only; stress workload is unchanged.
    */
   hitEdit(x: number, y: number): EditTarget | null {
-    if (this.detail !== "adaptive" || this.root.scale.x < TEXT_SCALE || this.workload.musical) return null;
+    if (this.detail !== "adaptive" || this.root.scale.x < TEXT_SCALE) return null;
     for (let i = this.visible.length - 1; i >= 0; i--) {
       const node = this.visible[i];
       const localX = x - node.root.x;
       const localY = y - node.root.y;
       const radius = 10 / this.root.scale.x;
-      if (Math.abs(localY - 32) <= radius) {
-        if (Math.abs(localX - nodeWidth(this.positions[node.index])) <= radius) return { node: node.index, kind: "cable", from: node.index, existing: null };
-        if (Math.abs(localX) <= radius) {
-          const existing = this.cables.incoming(node.index);
-          if (existing !== null) return { node: node.index, kind: "cable", from: this.cables.slots[existing]!.from, existing };
+      const ports = this.workload.ports[node.index];
+      if (Math.abs(localX - nodeWidth(this.positions[node.index])) <= radius) {
+        const fromPort = portIndexAt(localY, ports.outputs.length, radius);
+        if (fromPort !== null) return { node: node.index, kind: "cable", from: node.index, fromPort, existing: null };
+      }
+      if (Math.abs(localX) <= radius) {
+        const input = portIndexAt(localY, ports.inputs.length, radius);
+        const existing = input === null ? null : this.cables.incoming(node.index, input);
+        if (existing !== null) {
+          const edge = this.cables.slots[existing]!;
+          return { node: node.index, kind: "cable", from: edge.from, fromPort: edge.fromPort, existing };
         }
       }
       if (localX < 0 || localX > nodeWidth(this.positions[node.index]) || localY < 0 || localY > nodeHeight(this.positions[node.index])) continue;
       if (localY <= 17) return { node: node.index, kind: "node", x: node.root.x, y: node.root.y };
+      // Musical controls remain read-only until their gesture range adapter exists.
+      if (this.workload.musical) return null;
       const row = Math.floor((localY - 19) / 16);
       if (row >= 0 && row < 4 && localX >= 8 && localX <= 92) {
         const value = node.manual[row];
@@ -328,10 +339,10 @@ export class Scene {
   get cableCount(): number { return this.cables.size; }
 
   /** A single transient line follows the pointer. No graph mutations until drop. */
-  previewCable(from: number, x: number, y: number): void {
+  previewCable(from: number, x: number, y: number, fromPort = 0): void {
     const a = this.positions[from];
     this.preview.clear();
-    this.router.draw(this.preview, a.x + nodeWidth(a), a.y + 32, x, y);
+    this.router.draw(this.preview, a.x + nodeWidth(a), a.y + portY(fromPort), x, y);
     this.preview.stroke({ width: 3, color: 0x59bd9b });
     this.preview.visible = true;
     this.previewUpdates++;
@@ -361,30 +372,33 @@ export class Scene {
   private refreshInputHighlights(): void {
     const source = this.connectionSource;
     for (const node of this.visible) {
-      if (this.workload.musical) continue;
       for (let i = 0; i < node.inputPorts.length; i++) {
         const port = node.inputPorts[i];
         const compatible = source !== null && this.root.scale.x >= CONTROL_SCALE &&
-          this.cables.canConnect(source.from, node.index, source.existing, 0, i);
-        port.tint = compatible ? 0x59bd9b : 0x8db6de;
+          this.cables.canConnect(source.from, node.index, source.existing, source.fromPort ?? 0, i);
+        const input = this.workload.ports[node.index].inputs[i];
+        const baseTint = this.workload.musical && (input.signal === "control" || input.cardinality === "multiple") ? 0x59bd9b : 0x8db6de;
+        port.tint = compatible ? 0x59bd9b : baseTint;
         port.width = port.height = compatible ? 10 : 6;
         port.position.set(compatible ? -5 : -3, portY(i) - (compatible ? 5 : 3));
       }
     }
   }
 
-  inputAt(x: number, y: number): number | null {
-    if (this.root.scale.x < CONTROL_SCALE || this.workload.musical) return null;
+  inputAt(x: number, y: number): InputEndpoint | null {
+    if (this.root.scale.x < CONTROL_SCALE) return null;
     const radius = 10 / this.root.scale.x;
     for (let i = this.visible.length - 1; i >= 0; i--) {
       const node = this.visible[i];
-      if (Math.abs(x - node.root.x) <= radius && Math.abs(y - node.root.y - 32) <= radius) return node.index;
+      if (Math.abs(x - node.root.x) > radius) continue;
+      const port = portIndexAt(y - node.root.y, node.inputPorts.length, radius);
+      if (port !== null) return { node: node.index, port };
     }
     return null;
   }
 
-  connectCable(from: number, to: number, existing: number | null): number | null {
-    const change = this.cables.connect(from, to, existing);
+  connectCable(from: number, to: number, existing: number | null, fromPort = 0, toPort = 0): number | null {
+    const change = this.cables.connect(from, to, existing, fromPort, toPort);
     if (!change) return null;
     // Invalidate every changed slot before any batch rebuild. Both branches
     // of a replacement are published together, with one worker snapshot.
