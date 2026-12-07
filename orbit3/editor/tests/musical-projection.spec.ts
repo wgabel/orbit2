@@ -66,7 +66,7 @@ test("port hit regions resolve nearest row and preserve distinct source and dest
   expect(controller.pending).toBeNull();
 });
 
-test("local musical cable gesture targets exact input row", async ({ page }) => {
+test("local musical cable and parameter gestures use projected geometry", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 });
   await page.goto("/?detail=adaptive");
   const status = page.locator("#status");
@@ -90,4 +90,10 @@ test("local musical cable gesture targets exact input row", async ({ page }) => 
     kind: "cable", action: "connect", from: 0, fromPort: 0, to: 1, toPort: 0,
   });
   await expect(status).toContainText("2 nodes · 2 cables");
+  // Oscillator row starts at y=48; bar center is y=66 and width is 216.
+  await page.mouse.click(x + 120 * scale, y + 66 * scale);
+  await expect.poll(async () => JSON.parse((await status.getAttribute("data-last-edit")) ?? "{}")).toMatchObject({
+    kind: "control", node: 0, row: 0, value: 0.5, cancelled: false,
+  });
+  await expect(status).toContainText("0 animated controls");
 });
