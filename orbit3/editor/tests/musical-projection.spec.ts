@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { projectMusicalPatch } from "../src/musical-projection";
+import { portIndexAt } from "../src/workload";
+import { ConnectionController } from "../src/connection";
 import type { NodeSpec, Patch } from "../src/musical-session";
 
 const catalog: NodeSpec[] = [
@@ -35,11 +37,57 @@ test("import catalog and patch into existing canvas without animated controls", 
     name: "preview.json", mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify({ catalog, patch })),
   });
-  await expect(status).toContainText("Read-only patch preview · 2 nodes · 1 cables");
+  await expect(status).toContainText("Local patch preview · 2 nodes · 1 cables");
   await expect(status).toContainText("0 animated controls");
-  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeEnabled();
   await expect(page.locator("canvas")).toHaveCount(1);
   await page.getByLabel("Workload").selectOption("dynamic");
   await expect(status).toContainText("500 nodes · 1000 cables");
   await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeEnabled();
+});
+
+test("port hit regions resolve nearest row and preserve distinct source and destination identities", () => {
+  expect(portIndexAt(47, 3, 20)).toBe(1);
+  expect(portIndexAt(63, 3, 20)).toBe(2);
+  expect(portIndexAt(32, 0, 20)).toBeNull();
+  expect(portIndexAt(90, 2, 10)).toBeNull();
+  const controller = new ConnectionController();
+  controller.begin({ from: 4, fromPort: 2, existing: 8 });
+  expect(controller.complete(7, () => null, 3)).toBeNull();
+  expect(controller.pending?.fromPort).toBe(2);
+  const result = controller.complete(7, (source, node, port) => {
+    expect(source.fromPort).toBe(2);
+    expect(source.existing).toBe(8);
+    expect(node).toBe(7);
+    expect(port).toBe(3);
+    return 8;
+  }, 3);
+  expect(result?.id).toBe(8);
+  expect(controller.pending).toBeNull();
+});
+
+test("local musical cable gesture targets exact input row", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.goto("/?detail=adaptive");
+  const status = page.locator("#status");
+  await expect(status).toHaveAttribute("data-ready", "true", { timeout: 20000 });
+  await page.locator("#preview-file").setInputFiles({
+    name: "preview.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ catalog, patch })),
+  });
+  await expect(status).toContainText("Local patch preview · 2 nodes · 1 cables");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const projected = projectMusicalPatch(patch, catalog);
+  const canvas = (await page.locator("canvas").boundingBox())!;
+  const scale = Math.min(1, (canvas.width - 24) / projected.width, (canvas.height - 24) / projected.height);
+  const x = canvas.x + (canvas.width - projected.width * scale) / 2;
+  const y = canvas.y + (canvas.height - projected.height * scale) / 2;
+  await page.mouse.move(x + 240 * scale, y + 32 * scale);
+  await page.mouse.down();
+  await page.mouse.move(x + 300 * scale, y + 32 * scale, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => JSON.parse((await status.getAttribute("data-last-edit")) ?? "{}")).toMatchObject({
+    kind: "cable", action: "connect", from: 0, fromPort: 0, to: 1, toPort: 0,
+  });
+  await expect(status).toContainText("2 nodes · 2 cables");
 });
