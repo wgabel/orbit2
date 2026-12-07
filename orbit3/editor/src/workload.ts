@@ -49,6 +49,16 @@ export function portY(index = 0): number {
   return 32 + index * 16;
 }
 
+/** Resolve the nearest visible port row in world coordinates. Adjacent
+ * hit regions may overlap at low zoom; choose the nearest center, not
+ * the first row. No allocation; invalid or absent rows return null.
+ */
+export function portIndexAt(localY: number, count: number, radius: number): number | null {
+  if (count <= 0 || !Number.isFinite(localY) || radius < 0) return null;
+  const index = Math.max(0, Math.min(count - 1, Math.round((localY - portY()) / 16)));
+  return Math.abs(localY - portY(index)) <= radius ? index : null;
+}
+
 /** Source identity for committed route grouping; never group two outputs
  * merely because they belong to the same node or share coordinates.
  */
