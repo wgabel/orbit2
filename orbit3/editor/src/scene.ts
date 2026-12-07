@@ -1,5 +1,5 @@
 import { Container, Graphics, Sprite, Texture } from "pixi.js";
-import { controlTop, nodeWidth, nodeHeight, portY, portIndexAt, type Workload } from "./workload";
+import { controlTop, nodeWidth, nodeHeight, portY, portIndexAt, type MusicalControl, type Workload } from "./workload";
 import { CachedLabel, LabelAtlas } from "./labels";
 import { CableSlots } from "./cables";
 import type { ConnectionSource } from "./connection";
@@ -12,6 +12,19 @@ export type DetailMode = "stress" | "adaptive";
 const CONTROL_SCALE = 0.35;
 const TEXT_SCALE = 0.8;
 const PERCENT_LABELS = Array.from({ length: 101 }, (_, i) => String(i).padStart(3, "0") + "%");
+const MUSICAL_VALUE_WIDTH = 12;
+
+/** Fixed-size atlas text; only the numeric glyphs change during gestures. */
+function musicalValueText(value: number): string {
+  const ordinary = Number(value.toPrecision(6)).toString().toUpperCase().replace("E+", "E");
+  return (ordinary.length <= MUSICAL_VALUE_WIDTH ? ordinary :
+    value.toExponential(5).toUpperCase().replace("E+", "E")).padStart(MUSICAL_VALUE_WIDTH);
+}
+
+function musicalBase(parameter: MusicalControl): number {
+  return parameter.max > parameter.min ?
+    Math.max(0, Math.min(1, (parameter.value - parameter.min) / (parameter.max - parameter.min))) : 0;
+}
 
 interface NodeVisual {
   readonly root: Container;
@@ -95,6 +108,7 @@ export class Scene {
   private nodeUpdates = 0;
   private controlUpdates = 0;
   private readonly visible: NodeVisual[] = [];
+  private readonly dirtyMusicalLabels = new Set<number>();
   private visibleIndicators = 0;
   private visibleLabels = 0;
   private readonly atlas: LabelAtlas | null;
@@ -155,8 +169,7 @@ export class Scene {
         const parameter = musical?.controls[i];
         const barWidth = musical ? width - 24 : this.atlas ? 76 : 132;
         const top = musical ? controlTop(musical) + i * 28 : 24 + i * 16;
-        const normalized = parameter ? Math.max(0, Math.min(1,
-          (parameter.value - parameter.min) / Math.max(Number.EPSILON, parameter.max - parameter.min))) : 0.5;
+        const normalized = parameter ? musicalBase(parameter) : 0.5;
         const barY = musical ? top + 14 : top;
         controls.addChild(rect(12, barY, barWidth, 8, 0x151f2c));
         const marker = rect(12, barY, musical ? barWidth * normalized : this.atlas ? 40 : barWidth / 2, 8, 0x59bd9b);
@@ -166,8 +179,11 @@ export class Scene {
         if (this.atlas && labels) {
           if (parameter) {
             addLabel(parameter.id, 12, top, 10);
-            const valueText = Number(parameter.value.toPrecision(6)).toString().toUpperCase();
-            addLabel(valueText, width - 12 - valueText.length * 7.5, top, 10);
+            const value = new CachedLabel(this.atlas, musicalValueText(parameter.value),
+              width - 12 - MUSICAL_VALUE_WIDTH * 7.5, top, 10);
+            values.push(value);
+            labels.addChild(value.root);
+            labelCount++;
           } else {
             const value = new CachedLabel(this.atlas, "050%", 96, 22 + i * 16, 12);
             values.push(value);
@@ -242,7 +258,25 @@ export class Scene {
    * Values track the current marker widths, not another oscillator.
    */
   updateLabels(): boolean {
-    if (!this.labelsShown || !this.workload.dynamic) return false;
+    if (!this.labelsShown) return false;
+    const musical = this.workload.musical;
+    if (musical) {
+      let changed = false;
+      for (const index of this.dirtyMusicalLabels) {
+        const node = this.nodes[index];
+        if (!node.root.visible) continue;
+        musical[index].controls.forEach((parameter, row) => {
+          const normalized = node.manual[row];
+          const value = Number.isNaN(normalized) ? parameter.value :
+            parameter.min + normalized * (parameter.max - parameter.min);
+          node.values[row].setText(musicalValueText(value));
+        });
+        this.dirtyMusicalLabels.delete(index);
+        changed = true;
+      }
+      return changed;
+    }
+    if (!this.workload.dynamic) return false;
     for (const node of this.visible) {
       for (let i = 0; i < node.indicators.length; i++) {
         const percent = Math.round((node.indicators[i].width - 4) / 72 * 100);
@@ -277,10 +311,14 @@ export class Scene {
       }
       if (localX < 0 || localX > nodeWidth(this.positions[node.index]) || localY < 0 || localY > nodeHeight(this.positions[node.index])) continue;
       if (localY <= 17) return { node: node.index, kind: "node", x: node.root.x, y: node.root.y };
-      // Musical controls remain read-only until their gesture range adapter exists.
-      if (this.workload.musical) return null;
-      const row = Math.floor((localY - 19) / 16);
-      if (row >= 0 && row < 4 && localX >= 8 && localX <= 92) {
+      const musical = this.workload.musical?.[node.index];
+      const row = musical ? Math.floor((localY - controlTop(musical)) / 28) : Math.floor((localY - 19) / 16);
+      const parameter = musical?.controls[row];
+      const onControl = musical ? parameter !== undefined && parameter.max > parameter.min &&
+        Math.abs(localY - controlTop(musical) - row * 28 - 18) <= 8 &&
+        localX >= 8 && localX <= nodeWidth(this.positions[node.index]) - 8 :
+        row >= 0 && row < 4 && localX >= 8 && localX <= 92;
+      if (onControl) {
         const value = node.manual[row];
         return { node: node.index, kind: "control", row, value: Number.isNaN(value) ? null : value };
       }
@@ -290,7 +328,8 @@ export class Scene {
   }
 
   controlAt(node: number, worldX: number): number {
-    return Math.max(0, Math.min(1, (worldX - this.positions[node].x - 12) / 76));
+    const width = this.workload.musical ? nodeWidth(this.positions[node]) - 24 : 76;
+    return Math.max(0, Math.min(1, (worldX - this.positions[node].x - 12) / width));
   }
 
   /** Local visual preview only. Call at most once per scheduled frame.
@@ -318,8 +357,9 @@ export class Scene {
     return true;
   }
 
-  /** Manual value overrides synthetic animation until reset/cancellation.
-   * No musical parameter commands or audio side effects in this prototype.
+  /** Apply a normalized local preview, or restore the original on null.
+   * Slider geometry changes immediately; musical labels are coalesced by
+   * the existing 10 Hz scheduler. No document, audio or telemetry mutation.
    */
   setControl(index: number, row: number, value: number | null): boolean {
     const node = this.nodes[index];
@@ -329,9 +369,15 @@ export class Scene {
       this.visibleIndicators += Number(Number.isNaN(next)) - Number(Number.isNaN(node.manual[row]));
     }
     node.manual[row] = next;
-    const displayed = value ?? 0.5;
-    node.markers[row].width = 4 + 72 * displayed;
-    node.values[row].setText(PERCENT_LABELS[Math.round(displayed * 100)]);
+    const parameter = this.workload.musical?.[index].controls[row];
+    if (parameter) {
+      node.markers[row].width = (nodeWidth(this.positions[index]) - 24) * (value ?? musicalBase(parameter));
+      this.dirtyMusicalLabels.add(index);
+    } else {
+      const displayed = value ?? 0.5;
+      node.markers[row].width = 4 + 72 * displayed;
+      node.values[row].setText(PERCENT_LABELS[Math.round(displayed * 100)]);
+    }
     this.controlUpdates++;
     return true;
   }
